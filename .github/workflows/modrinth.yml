@@ -71,5 +71,5 @@ jobs:
         env:
           EXPECTED_SHA512: ${{ needs.stage.outputs.digest }}
           MODRINTH_PROJECT_ID: nCnT51Bp
-          MODRINTH_USER_AGENT: "ExilesPlus/1.0 (https://github.com/jeremydevv/exiles-plus-public)"
+          MODRINTH_USER_AGENT: "ExilesPlus/1.0 (https://github.com/jeremydevv/mc-exiles-plus)"
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}

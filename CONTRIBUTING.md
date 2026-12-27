@@ -2,7 +2,7 @@
 
 ## Start from dev
 
-Open one [issue](https://github.com/jeremydevv/exiles-plus-public/issues/new/choose) per feature or bug. Describe the expected behavior and how to test it. Fetch `origin/dev` and create a worktree for the issue.
+Open one [issue](https://github.com/jeremydevv/mc-exiles-plus/issues/new/choose) per feature or bug. Describe the expected behavior and how to test it. Fetch `origin/dev` and create a worktree for the issue.
 
 ```sh
 git fetch origin dev

@@ -48,7 +48,7 @@ class ReleaseTest(unittest.TestCase):
     def test_production_matches_reviewed_tree_and_bytes(self):
         sha, head = "a" * 40, "b" * 40
         digest = modrinth.hashlib.sha256(self.jar.read_bytes()).hexdigest()
-        repo = {"full_name": "jeremydevv/exiles-plus-public"}
+        repo = {"full_name": "jeremydevv/mc-exiles-plus"}
         pr = {"number": 9, "base": {"ref": "main", "repo": repo}, "merge_commit_sha": sha,
               "merged_at": "today", "merged": True, "merged_by": {"id": modrinth.OWNER_ID},
               "head": {"ref": "dev", "repo": repo, "sha": head},

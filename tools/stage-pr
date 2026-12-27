@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 
 ROOT = Path.home() / ".exiles-plus-test"
-REPO = "jeremydevv/exiles-plus-public"
+REPO = "jeremydevv/mc-exiles-plus"
 MARKER = b"Exiles+ isolated test profile v1\n"
 
 

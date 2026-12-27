@@ -8,8 +8,8 @@ Exiles+ is a client-side Fabric mod for **MineBounds Exiles** that helps new pla
 
 <p align="center">
   <a href="https://modrinth.com/mod/exilesplus"><img src="https://img.shields.io/badge/Modrinth-Exiles%2B-1bd96a?logo=modrinth&amp;logoColor=white" alt="Exiles+ on Modrinth"></a>
-  <a href="https://github.com/jeremydevv/exiles-plus-public/actions/workflows/fabric-26.4.yml"><img src="https://github.com/jeremydevv/exiles-plus-public/actions/workflows/fabric-26.4.yml/badge.svg?branch=main" alt="Fabric 26.4 CI on main"></a>
-  <a href="https://github.com/jeremydevv/exiles-plus-public/actions/workflows/fabric-26.4.1.yml"><img src="https://github.com/jeremydevv/exiles-plus-public/actions/workflows/fabric-26.4.1.yml/badge.svg?branch=main" alt="Fabric 26.4.1 CI on main"></a>
+  <a href="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.yml"><img src="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.yml/badge.svg?branch=main" alt="Fabric 26.4 CI on main"></a>
+  <a href="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.1.yml"><img src="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.1.yml/badge.svg?branch=main" alt="Fabric 26.4.1 CI on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/source-MIT-36583a" alt="MIT source license"></a>
 </p>
 
@@ -111,6 +111,6 @@ The release task tests and inspects the single player JAR it names in `build/pub
 
 ## Contribute
 
-Start with one issue. Build in a worktree based on dev, and keep the PR in draft until both Fabric checks pass, the current build is staged locally, and the owner has the summary and private video. Select **Ready for review**. The owner reviews the diff and clip and accepts changes by merging the PR. Production requires a separate dev → main PR. [Review queue](https://github.com/jeremydevv/exiles-plus-public/pulls?q=is%3Apr+is%3Aopen+draft%3Afalse) [Contributor guide](CONTRIBUTING.md)
+Start with one issue. Build in a worktree based on dev, and keep the PR in draft until both Fabric checks pass, the current build is staged locally, and the owner has the summary and private video. Select **Ready for review**. The owner reviews the diff and clip and accepts changes by merging the PR. Production requires a separate dev → main PR. [Review queue](https://github.com/jeremydevv/mc-exiles-plus/pulls?q=is%3Apr+is%3Aopen+draft%3Afalse) [Contributor guide](CONTRIBUTING.md)
 
 Original source code is available under the [MIT License](LICENSE). Exiles+ branding, third-party game assets and trademarks retain their respective rights. Exiles+ is an independent community project.
