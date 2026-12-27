@@ -10,7 +10,7 @@ import urllib.request
 from zipfile import ZipFile
 
 
-REPO = "jeremydevv/exiles-plus-public"
+REPO = "jeremydevv/mc-exiles-plus"
 OWNER_ID = 194394267
 
 

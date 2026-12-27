@@ -1,3 +1,7 @@
+# Canonical repository
+
+Use https://github.com/jeremydevv/mc-exiles-plus for issues, worktrees, PRs and releases.
+
 # Development workflow
 
 Use GitHub as the source of truth. For each new feature or bug, open its issue, fetch dev, create the issue worktree, and open a draft PR into dev. Build and stage the current head locally, run both required Fabric checks, enter the staged head and JAR digest in the PR, and share the summary and private clip with the owner before selecting Ready for review. Only @jeremydevv accepts changes by merging the PR after reviewing Files changed and the clip. Promote only dev into main through a separate PR with the same review process. See [Contributing](CONTRIBUTING.md).
