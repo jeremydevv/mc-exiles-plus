@@ -3,7 +3,7 @@
 import json
 import subprocess
 
-REPO = 'jeremydevv/exiles-plus-public'
+REPO = 'jeremydevv/mc-exiles-plus'
 ACTIONS_APP = 15368
 OWNER_ID = 194394267
 

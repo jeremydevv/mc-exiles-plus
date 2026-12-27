@@ -2,7 +2,7 @@
 
 ## Start from dev
 
-Open one [issue](https://github.com/jeremydevv/exiles-plus-public/issues/new/choose) per feature or bug. Describe the expected behavior and how to test it. Fetch `origin/dev` and create a worktree for the issue.
+Open one [issue](https://github.com/jeremydevv/mc-exiles-plus/issues/new/choose) per feature or bug. Describe the expected behavior and how to test it. Fetch `origin/dev` and create a worktree for the issue.
 
 ```sh
 git fetch origin dev
@@ -25,4 +25,4 @@ Only @jeremydevv accepts changes by reviewing **Files changed** and the clip, th
 
 ## Releases
 
-Review changed player classes and resources before updating the release allowlists. Document the purpose and destination of new network requests. Modrinth publication uses the existing release process outside this repository. This public snapshot contains no publishing credentials.
+Review changed player classes and resources before updating the release allowlists. Document the purpose and destination of new network requests. Each new version promoted from dev to main runs the Release workflow. It verifies the production merge and JAR digest, tests the same JAR on both Minecraft versions and attaches it to GitHub Releases. Modrinth receives those bytes when the main-only environment has its publishing token and the repository variable `MODRINTH_PUBLISH_ENABLED` is `true`. To publish the initial snapshot version or retry a reviewed promotion, dispatch Release on main with the version and full production merge SHA.

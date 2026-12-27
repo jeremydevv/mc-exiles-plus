@@ -32,6 +32,20 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             modrinth.eligible((0, 2, 0), (0, 1, 9))
 
+    def test_manual_gate_requires_current_main_version_and_commit(self):
+        sha = "a" * 40
+        Path("event.json").write_text(modrinth.json.dumps({"inputs": {"version": "0.2.1", "commit": sha}}))
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_EVENT_PATH="event.json",
+                        GITHUB_REF="refs/heads/main", GITHUB_SHA=sha, GITHUB_OUTPUT="job-output"):
+            modrinth.gate(self.source)
+            self.assertEqual(Path("job-output").read_text(), "release=true\n")
+            with patch.dict(os.environ, GITHUB_REF="refs/heads/dev"), self.assertRaises(SystemExit):
+                modrinth.gate(self.source)
+            with patch.dict(os.environ, GITHUB_SHA="b" * 40), self.assertRaises(SystemExit):
+                modrinth.gate(self.source)
+            with self.assertRaises(SystemExit):
+                modrinth.gate("mod_version=0.2.2")
+
     def test_prerelease_order(self):
         versions = ["1.0.0-alpha.2", "1.0.0-alpha.10", "1.0.0-beta.1", "1.0.0-rc.1", "1.0.0"]
         parsed = [modrinth.version("mod_version=" + value) for value in versions]
@@ -48,7 +62,7 @@ class ReleaseTest(unittest.TestCase):
     def test_production_matches_reviewed_tree_and_bytes(self):
         sha, head = "a" * 40, "b" * 40
         digest = modrinth.hashlib.sha256(self.jar.read_bytes()).hexdigest()
-        repo = {"full_name": "jeremydevv/exiles-plus-public"}
+        repo = {"full_name": "jeremydevv/mc-exiles-plus"}
         pr = {"number": 9, "base": {"ref": "main", "repo": repo}, "merge_commit_sha": sha,
               "merged_at": "today", "merged": True, "merged_by": {"id": modrinth.OWNER_ID},
               "head": {"ref": "dev", "repo": repo, "sha": head},
