@@ -58,6 +58,16 @@ def output(key, value):
 
 def gate(source):
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        inputs = event["inputs"]
+        require(os.environ.get("GITHUB_REF") == "refs/heads/main"
+                and inputs["commit"] == os.environ["GITHUB_SHA"]
+                and re.fullmatch("[0-9a-f]{40}", inputs["commit"])
+                and inputs["version"] == property_value(source, "mod_version"),
+                "Dispatch must match the exact main commit and mod version")
+        # verify still requires the owner's merged dev promotion, tree and JAR digest.
+        output("release", "true")
+        return
     before = event["before"]
     require(event["ref"] == "refs/heads/main" and not event["forced"]
             and re.fullmatch("[0-9a-f]{40}", before), "Expected a normal main push")

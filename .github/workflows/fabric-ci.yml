@@ -36,7 +36,9 @@ jobs:
           merged_tree=$(git merge-tree --write-tree "$BASE_SHA" HEAD)
           test "$merged_tree" = "$(git rev-parse 'HEAD^{tree}')"
       - name: Test release rules
-        run: python3 -B tools/test_modrinth.py
+        run: |
+          python3 -B tools/test_modrinth.py
+          python3 -B tools/test_github_release.py
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
