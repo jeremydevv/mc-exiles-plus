@@ -1,5 +1,15 @@
-name: Modrinth
+name: Release
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact mod version to publish from the owner-merged main commit
+        required: true
+        type: string
+      commit:
+        description: Full SHA of the reviewed production merge
+        required: true
+        type: string
   push:
     branches: [main]
 permissions:
@@ -9,7 +19,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    if: github.event.repository.private == false && vars.MODRINTH_PUBLISH_ENABLED == 'true' && github.event.forced == false && github.event.deleted == false
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.forced == false && github.event.deleted == false))
     runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.gate.outputs.release }}
@@ -19,7 +29,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 -B tools/test_modrinth.py
+      - run: |
+          python3 -B tools/test_modrinth.py
+          python3 -B tools/test_github_release.py
       - id: gate
         run: python3 tools/modrinth.py gate
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -53,9 +65,28 @@ jobs:
       target: ${{ matrix.target }}
       revision: ${{ github.sha }}
       release_digest: ${{ needs.stage.outputs.digest }}
-  publish:
+  github-release:
     needs: [stage, smoke]
     if: needs.stage.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: github-release-publication
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: player-${{ github.sha }}
+          path: build/public-release
+      - run: python3 -B tools/github_release.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA512: ${{ needs.stage.outputs.digest }}
+  modrinth-release:
+    needs: [stage, smoke]
+    if: needs.stage.outputs.release == 'true' && vars.MODRINTH_PUBLISH_ENABLED == 'true'
     runs-on: ubuntu-24.04
     environment: modrinth
     concurrency: modrinth-${{ github.sha }}
