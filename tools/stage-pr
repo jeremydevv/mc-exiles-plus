@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Stage a verified Actions artifact into a dedicated local game directory."""
+import argparse
+import fcntl
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import zipfile
+
+ROOT = Path.home() / ".exiles-plus-test"
+REPO = "jeremydevv/exiles-plus-public"
+MARKER = b"Exiles+ isolated test profile v1\n"
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def api(path, binary=False):
+    result = subprocess.check_output(["gh", "api", path])
+    return result if binary else json.loads(result)
+
+
+def head(repo, number):
+    pr = api(f"repos/{repo}/pulls/{number}")
+    require(pr["state"] == "open" and pr["base"]["ref"] in ("dev", "main"), "Expected an open PR targeting dev or main")
+    return pr["head"]["sha"], pr["head"]["repo"]["id"]
+
+
+def local_player(sha):
+    root = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
+    def clean():
+        return (subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() == sha
+                and not subprocess.check_output(["git", "status", "--porcelain"], cwd=root))
+    require(clean(), "Check out a clean worktree at the PR head before local staging")
+    subprocess.run(["./tools/stage-public-release"], cwd=root, check=True)
+    files = list((root / "build/public-release").iterdir())
+    require(clean() and len(files) == 1 and files[0].is_file() and not files[0].is_symlink(),
+            "Expected a single staged player file from the current PR")
+    return files[0].name, files[0].read_bytes()
+
+
+def ci_player(args, sha, source):
+    prefix = f"repos/{args.repo}/actions"
+    run = api(f"{prefix}/runs/{args.run}")
+    workflow = api(f"{prefix}/workflows/fabric-{args.target}.yml")
+    require(run["workflow_id"] == workflow["id"] and run["event"] == "pull_request"
+            and run["head_sha"] == sha and run["head_repository"]["id"] == source
+            and run["status"] == "completed" and run["conclusion"] == "success",
+            "Run must be successful PR CI for the current head and selected workflow")
+    listing = api(f"{prefix}/runs/{args.run}/artifacts?per_page=100")
+    require(listing["total_count"] == len(listing["artifacts"]), "Incomplete artifact listing")
+    matches = [a for a in listing["artifacts"] if a["name"] == f"player-{args.target}-{sha}" and not a["expired"]]
+    require(len(matches) == 1, "Expected one active player artifact")
+    artifact = matches[0]
+    require(artifact["size_in_bytes"] <= 64 * 1024**2, "Artifact too large")
+    data = api(f"{prefix}/artifacts/{artifact['id']}/zip", binary=True)
+    require(artifact.get("digest") == "sha256:" + hashlib.sha256(data).hexdigest(),
+            "Artifact SHA-256 mismatch or missing digest")
+    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+        entries = bundle.infolist()
+        require(len(entries) == 1 and re.fullmatch(r"exiles-plus-[0-9A-Za-z.+-]+\.jar", entries[0].filename)
+                and entries[0].file_size <= 64 * 1024**2, "Expected only the specified player JAR")
+        return entries[0].filename, bundle.read(entries[0])
+
+
+def player_jar(args):
+    sha, source = head(args.repo, args.pr)
+    name, jar = local_player(sha) if args.local else ci_player(args, sha, source)
+    args.jar = name
+    with zipfile.ZipFile(io.BytesIO(jar)) as archive:
+        require(archive.namelist().count("fabric.mod.json") == 1, "Invalid Fabric metadata")
+        metadata = json.loads(archive.read("fabric.mod.json"))
+        require(metadata["id"] == "exiles_plus" and metadata["name"] == "Exiles+"
+                and args.jar == f"exiles-plus-{metadata['version']}.jar", "Unexpected mod identity")
+    return sha, source, jar
+
+
+def profile():
+    marker = ROOT / ".exiles-test"
+    mods = ROOT / "mods"
+    if not ROOT.exists():
+        ROOT.mkdir(mode=0o700)
+        marker.write_bytes(MARKER)
+    require(not ROOT.is_symlink() and ROOT.stat().st_uid == os.getuid()
+            and not ROOT.stat().st_mode & 0o077 and not marker.is_symlink()
+            and marker.is_file() and marker.read_bytes() == MARKER, "Unsafe or unmanaged test directory")
+    require(not mods.is_symlink(), "Refusing linked mods directory")
+    mods.mkdir(exist_ok=True)
+    return mods
+
+
+def stage(args):
+    sha, source, jar = player_jar(args)
+    mods = profile()
+    with (ROOT / ".stage-lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        install(args, mods, sha, source, jar)
+
+
+def install(args, mods, sha, source, jar):
+    target = mods / "exiles-plus-ci.jar"
+    receipt = ROOT / ".exiles-ci-sha256"
+    require(not receipt.is_symlink() and not target.is_symlink(), "Refusing linked files")
+    for path in mods.iterdir():
+        if path.suffix.lower() != ".jar":
+            continue
+        require(not path.is_symlink() and path.is_file(), "Unsafe mod entry")
+        if path == target:
+            require(receipt.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() in receipt.read_text().splitlines(),
+                    "Existing CI JAR is unmanaged or changed")
+            continue
+        with zipfile.ZipFile(path) as archive:
+            if "fabric.mod.json" in archive.namelist():
+                metadata = json.loads(archive.read("fabric.mod.json"))
+                require(metadata["id"] != "exiles_plus" and "exiles_plus" not in metadata.get("provides", []),
+                        "Another Exiles+ JAR exists in the test profile")
+    digest = hashlib.sha256(jar).hexdigest()
+    with tempfile.TemporaryDirectory(dir=ROOT) as temp:
+        pending = Path(temp) / "player.jar"
+        pending.write_bytes(jar)
+        record = Path(temp) / "digest"
+        previous = hashlib.sha256(target.read_bytes()).hexdigest() if target.exists() else ""
+        record.write_text(previous + "\n" + digest)
+        require(head(args.repo, args.pr) == (sha, source), "PR head changed during download")
+        os.replace(record, receipt)
+        os.replace(pending, target)
+    print(f"PR #{args.pr} head {sha} build {args.run or 'local'}\n{args.jar} SHA-256 {digest}\n{target}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pr", type=int, help="open pull request number")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--run", type=int, help="successful Fabric CI run ID")
+    mode.add_argument("--local", action="store_true", help="build the current clean PR head locally")
+    parser.add_argument("--target", choices=("26.4", "26.4.1"), default="26.4.1")
+    args = parser.parse_args()
+    args.repo = REPO
+    require(args.pr > 0 and (args.local or args.run > 0), "Expected positive PR and run IDs")
+    os.umask(0o077)
+    try:
+        stage(args)
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, subprocess.CalledProcessError):
+        raise SystemExit("Unable to verify or stage the selected player artifact")
+
+
+if __name__ == "__main__":
+    main()

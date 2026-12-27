@@ -1,0 +1,261 @@
+package dev.jeremydevv.exilesplus;
+
+import dev.jeremydevv.exilesplus.chat.ChatPreferences;
+import dev.jeremydevv.exilesplus.counters.ObjectiveCounters;
+import dev.jeremydevv.exilesplus.pickaxe.PickaxeReader;
+import dev.jeremydevv.exilesplus.poi.GuidePreferences;
+import dev.jeremydevv.exilesplus.poi.Collectibles;
+import dev.jeremydevv.exilesplus.poi.CollectibleJourney;
+import dev.jeremydevv.exilesplus.poi.CollectibleKind;
+import dev.jeremydevv.exilesplus.poi.CollectibleKind.Region;
+import dev.jeremydevv.exilesplus.poi.CollectibleMatch.Spot;
+import dev.jeremydevv.exilesplus.poi.GuideSettings;
+import dev.jeremydevv.exilesplus.poi.PoiRepository;
+import dev.jeremydevv.exilesplus.poi.WikiPoi;
+import dev.jeremydevv.exilesplus.mines.MineEvent;
+import dev.jeremydevv.exilesplus.mines.MineLayout;
+import dev.jeremydevv.exilesplus.mines.MineTimers;
+import dev.jeremydevv.exilesplus.poi.PoiCatalog;
+import dev.jeremydevv.exilesplus.poi.MillenniumCache;
+import dev.jeremydevv.exilesplus.update.ModUpdates;
+import java.nio.file.Path;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.util.Util;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.Level;
+
+/** The catalog, selection and settings survive screen closes and local guide rebuilds. */
+public final class GuideSession implements AutoCloseable {
+    private static final Pattern SERVER = Pattern.compile("(?i)(?:play\\.)?minebounds\\.com\\.?(?::[0-9]{1,5})?");
+    private final java.util.concurrent.ScheduledExecutorService files =
+            Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("Exiles+ settings").factory());
+    private final java.util.concurrent.ExecutorService network =
+            Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("Exiles+ map").factory());
+    private final GuidePreferences preferences;
+    private final ChatPreferences chatPreferences;
+    private final ModUpdates updates = new ModUpdates();
+    private final PoiRepository repository;
+    private final Collectibles collectibles;
+    private final CollectibleJourney journey;
+    private final CollectibleObserver observer;
+    private final MineLayout mineLayout;
+    private final ObjectiveCounters counters = new ObjectiveCounters();
+    private final PickaxeReader pickaxeReader = new PickaxeReader();
+    private PickaxeReader.Snapshot pickaxe;
+    private int pickaxePoll;
+    private final MineTimers mineTimers = new MineTimers();
+    private final MineObservations mineObservations = new MineObservations();
+    private final CombatTimer combat = new CombatTimer();
+    private final CombatHud combatHud = new CombatHud();
+    private LocalPlayer combatPlayer;
+    private final MillenniumCache millennium;
+    private PoiCatalog mineScheduleCatalog;
+    private ClientLevel level;
+    private String address;
+    private boolean minebounds;
+    private String selected;
+    private long attackPress;
+    private long miningPress;
+
+    public GuideSession(Path gameDirectory) {
+        collectibles = new Collectibles(gameDirectory.resolve("config/exiles-plus/collectibles"), files);
+        journey = new CollectibleJourney(collectibles);
+        observer = new CollectibleObserver(this);
+        mineLayout = MineLayout.load(gameDirectory);
+        millennium = new MillenniumCache(gameDirectory.resolve("exiles-plus/cache/millennium-opening.txt"), files);
+        preferences = new GuidePreferences(gameDirectory.resolve("config/exiles-plus/guide.json"), files);
+        chatPreferences = new ChatPreferences(gameDirectory.resolve("config/exiles-plus/chat.json"), files);
+        repository = new PoiRepository(gameDirectory.resolve("exiles-plus/cache/points.json"), network);
+    }
+
+    public GuidePreferences preferences() { return preferences; }
+    public ChatPreferences chatPreferences() { return chatPreferences; }
+    public ModUpdates updates() { return updates; }
+    public PoiRepository repository() { return repository; }
+    public Collectibles collectibles() { return collectibles; }
+    void registerCollectibles() { observer.register(); }
+    void observeMining() {
+        // Holding attack can start several blocks. Only a new press starts another mining gesture.
+        ClientPreAttackCallback.EVENT.register((client, player, clicks) -> {
+            if (clicks > 0 && active() && level == client.level) attackPress++;
+            return false;
+        });
+        AttackBlockCallback.EVENT.register((player, world, hand, pos, face) -> {
+            if (world == level && player == Minecraft.getInstance().player && !player.isSpectator()) {
+                miningPress = attackPress;
+            }
+            return InteractionResult.PASS;
+        });
+    }
+
+    public long miningPress() { return miningPress; }
+    public CollectibleJourney journey() { return journey; }
+    public Spot collectibleAnchor() { return observer.anchor(destination()); }
+    public void openCollectibleProgress(Minecraft client) {
+        if (!active() || client.level != level || client.player == null || !collectibles.ready()
+                || !collectibles.matches(client.player.getUUID())) return;
+        observer.requestSync();
+        client.gui.setScreen(null);
+        client.player.connection.sendCommand("collectibles");
+    }
+    public MineLayout mineLayout() { return mineLayout; }
+    public ObjectiveCounters counters() { return counters; }
+    public PickaxeReader.Snapshot pickaxe() { return pickaxe; }
+    public MineTimers mineTimers() { return mineTimers; }
+    public GuideSettings settings() { return preferences.get(); }
+    public ClientLevel level() { return level; }
+    public boolean active() { return level != null; }
+
+    void observeDamage(Minecraft client, ClientboundDamageEventPacket packet) {
+        var player = client.player;
+        if (!active() || client.level != level || player == null || player != combatPlayer
+                || !player.isAlive() || player.isSpectator()) return;
+        var victim = level.getEntity(packet.entityId());
+        combat.damage(player, victim, packet.getSource(level), Util.getMillis());
+    }
+
+    public int combatSeconds() { return combat.seconds(Util.getMillis()); }
+    public WikiPoi destination() {
+        if (journey.active()) return journey.target();
+        if (selected == null) return null;
+        var poi = repository.view().catalog().get(selected);
+        return poi != null ? poi : collectibles.point(selected);
+    }
+    public void stop() {
+        selected = null;
+        journey.stop();
+    }
+
+    public boolean startJourney(Region region, Minecraft client) {
+        return startJourney(region, null, client);
+    }
+
+    public boolean startJourney(Region region, CollectibleKind type, Minecraft client) {
+        var p = client.player;
+        if (!active() || p == null || !collectibles.matches(p.getUUID())
+                || !journey.start(region, type, p.getX(), p.getY(), p.getZ())) return false;
+        selected = null;
+        return true;
+    }
+
+    public void skipCollectible(Minecraft client) {
+        if (active() && client.player != null) advance(client, true, null);
+    }
+
+    private void advance(Minecraft client, boolean skip, String claim) {
+        var p = client.player;
+        var result = journey.advance(skip, p.getX(), p.getY(), p.getZ());
+        String message = switch (result) {
+            case FINISHED -> "All mapped stops found";
+            case SKIPPED_ALL -> "Journey ended · Skipped stops are still missing";
+            case NEXT -> (skip ? "Skipped" : "Found") + " · Next up  " + journey.target().name();
+            default -> claim == null ? null : "Found · " + claim;
+        };
+        if (message != null) client.gui.hud.setOverlayMessage(Component.literal(message), false);
+    }
+
+    public boolean select(WikiPoi point) {
+        if (!active() || point == null || !(point.equals(repository.view().catalog().get(point.id())) || point.equals(collectibles.point(point.id())))) return false;
+        // An explicit destination takes priority over passive marker filters.
+        journey.stop();
+        selected = point.id();
+        return true;
+    }
+
+    static boolean accepts(String address) {
+        return address != null && SERVER.matcher(address).matches();
+    }
+
+    void tick(Minecraft client) {
+        var server = client.getCurrentServer();
+        String ip = server == null ? null : server.ip;
+        if (!java.util.Objects.equals(ip, address)) {
+            address = ip;
+            minebounds = accepts(ip);
+        }
+        ClientLevel current = minebounds && client.player != null && client.level != null
+                && client.level.dimension().equals(Level.OVERWORLD) ? client.level : null;
+        var fighter = current != null && client.player.isAlive() && !client.player.isSpectator() ? client.player : null;
+        if (level != current || combatPlayer != fighter) {
+            combat.clear();
+            combatHud.reset(attackPress);
+            combatPlayer = fighter;
+        }
+        if (level != current || current != null && !collectibles.matches(client.player.getUUID())) {
+            if (level != null) millennium.update(mineTimers.millenniumOpening());
+            level = current;
+            stop();
+            observer.reset();
+            mineTimers.clear();
+            mineObservations.reset();
+            counters.clear();
+            clearPickaxe();
+            if (current != null && millennium.opening() != null) {
+                mineTimers.restoreMillenniumOpening(millennium.opening(), System.currentTimeMillis());
+            }
+        }
+        collectibles.player(current == null ? null : client.player.getUUID());
+        if (!active()) return;
+        if (fighter == null || client.gui.screen() != null || client.gui.overlay() != null
+                || !client.isWindowActive() || !client.mouseHandler.isMouseGrabbed()) {
+            combatHud.reset(attackPress);
+        } else if (combatHud.attacked(client, attackPress)) {
+            combat.hit(Util.getMillis());
+        }
+        String claim = observer.tick(client);
+        if (journey.active() || claim != null) advance(client, false, claim);
+        if (selected != null && collectibles.found(selected)) stop();
+        repository.updateIfDue();
+        var catalog = repository.view().catalog();
+        if (catalog != mineScheduleCatalog) {
+            mineScheduleCatalog = catalog;
+            for (var event : MineEvent.values()) {
+                var point = catalog.get(event.mapId());
+                if (point != null && point.schedule() != null) {
+                    var schedule = point.schedule();
+                    mineTimers.putSchedule(event, schedule.start(), schedule.open(), schedule.closed());
+                }
+            }
+        }
+        if (mineLayout.pickaxeVisible()) {
+            if (--pickaxePoll <= 0) {
+                pickaxe = pickaxeReader.read(client).orElse(null);
+                pickaxePoll = 5;
+            }
+        } else if (pickaxePoll != 0) {
+            clearPickaxe();
+        }
+        counters.tick(client.player.getInventory());
+        mineObservations.tick(client, mineTimers);
+        millennium.update(mineTimers.millenniumOpening());
+        if (selected != null && destination() == null) stop();
+    }
+
+    private void clearPickaxe() {
+        pickaxeReader.reset();
+        pickaxe = null;
+        pickaxePoll = 0;
+    }
+
+    @Override public void close() {
+        updates.close();
+        if (active()) millennium.update(mineTimers.millenniumOpening());
+        repository.close();
+        network.shutdownNow();
+        files.shutdown();
+        try {
+            files.awaitTermination(500, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}

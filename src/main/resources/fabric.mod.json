@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "exiles_plus",
+  "version": "${version}",
+  "name": "Exiles+",
+  "description": "An independent client-side companion for MineBounds Exiles.",
+  "icon": "assets/exiles_plus/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "modmenu": [
+      "dev.jeremydevv.exilesplus.ExilesPlusModMenu"
+    ],
+    "client": [
+      "dev.jeremydevv.exilesplus.GuideClient"
+    ]
+  },
+  "mixins": ["exiles_plus.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": [
+      "26.4",
+      "26.4.1"
+    ],
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  },
+  "license": "MIT",
+  "contact": {
+    "homepage": "https://modrinth.com/mod/exilesplus",
+    "sources": "https://github.com/jeremydevv/exiles-plus-public",
+    "issues": "https://github.com/jeremydevv/exiles-plus-public/issues"
+  }
+}

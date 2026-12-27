@@ -1,0 +1,73 @@
+package dev.jeremydevv.exilesplus.mixin;
+
+import dev.jeremydevv.exilesplus.opening.LootOpenings;
+import dev.jeremydevv.exilesplus.opening.OpeningObserver;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
+import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(ClientPacketListener.class)
+abstract class OpeningPacketsMixin {
+    @Unique private OpeningObserver exilesPlus$opening() {
+        return LootOpenings.observing((ClientPacketListener) (Object) this);
+    }
+
+    @Inject(method = "handleOpenScreen", at = @At("TAIL"))
+    private void exilesPlus$opened(ClientboundOpenScreenPacket packet, CallbackInfo ci) {
+        var observer = exilesPlus$opening();
+        if (observer == null) return;
+        var player = Minecraft.getInstance().player;
+        if (player != null && player.containerMenu.containerId == packet.getContainerId()) {
+            observer.opened(packet.getTitle(), packet.getContainerId(), player.containerMenu.slots.size() - 36);
+            LootOpenings.coverMap();
+        }
+    }
+
+    @Inject(method = "handleContainerContent", at = @At("TAIL"))
+    private void exilesPlus$contents(ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
+        var observer = exilesPlus$opening();
+        if (observer != null) {
+            observer.contents(packet.containerId(), packet.items());
+            LootOpenings.coverMap();
+        }
+    }
+
+    @Inject(method = "handleContainerSetSlot", at = @At("TAIL"))
+    private void exilesPlus$slot(ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
+        var observer = exilesPlus$opening();
+        if (observer != null) {
+            observer.slot(packet.getContainerId(), packet.getSlot(), packet.getItem());
+            LootOpenings.coverMap();
+        }
+    }
+
+    @Inject(method = "handleSetPlayerInventory", at = @At("TAIL"))
+    private void exilesPlus$inventory(ClientboundSetPlayerInventoryPacket packet, CallbackInfo ci) {
+        var observer = exilesPlus$opening();
+        if (observer != null) observer.inventorySlot(packet.slot(), packet.contents());
+    }
+
+    @Inject(method = "handleTakeItemEntity", at = @At("TAIL"))
+    private void exilesPlus$groundPickup(ClientboundTakeItemEntityPacket packet, CallbackInfo ci) {
+        var observer = exilesPlus$opening();
+        if (observer == null) return;
+        var player = Minecraft.getInstance().player;
+        if (player != null && packet.playerId() == player.getId()) observer.pickup();
+    }
+
+    @Inject(method = "handleContainerClose", at = @At("TAIL"))
+    private void exilesPlus$closed(ClientboundContainerClosePacket packet, CallbackInfo ci) {
+        var observer = exilesPlus$opening();
+        if (observer != null) observer.closed(packet.getContainerId());
+    }
+}

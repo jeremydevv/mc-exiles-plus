@@ -1,0 +1,349 @@
+package dev.jeremydevv.exilesplus.poi;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParser;
+import dev.jeremydevv.exilesplus.poi.CollectibleKind.Region;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import org.slf4j.LoggerFactory;
+
+/** One local profile at a time. The client thread publishes snapshots to the serial settings worker. */
+public final class Collectibles {
+    private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final int MAX_FILE = 256_000;
+    private static final List<Entry> BUNDLED = loadCatalog();
+
+    private record Coordinate(String id, String name, String region, int x, int y, int z) {
+        Entry entry() { return new Entry(id, name, region, x, y, z); }
+    }
+
+    /** The menu, HUD and route all share the same immutable point until the destination changes. */
+    public record Entry(CollectibleKind kind, WikiPoi point) {
+        public Entry(String id, String name, String region, int x, int y, int z) {
+            this(CollectibleKind.fromKey(id.substring("collectible:".length(), id.lastIndexOf(':'))),
+                    new WikiPoi(id, name, "collectible", "collectible", x, y, z, region + " collectible", ""));
+            if (kind == null || !id.equals(kind.id(x, y, z)) || !region.equals(kind.region.title))
+                throw new IllegalArgumentException("Invalid collectible");
+        }
+        public String id() { return point.id(); }
+        public String name() { return point.name(); }
+        public String region() { return kind.region.title; }
+        public int x() { return (int) point.x(); }
+        public int y() { return (int) point.y(); }
+        public int z() { return (int) point.z(); }
+        public double distanceSquared(double x, double y, double z) { return point.distanceSquared(x, y, z); }
+    }
+
+    public record Discovery(CollectibleKind kind, int x, int y, int z) {
+        Entry entry() {
+            String name = kind.title + " · " + x + ", " + z;
+            return new Entry(kind.id(x, y, z), name, kind.region.title, x, y, z);
+        }
+    }
+    private record Save(int version, List<String> found, List<Discovery> discoveries,
+                        Map<Region, Integer> regions, Map<CollectibleKind, Integer> kinds) {
+        static Save legacy(List<String> ids) { return new Save(1, ids, List.of(), Map.of(), Map.of()); }
+    }
+
+    private final List<Entry> catalog;
+    private final Path directory;
+    private final Executor worker;
+    private final Map<String, Entry> byId = new HashMap<>();
+    private final Set<String> found = new TreeSet<>();
+    private final List<Discovery> discoveries = new ArrayList<>();
+    private final Map<Region, Integer> regionCounts = new EnumMap<>(Region.class);
+    private final Map<CollectibleKind, Integer> kindCounts = new EnumMap<>(CollectibleKind.class);
+    private List<Entry> entries;
+    private volatile UUID player;
+    private volatile boolean problem;
+    private boolean ready;
+    private long revision;
+    private long countedRevision = -1;
+    private final Map<Region, Integer> totals = new EnumMap<>(Region.class);
+    private final Map<CollectibleKind, Integer> typeTotals = new EnumMap<>(CollectibleKind.class);
+    private CompletableFuture<Save> loading;
+
+    public Collectibles(Path directory) { this(directory, Runnable::run); }
+
+    public Collectibles(Path directory, Executor serialWorker) {
+        this(directory, serialWorker, BUNDLED);
+    }
+
+    Collectibles(Path directory, Executor serialWorker, List<Entry> catalog) {
+        this.catalog = List.copyOf(catalog);
+        this.directory = directory;
+        this.worker = serialWorker;
+        clear();
+    }
+
+    private static List<Entry> loadCatalog() {
+        try (var stream = Collectibles.class.getResourceAsStream("/assets/exiles_plus/data/collectibles.json")) {
+            if (stream == null) throw new IOException("Missing collectibles");
+            var reader = new InputStreamReader(stream, StandardCharsets.UTF_8);
+            var entries = new ArrayList<Entry>();
+            var ids = new TreeSet<String>();
+            for (var item : JSON.fromJson(reader, Coordinate[].class)) {
+                if (!ids.add(item.id)) throw new IOException("Duplicate collectible");
+                entries.add(item.entry());
+            }
+            return List.copyOf(entries);
+        } catch (IOException | RuntimeException error) {
+            throw new IllegalStateException("Cannot load collectibles", error);
+        }
+    }
+
+    public List<Entry> entries() { return entries; }
+    public Entry entry(String id) { return byId.get(id); }
+    public boolean ready() { return ready && !problem; }
+    public boolean problem() { return problem; }
+    public boolean found(String id) { return id != null && found.contains(id); }
+    public long revision() { return revision; }
+    public WikiPoi point(String id) {
+        var entry = id == null ? null : byId.get(id);
+        return entry == null ? null : entry.point;
+    }
+    public boolean matches(UUID id) { return id != null && id.equals(player); }
+
+    private void clear() {
+        found.clear();
+        discoveries.clear();
+        regionCounts.clear();
+        kindCounts.clear();
+        byId.clear();
+        entries = catalog;
+        for (Entry entry : entries) {
+            byId.put(entry.id(), entry);
+        }
+        ready = problem = false;
+        revision++;
+    }
+
+    /** Also called with null on disconnect, so a menu can never edit the previous account. */
+    public void player(UUID id) {
+        if (!Objects.equals(player, id)) {
+            player = id;
+            clear();
+            loading = id == null ? null : CompletableFuture.supplyAsync(() -> read(directory.resolve(id + ".json")), worker);
+        }
+        if (loading == null || !loading.isDone()) return;
+        try {
+            Save saved = loading.join();
+            if (saved.version != 1 || saved.found.size() > 1024 || saved.discoveries.size() > Region.ALL.total)
+                throw new IllegalArgumentException("Unsupported progress data");
+            for (var d : saved.discoveries) {
+                if (!valid(d)) throw new IllegalArgumentException("Invalid location");
+                if (byId.containsKey(d.kind.id(d.x, d.y, d.z))) continue; // A future catalog can include a local discovery.
+                add(d);
+            }
+            for (var key : saved.found) {
+                if (!key.startsWith("collectible:") || key.length() > 128)
+                    throw new IllegalArgumentException("Invalid collectible ID");
+                if (!byId.containsKey(key)) restoreMarkedLocation(key);
+                found.add(key);
+            }
+            saved.regions.forEach((r, count) -> regionCounts.put(r, checked(count, r.total)));
+            saved.kinds.forEach((k, count) -> kindCounts.put(k, checked(count, k.total)));
+            fillCompleteSets();
+            ready = true;
+            revision++;
+        } catch (RuntimeException invalid) {
+            clear();
+            problem = true;
+            LoggerFactory.getLogger("exiles_plus").warn("Cannot read collectible progress. Preserving original file.");
+        } finally {
+            loading = null;
+        }
+    }
+
+    // Preserve locations the player explicitly marked in older profiles, even if the
+    // current catalog no longer contains them. Unrecognized IDs remain opaque.
+    private void restoreMarkedLocation(String key) {
+        int separator = key.lastIndexOf(':');
+        if (separator <= "collectible:".length()) return;
+        var kind = CollectibleKind.fromKey(key.substring("collectible:".length(), separator));
+        if (kind == null) return;
+        var coords = key.substring(separator + 1).split(",", -1);
+        if (coords.length != 3) return;
+        try {
+            var location = new Discovery(kind, Integer.parseInt(coords[0]), Integer.parseInt(coords[1]),
+                    Integer.parseInt(coords[2]));
+            if (valid(location) && key.equals(kind.id(location.x, location.y, location.z))
+                    && entries.stream().filter(entry -> entry.kind == kind).count() < kind.total) {
+                add(location);
+            }
+        } catch (NumberFormatException ignored) {
+            // Preserve unknown legacy IDs without assigning a position.
+        }
+    }
+
+    private static int checked(int count, int total) {
+        if (count < 0 || count > total) throw new IllegalArgumentException("Invalid total");
+        return count;
+    }
+
+    private static Save read(Path file) {
+        try {
+            var data = JsonParser.parseString(LocalFiles.read(file, MAX_FILE));
+            if (data.isJsonArray()) {
+                var ids = new ArrayList<String>();
+                for (var value : data.getAsJsonArray()) {
+                    if (!value.getAsJsonPrimitive().isString()) throw new IllegalArgumentException("Bad ID");
+                    ids.add(value.getAsString());
+                }
+                return Save.legacy(ids);
+            }
+            return JSON.fromJson(data, Save.class);
+        } catch (NoSuchFileException missing) {
+            return Save.legacy(List.of());
+        } catch (IOException error) {
+            throw new java.io.UncheckedIOException(error);
+        }
+    }
+
+    private void save() {
+        revision++;
+        UUID owner = player;
+        var state = new Save(1, List.copyOf(found), List.copyOf(discoveries),
+                Map.copyOf(regionCounts), Map.copyOf(kindCounts));
+        worker.execute(() -> {
+            try {
+                LocalFiles.replace(directory.resolve(owner + ".json"), JSON.toJson(state) + "\n");
+            } catch (IOException | RuntimeException error) {
+                if (matches(owner)) problem = true;
+                LoggerFactory.getLogger("exiles_plus").warn("Cannot save collectible progress");
+            }
+        });
+    }
+
+    private Entry add(Discovery d) {
+        var entry = d.entry();
+        if (byId.containsKey(entry.id())) throw new IllegalArgumentException("Duplicate discovery");
+        byId.put(entry.id(), entry);
+        discoveries.add(d);
+        var expanded = new ArrayList<>(entries);
+        expanded.add(entry);
+        entries = List.copyOf(expanded);
+        return entry;
+    }
+
+    private static boolean valid(Discovery d) {
+        return d != null && d.kind != null && Math.abs((long) d.x) <= 30_000_000
+                && Math.abs((long) d.z) <= 30_000_000 && Math.abs((long) d.y) <= 2048;
+    }
+
+    /** Learn a previously unmapped location only from a positively identified in-world collectible. */
+    public Entry discover(Discovery d) {
+        if (!ready() || !valid(d)) return null;
+        int known = 0;
+        for (var item : entries) {
+            if (item.kind() != d.kind) continue;
+            if (item.distanceSquared(d.x, d.y, d.z) <= 4) return item;
+            known++;
+        }
+        if (known >= d.kind.total) return null;
+        var entry = add(d);
+        if (complete(d.kind)) found.add(entry.id());
+        save();
+        return entry;
+    }
+
+    public void toggle(String id) {
+        if (!ready() || !byId.containsKey(id)) return;
+        if (!found.remove(id)) found.add(id);
+        else {
+            var kind = byId.get(id).kind();
+            // A manual correction must also lift any earlier full-set inference.
+            kindCounts.replace(kind, kind.total, kind.total - 1);
+            regionCounts.replace(kind.region, kind.region.total, kind.region.total - 1);
+        }
+        save();
+    }
+
+    public boolean confirm(String id, boolean newlyCollected) {
+        if (!ready() || !byId.containsKey(id) || !found.add(id)) return false;
+        if (newlyCollected) {
+            var kind = byId.get(id).kind();
+            kindCounts.computeIfPresent(kind, (key, count) -> Math.min(key.total, count + 1));
+            regionCounts.computeIfPresent(kind.region, (key, count) -> Math.min(key.total, count + 1));
+            if (complete(kind)) fillCompleteSets();
+        }
+        save();
+        return true;
+    }
+
+    private boolean complete(CollectibleKind kind) {
+        return regionCounts.getOrDefault(kind.region, 0) == kind.region.total
+                || kindCounts.getOrDefault(kind, 0) == kind.total;
+    }
+
+    private boolean fillCompleteSets() {
+        int before = found.size();
+        for (var entry : entries) if (complete(entry.kind())) found.add(entry.id());
+        return before != found.size();
+    }
+
+    /** Only a complete set identifies its members. A partial menu count never picks individual pins. */
+    public boolean importCounts(Map<Region, Integer> regions, Map<CollectibleKind, Integer> kinds) {
+        if (!ready()) return false;
+        boolean changed = false;
+        for (var item : regions.entrySet()) {
+            var region = item.getKey();
+            int count = item.getValue();
+            if (region != Region.ALL && count >= 0 && count <= region.total
+                    && !Objects.equals(regionCounts.put(region, count), count)) changed = true;
+        }
+        for (var item : kinds.entrySet()) {
+            var kind = item.getKey();
+            int count = item.getValue();
+            if (count >= 0 && count <= kind.total
+                    && !Objects.equals(kindCounts.put(kind, count), count)) changed = true;
+        }
+        changed |= fillCompleteSets();
+        if (changed) save();
+        return changed;
+    }
+
+    public int count(CollectibleKind kind) {
+        count(kind.region);
+        return typeTotals.get(kind);
+    }
+
+    public int count(Region region) {
+        if (countedRevision != revision) {
+            var pins = new EnumMap<CollectibleKind, Integer>(CollectibleKind.class);
+            for (var entry : entries) if (found(entry.id())) pins.merge(entry.kind, 1, Integer::sum);
+            totals.clear();
+            for (var kind : CollectibleKind.values()) {
+                int n = Math.max(pins.getOrDefault(kind, 0), kindCounts.getOrDefault(kind, 0));
+                int value = complete(kind) ? kind.total : Math.min(kind.total, n);
+                typeTotals.put(kind, value);
+                totals.merge(kind.region, value, Integer::sum);
+            }
+            int all = 0;
+            for (var r : Region.values()) {
+                if (r == Region.ALL) continue;
+                int n = Math.max(totals.getOrDefault(r, 0), regionCounts.getOrDefault(r, 0));
+                totals.put(r, n);
+                all += n;
+            }
+            totals.put(Region.ALL, all);
+            countedRevision = revision;
+        }
+        return totals.get(region);
+    }
+}

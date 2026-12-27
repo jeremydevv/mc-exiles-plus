@@ -1,0 +1,49 @@
+package dev.jeremydevv.exilesplus.browser;
+
+import dev.jeremydevv.exilesplus.GuideSession;
+import dev.jeremydevv.exilesplus.navigation.SurveyCorridor;
+import dev.jeremydevv.exilesplus.poi.PoiRepository;
+import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+
+/** The map runs entirely in the regular Minecraft UI. */
+public final class MapBrowser {
+    static final MapStore STORE = new MapStore();
+    public enum Event { OPEN, SHORTCUT, TERRAIN, CHOICE, PREVIEW, INSET, DETAIL, WARP_REQUEST, WARP_ACTION }
+    private static Consumer<Event> listener;
+
+    public static void observe(Consumer<Event> observer) { listener = observer; }
+
+    static void notify(Event event) {
+        if (listener != null) listener.accept(event);
+    }
+
+    public static void disconnect(Minecraft client) {
+        MapWarpRefresh.disconnect();
+        MapWarp.menu.clear();
+        MapTexture.release(client);
+        MapCompass.release();
+    }
+
+    private MapBrowser() { }
+
+    public static void update(Minecraft client, GuideSession session) {
+        if (!MapWarpRefresh.tick(client, session)) MapWarp.menu.tick(client, session);
+        STORE.update(client.gameDirectory.toPath(), session.repository().view().status() == PoiRepository.Status.LOADING);
+    }
+
+    public static SurveyCorridor.Source survey() { return STORE.current(); }
+
+    public static boolean isMap(Screen screen) { return screen instanceof WikiScreen; }
+    public static boolean hasMatch(Screen screen) { return screen instanceof WikiScreen map && map.hasMatch(); }
+
+    public static void open(Screen parent, GuideSession session) {
+        var client = Minecraft.getInstance();
+        var map = new WikiScreen(parent, session);
+        client.gui.setScreen(map);
+        MapWarpRefresh.start(client, session, map, null, -1);
+        notify(Event.OPEN);
+        if (parent == null) notify(Event.SHORTCUT);
+    }
+}

@@ -1,0 +1,148 @@
+// Check the bytes a player would receive, including the compiled code and Loom metadata.
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.jar.Manifest
+import java.util.zip.ZipFile
+
+tasks.named('jar', Jar) { includeEmptyDirs = false }
+def playerJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def stage = layout.projectDirectory.dir('build/public-release')
+def packageRoot = 'dev/jeremydevv/exilesplus/'
+def manifestName = 'META-INF/MANIFEST.MF'
+def privateTerms = layout.projectDirectory.file('.gradle/exiles-plus/private-release-terms.txt').asFile
+
+def deny = { String reason -> throw new GradleException("Public release blocked — ${reason}.") }
+def lines = { File file -> file.readLines('UTF-8')*.trim().findAll { it && !it.startsWith('#') } }
+def digest = { byte[] bytes -> MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() }
+
+// Values in these rules, archive names, and matched snippets must never appear in failure messages.
+def privatePatterns = [
+    'private filesystem path': ~/(?i)(?:\/(?:Users|home|root|Volumes|tmp)\/|\/var\/folders\/|[A-Z]:[\\\/](?:Users|Documents and Settings)[\\\/])/,
+    'personal identifier': ~/(?i)(?:[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b)/,
+    'private network address': ~/(?i)\b(?:localhost\b|(?:127|10)\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})/,
+    'credential indicator': ~/(?i)(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|mrp_|sk-(?:proj-)?)[A-Za-z0-9_-]{16,}|discord(?:app)?\.com\/api\/webhooks\/|(?:access[_-]?token|api[_-]?key|password|secret)["'\s]*[:=]["'\s]*[\w.\/+~=-]{8,})/,
+    'development tool marker': ~/(?i)(?:exiles-companion\/diagnostics|live\.enabled|live-current\.json|guide-current\.json|guide\.directory|guide\.abi|LiveDiagnostics|GuideProbe|LocalGuideUpdates)/
+]
+
+ext.verifyPublicJar = { File candidate ->
+    Set approvedTypes = lines(file('gradle/public-classes.txt')).collect { packageRoot + it } as Set
+    Map resources = lines(file('gradle/public-resources.sha256')).collectEntries {
+        def (hash, path) = it.split(/\s+/, 2)
+        [(path): hash]
+    }
+    // Compare classes to the actual player compiler outputs, including compiler-generated inner classes.
+    Map classes = [:]
+    (sourceSets.main.output.classesDirs + sourceSets.client.output.classesDirs).asFileTree.matching {
+        include '**/*.class'
+    }.visit { entry ->
+        if (!entry.directory) {
+            String owner = entry.path.substring(0, entry.path.length() - 6).split(/\$/, 2)[0]
+            if (approvedTypes.contains(owner) && entry.name ==~ /[A-Za-z_][A-Za-z0-9_$]*\.class/) {
+                classes[entry.path] = entry.file
+            }
+        }
+    }
+    if (!approvedTypes.every { classes.containsKey(it + '.class') }) deny('missing reviewed player type')
+
+    Set expected = [manifestName] as Set
+    expected.addAll(resources.keySet())
+    expected.addAll(classes.keySet())
+    Set directories = [] as Set
+    expected.each { path ->
+        for (int slash = path.indexOf('/'); slash >= 0; slash = path.indexOf('/', slash + 1)) {
+            directories.add(path.substring(0, slash + 1))
+        }
+    }
+    def terms = privateTerms.isFile() ? lines(privateTerms)*.toLowerCase(Locale.ROOT) : []
+    def checkText = { String value ->
+        privatePatterns.each { category, pattern ->
+            if (pattern.matcher(value).find()) deny(category)
+        }
+        String lower = value.toLowerCase(Locale.ROOT)
+        if (terms.any { lower.contains(it) }) deny('private local term')
+    }
+
+    Set seen = [] as Set
+    new ZipFile(candidate).withCloseable { zip ->
+        if (zip.comment) deny('unexpected archive comment')
+        zip.entries().each { entry ->
+            String path = entry.name
+            if (!seen.add(path)) deny('duplicate archive member')
+            if (entry.comment || (entry.extra && entry.extra.encodeHex().toString() != 'feca0000')) {
+                deny('unexpected archive metadata')
+            }
+            if (entry.directory) {
+                if (entry.size != 0 || !directories.contains(path)) deny('unapproved archive directory')
+                return
+            }
+            if (!expected.contains(path)) deny('unapproved file in the player JAR')
+            byte[] bytes = zip.getInputStream(entry).withCloseable { it.bytes }
+            if (classes.containsKey(path)) {
+                checkText(path)
+                checkText(new String(bytes, StandardCharsets.UTF_8))
+                if (!Arrays.equals(bytes, classes[path].bytes)) deny("class differs from player compilation in ${path}")
+            } else if (path == manifestName) {
+                def manifest = new Manifest(new ByteArrayInputStream(bytes))
+                if (!manifest.entries.isEmpty()) deny('unexpected manifest sections')
+                def attributes = manifest.mainAttributes.collectEntries { k, v -> [(k.toString()): v] }
+                def clientEntries = attributes.remove('Fabric-Loom-Client-Only-Entries')
+                if (!clientEntries || !clientEntries.split(';').every { classes.containsKey(it) }) {
+                    deny('unexpected Loom client entries')
+                }
+                def headers = ['Manifest-Version', 'Fabric-Loom-Split-Environment', 'Fabric-Mapping-Namespace',
+                    'Fabric-Gradle-Version', 'Fabric-Loom-Version', 'Fabric-Mixin-Compile-Extensions-Version',
+                    'Fabric-Minecraft-Version', 'Fabric-Tiny-Remapper-Version', 'Fabric-Loader-Version',
+                    'Fabric-Mixin-Version', 'Fabric-Mixin-Group']
+                if (!headers.containsAll(attributes.keySet()) ||
+                        !attributes.values().every { it ==~ /[a-zA-Z0-9._+-]+/ }) deny('unreviewed manifest header')
+                checkText(new String(bytes, StandardCharsets.UTF_8).replace("\r\n ", ''))
+            } else {
+                if (!path.endsWith('.png')) checkText(new String(bytes, StandardCharsets.UTF_8))
+                if (path == 'fabric.mod.json') {
+                    def template = file('src/main/resources/fabric.mod.json').getText('UTF-8')
+                    def expanded = template.replace('${version}', project.version.toString())
+                    if (new String(bytes, StandardCharsets.UTF_8) != expanded) deny('unexpected Fabric metadata')
+                    bytes = template.getBytes(StandardCharsets.UTF_8)
+                }
+                if (digest(bytes) != resources[path]) deny("unreviewed resource change in ${path}")
+            }
+        }
+    }
+    if (!seen.containsAll(expected)) deny('missing required player content')
+}
+
+def verify = tasks.register('verifyPublicJar') {
+    group = 'verification'
+    description = 'Inspect the finished player JAR against the public release policy.'
+    dependsOn tasks.named('jar')
+    doLast { project.ext.verifyPublicJar(playerJar.get().asFile) }
+}
+tasks.named('check') { dependsOn verify }
+
+tasks.register('stagePublicRelease') {
+    group = 'distribution'
+    description = 'Stage exactly one verified player JAR for a mod-site upload.'
+    dependsOn tasks.named('check')
+    outputs.dir(stage)
+    outputs.upToDateWhen { false }
+    doLast {
+        File source = playerJar.get().asFile
+        def directory = stage.asFile
+        project.delete(directory)
+        Files.createDirectories(directory.parentFile.toPath())
+        def copy = Files.createTempFile(directory.parentFile.toPath(), '.verify-public-', '.tmp')
+        try {
+            Files.copy(source.toPath(), copy, StandardCopyOption.REPLACE_EXISTING)
+            project.ext.verifyPublicJar(copy.toFile())
+            Files.createDirectories(directory.toPath())
+            Files.move(copy, directory.toPath().resolve(source.name), StandardCopyOption.ATOMIC_MOVE)
+            logger.lifecycle("Upload build/public-release/${source.name}")
+        } finally {
+            Files.deleteIfExists(copy)
+        }
+    }
+}
+
+apply from: 'gradle/public-release-tests.gradle'

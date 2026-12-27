@@ -1,0 +1,84 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.util.jar.JarOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+
+def publicJar = tasks.named('jar')
+def guardTests = tasks.register('testPublicReleaseGuard') {
+    group = 'verification'
+    description = 'Checks that the public release guard rejects synthetic changes to the player jar.'
+    dependsOn publicJar
+    doLast {
+        File original = publicJar.get().archiveFile.get().asFile
+        project.ext.verifyPublicJar(original)
+
+        String privatePath = '/Users/example-player/fixture'
+        def reject = { String scenario, String target, Closure mutate ->
+            File fixture = new File(temporaryDir, "${scenario}.jar")
+            boolean found = false
+            new ZipFile(original).withCloseable { source ->
+                new JarOutputStream(fixture.newOutputStream()).withCloseable { output ->
+                    source.entries().each { entry ->
+                        output.putNextEntry(new ZipEntry(entry.name))
+                        source.getInputStream(entry).withCloseable { input ->
+                            if (entry.name == target) {
+                                found = true
+                                output.write(mutate(input.bytes) as byte[])
+                            } else {
+                                input.transferTo(output)
+                            }
+                        }
+                        output.closeEntry()
+                    }
+                    if (!found) {
+                        output.putNextEntry(new ZipEntry(target))
+                        output.write(mutate(null) as byte[])
+                        output.closeEntry()
+                    }
+                }
+            }
+            try {
+                project.ext.verifyPublicJar(fixture)
+            } catch (GradleException rejected) {
+                if (scenario == 'private-path' &&
+                        (!rejected.message.contains('private filesystem path') || rejected.message.contains(privatePath))) {
+                    throw new GradleException('Expected a redacted private filesystem path rejection')
+                }
+                return
+            }
+            throw new GradleException("Public release guard accepted fixture: ${scenario}")
+        }
+
+        reject('capture', 'assets/exiles_plus/data/capture.json') { '{}'.getBytes('UTF-8') }
+        reject('local-class', 'dev/jeremydevv/exilesplus/LocalProbe.class') {
+            new ZipFile(original).withCloseable { source ->
+                source.getInputStream(source.getEntry('dev/jeremydevv/exilesplus/GuideClient.class')).bytes
+            }
+        }
+        reject('changed-data', 'assets/exiles_plus/lang/en_us.json') { byte[] data ->
+            (new String(data, 'UTF-8') + '\n').getBytes('UTF-8')
+        }
+        reject('private-path', 'dev/jeremydevv/exilesplus/GuideClient.class') { byte[] data ->
+            // Replace the SourceFile name without disturbing constant pool indices.
+            String sourceName = 'GuideClient.java'
+            int offset = new String(data, 'ISO-8859-1').indexOf(sourceName)
+            if (offset < 2 || data[offset - 2] != 0 || data[offset - 1] != sourceName.length()) {
+                throw new GradleException('Missing SourceFile constant for private path fixture')
+            }
+            def bytes = new ByteArrayOutputStream()
+            def output = new DataOutputStream(bytes)
+            output.write(data, 0, offset - 2)
+            output.writeUTF(privatePath)
+            int end = offset + sourceName.length()
+            output.write(data, end, data.length - end)
+            bytes.toByteArray()
+        }
+        reject('entrypoint', 'fabric.mod.json') { byte[] data ->
+            def metadata = new JsonSlurper().parse(data)
+            metadata.entrypoints.client = ['dev.jeremydevv.exilesplus.LocalProbe']
+            JsonOutput.toJson(metadata).getBytes('UTF-8')
+        }
+    }
+}
+tasks.named('check') { dependsOn guardTests }

@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+usage() {
+    echo 'Usage: tools/issue-worktree feature|fix ISSUE_NUMBER lowercase-slug' >&2
+    exit 2
+}
+[ "$#" = 3 ] || usage
+case "$1" in feature|fix) ;; *) usage ;; esac
+case "$2" in ''|0*|*[!0-9]*) usage ;; esac
+case "$3" in ''|-*|*-|*[!a-z0-9-]*) usage ;; esac
+branch="$1/$2-$3"
+root=$(git rev-parse --show-toplevel)
+target="$root-issue-$2"
+git fetch origin refs/heads/dev:refs/remotes/origin/dev
+base=$(git rev-parse --verify 'refs/remotes/origin/dev^{commit}')
+git worktree add -b "$branch" "$target" "$base"
+printf 'Worktree %s\nBranch %s\nBase %s\n' "$target" "$branch" "$base"

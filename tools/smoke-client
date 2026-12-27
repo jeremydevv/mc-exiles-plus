@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Run a production Fabric client in a disposable profile until resources load."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from zipfile import ZipFile
+import json
+
+
+def stop(process):
+    # Gradle, its single-use daemon, and the client share this process group.
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=10)
+    except ProcessLookupError:
+        return
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] not in ("26.4", "26.4.1"):
+        raise SystemExit("Usage: tools/smoke-client {26.4|26.4.1} <staged.jar>")
+    target = sys.argv[1]
+    jar = Path(sys.argv[2]).resolve(strict=True)
+    with ZipFile(jar) as archive:
+        metadata = json.loads(archive.read("fabric.mod.json"))
+    if metadata["id"] != "exiles_plus" or metadata["depends"]["minecraft"] != ["26.4", "26.4.1"]:
+        raise SystemExit("Unexpected player metadata")
+    digest = hashlib.sha256(jar.read_bytes()).hexdigest()
+    root = Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(prefix="exiles-smoke-") as directory:
+        build = Path(directory)
+        command = ["./gradlew", "--no-daemon", f"-PexilesBuildDir={build}",
+                   f"-PsmokeJar={jar}", "smoke" + target.replace(".", "_")]
+        if sys.platform.startswith("linux"):
+            command = ["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", *command]
+        log = build / "launch.log"
+        with log.open("wb") as output:
+            process = subprocess.Popen(command, cwd=root, stdout=output,
+                                       stderr=subprocess.STDOUT, start_new_session=True)
+            ready = None
+            deadline = time.monotonic() + 300
+            try:
+                while time.monotonic() < deadline:
+                    text = log.read_text(errors="replace")
+                    if process.poll() is not None or re.search(
+                            r"Mixin.*failed|MixinApplyError|InjectionError|\bFATAL\b|Exception in thread", text):
+                        break
+                    if (f"- exiles_plus {metadata['version']}\n" in text
+                            and f"- minecraft {target}\n" in text
+                            and "Created window using SDL video driver" in text
+                            and re.search(r"Reloading ResourceManager: .*\bexiles_plus\b", text)):
+                        if ready is None:
+                            ready = time.monotonic()
+                        elif time.monotonic() - ready >= 5:
+                            if hashlib.sha256(jar.read_bytes()).hexdigest() != digest:
+                                raise SystemExit("Staged JAR changed during smoke test")
+                            print(f"PASS Minecraft {target} loaded exiles_plus {metadata['version']} ({digest})")
+                            return
+                    time.sleep(0.5)
+                print(text[-6000:], file=sys.stderr)
+                raise SystemExit(f"Client smoke failed for {target}")
+            finally:
+                stop(process)
+
+
+if __name__ == "__main__":
+    main()

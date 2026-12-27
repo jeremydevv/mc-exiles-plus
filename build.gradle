@@ -1,0 +1,80 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+if (providers.gradleProperty('exilesBuildDir').isPresent()) {
+    layout.buildDirectory.set(file(providers.gradleProperty('exilesBuildDir').get()))
+}
+
+version = project.mod_version
+
+group = project.maven_group
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://api.modrinth.com/maven' }
+}
+
+loom {
+    splitEnvironmentSourceSets()
+    mods {
+        exiles_plus {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+def fabricApiByMinecraft = [
+    '26.4': '0.169.4+26.4',
+    '26.4.1': '0.170.1+26.4.1'
+]
+def fabricApi = fabricApiByMinecraft[project.minecraft_version]
+if (!fabricApi) throw new GradleException("Unsupported Minecraft version: ${project.minecraft_version}")
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabricApi}"
+    compileOnly 'maven.modrinth:modmenu:22.0.0-rc.3'
+    runtimeOnly 'maven.modrinth:modmenu:22.0.0-rc.3'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand 'version': project.version }
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = 25 }
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+    withSourcesJar()
+}
+
+
+sourceSets.test.compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+sourceSets.test.runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+def playerArchive = tasks.named('jar', Jar).flatMap { it.archiveFile }
+tasks.named('test') {
+    useJUnitPlatform()
+    inputs.file(playerArchive)
+    systemProperty 'exiles.playerJar', playerArchive.get().asFile.absolutePath
+}
+
+tasks.named('jar', Jar) { from('LICENSE') }
+
+apply from: 'gradle/public-release.gradle'
+
+fabricApiByMinecraft.each { target, apiVersion ->
+    def api = configurations.detachedConfiguration(dependencies.create("net.fabricmc.fabric-api:fabric-api:${apiVersion}"))
+    api.transitive = false
+    tasks.register("smoke${target.replace('.', '_')}", net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+        minecraftVersion = target
+        runDir = layout.buildDirectory.dir("smoke/${target}")
+        mods.setFrom(api, providers.gradleProperty('smokeJar').map { file(it) })
+        programArgs.addAll('--username', 'ExilesSmoke')
+    }
+}

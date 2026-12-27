@@ -1,0 +1,28 @@
+# Contributing to Exiles+
+
+## Start from dev
+
+Open one [issue](https://github.com/jeremydevv/exiles-plus-public/issues/new/choose) per feature or bug. Describe the expected behavior and how to test it. Fetch `origin/dev` and create a worktree for the issue.
+
+```sh
+git fetch origin dev
+git worktree add -b fix/42-marker-offset ../exiles-plus-42 origin/dev
+```
+
+Commit and push the branch. Open a draft PR against `dev` with the issue number and test steps.
+
+## Verify the current head
+
+Use Java 25 to [build and stage the player JAR](README.md#build-and-compatibility). Record the commit from `git rev-parse HEAD` and the JAR digest from `shasum -a 256 build/public-release/*.jar`. Run both Fabric checks for Minecraft 26.4 and 26.4.1 and confirm that GitHub Actions passes on the same PR head.
+
+Coordinate with the owner before any live test. Use the existing shared client after the owner hands it over. Use offline checks while the owner is playing. Record a short clip showing the starting state, action and result. Keep chat, account identifiers and personal settings out of the clip.
+
+## Owner review
+
+Enter the tested commit and JAR SHA-256 in the PR. Send the summary and clip privately to @jeremydevv. Once both checks pass, select **Ready for review**. If the head changes, return the PR to draft and repeat verification.
+
+Only @jeremydevv accepts changes by reviewing **Files changed** and the clip, then merging the PR on GitHub. Promote `dev` into `main` through a separate draft PR with the same checks and review. Summarize the accepted changes for players.
+
+## Releases
+
+Review changed player classes and resources before updating the release allowlists. Document the purpose and destination of new network requests. Modrinth publication uses the existing release process outside this repository. This public snapshot contains no publishing credentials.

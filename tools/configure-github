@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Configure the two Exiles+ protected branches and the main-only publishing environment."""
+import json
+import subprocess
+
+REPO = 'jeremydevv/exiles-plus-public'
+ACTIONS_APP = 15368
+OWNER_ID = 194394267
+
+
+def api(path, method='GET', data=None):
+    command = ['gh', 'api', '--method', method, f'repos/{REPO}' + path]
+    if data is not None:
+        command += ['--input', '-']
+    response = subprocess.check_output(command, input=json.dumps(data) if data is not None else None, text=True)
+    return json.loads(response) if response.strip() else None
+
+
+def apply_ruleset(existing, rule):
+    rule_id = existing.get(rule['name'])
+    if rule_id is None:
+        api('/rulesets', 'POST', rule)
+    else:
+        api(f'/rulesets/{rule_id}', 'PUT', rule)
+
+
+def main():
+    repo = api('')
+    if not repo['permissions']['admin'] or repo['owner']['id'] != OWNER_ID:
+        raise SystemExit('Repository admin access required')
+    existing = {rule['name']: rule['id'] for rule in api('/rulesets?includes_parents=false')}
+    # Install the owner restriction first, before replacing legacy acceptance checks.
+    # Exempt only the named owner from the update restriction so GitHub shows its normal
+    # Merge button. The independent PR and CI rules below allow no bypass, including for the owner.
+    apply_ruleset(existing, {
+        'name': 'Owner merges via pull requests', 'enforcement': 'active', 'target': 'branch',
+        'bypass_actors': [{'actor_type': 'User', 'actor_id': OWNER_ID, 'bypass_mode': 'exempt'}],
+        'conditions': {'ref_name': {'include': ['refs/heads/dev', 'refs/heads/main'], 'exclude': []}},
+        'rules': [{'type': 'update'}],
+    })
+    for branch in ('dev', 'main'):
+        name = 'Reviewed changes to ' + branch
+        checks = [
+            {'context': f'Fabric {target} / Build and smoke', 'integration_id': ACTIONS_APP}
+            for target in ('26.4', '26.4.1')
+        ]
+        rule = {
+            'name': name, 'enforcement': 'active', 'target': 'branch', 'bypass_actors': [],
+            'conditions': {'ref_name': {'include': ['refs/heads/' + branch], 'exclude': []}},
+            'rules': [
+                {'type': 'deletion'}, {'type': 'non_fast_forward'},
+                {'type': 'pull_request', 'parameters': {
+                    'required_approving_review_count': 0, 'require_code_owner_review': False,
+                    'dismiss_stale_reviews_on_push': True, 'require_last_push_approval': False,
+                    'required_review_thread_resolution': True,
+                    'allowed_merge_methods': ['merge'] if branch == 'main' else ['merge', 'squash', 'rebase'],
+                }},
+                {'type': 'required_status_checks', 'parameters': {
+                    # A main merge commit is normally ahead of dev by one commit.
+                    # CI also verifies that promotions preserve the reviewed dev tree.
+                    'strict_required_status_checks_policy': branch == 'dev', 'required_status_checks': checks
+                }},
+            ]
+        }
+        apply_ruleset(existing, rule)
+        print('Protected', branch)
+    api('/environments/modrinth', 'PUT', {'deployment_branch_policy': {
+        'protected_branches': False, 'custom_branch_policies': True}})
+    path = '/environments/modrinth/deployment-branch-policies'
+    policies = api(path)['branch_policies']
+    if any(p['name'] != 'main' or p['type'] != 'branch' for p in policies):
+        raise SystemExit('Review existing Modrinth deployment branches before using this environment')
+    if not policies:
+        api(path, 'POST', {'name': 'main', 'type': 'branch'})
+    print('Modrinth environment restricted to main')
+
+
+if __name__ == '__main__':
+    main()

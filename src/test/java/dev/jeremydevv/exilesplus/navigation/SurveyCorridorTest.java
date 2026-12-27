@@ -1,0 +1,124 @@
+package dev.jeremydevv.exilesplus.navigation;
+
+import dev.jeremydevv.exilesplus.navigation.RoutePlanner.Position;
+import dev.jeremydevv.exilesplus.poi.WikiPoi;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class SurveyCorridorTest {
+    private static final WikiPoi CAMP = new WikiPoi("camp", "Camp", "safe", "camp", 72.5, 1, .5, "", "");
+    private static Position at(int x, int z) { return new Position(x, 1, z); }
+
+    private static List<Position> detour() {
+        var cells = new ArrayList<Position>();
+        for (int z = 0; z < 104; z += 2) cells.add(at(0, z));
+        for (int x = 0; x < 72; x += 2) cells.add(at(x, 104));
+        for (int z = 104; z >= 0; z -= 2) cells.add(at(72, z));
+        return cells;
+    }
+
+    @Test void followsThreeLiveLegsAroundACliffPastTheOriginalSearchHorizon() throws Exception {
+        // Destination is 72 blocks east. The first hundred blocks must head south.
+        var terrain = new WalkingTerrain((x, y, z) -> {
+            boolean walkway = z >= 0 && z <= 104 && (x == 0 || x == 72)
+                    || z == 104 && x >= 0 && x <= 72;
+            return walkway && y == 0 ? WalkingTerrain.FULL : WalkingTerrain.CLEAR;
+        });
+        var guide = new WalkingGuide(terrain);
+        var calls = new AtomicInteger();
+        var ready = new CountDownLatch(1);
+        guide.survey((from, goal, spawn, avoid) -> {
+            calls.incrementAndGet();
+            ready.countDown();
+            return detour();
+        });
+        Position player = at(0, 0);
+        guide.tick(CAMP, .5, 1, .5);
+        assertTrue(ready.await(3, TimeUnit.SECONDS));
+        boolean crossed = false;
+        for (int i = 0; i < 2200; i++) {
+            guide.tick(CAMP, player.x() + .5, player.surfaceY(), player.z() + .5);
+            if (guide.status() == WalkingGuide.Status.ARRIVED) break;
+            if (guide.visible().size() < 2) continue;
+            var next = guide.visible().get(1);
+            assertTrue(terrain.valid(player, next), "Every drawn step must pass live collision checks");
+            player = next;
+            crossed |= player.x() == 36 && player.z() == 104;
+        }
+        assertTrue(crossed, "The guide must reach the only crossing");
+        assertEquals(WalkingGuide.Status.ARRIVED, guide.status());
+        assertEquals(1, calls.get(), "Reuse the corridor while following the trip");
+    }
+
+    @Test void checksTheLiveFloorAndReroutesWhenTheFirstCrossingIsMissing() throws Exception {
+        var attempts = new AtomicInteger();
+        var alternate = new CountDownLatch(1);
+        var corridor = new SurveyCorridor();
+        var direct = new ArrayList<Position>();
+        for (int x = 0; x <= 72; x += 2) direct.add(at(x, 0));
+        var start = at(0, 0);
+        var end = at(72, 0);
+        corridor.source((from, goal, spawn, avoid) -> {
+            attempts.incrementAndGet();
+            if (avoid.isEmpty()) return direct;
+            assertEquals(List.of(at(12, 0)), avoid);
+            alternate.countDown();
+            return detour();
+        });
+        var terrain = new WalkingTerrain((x,y,z) -> x != 12 && y == 0 ? 16 : 0);
+        awaitPath(corridor, end);
+        var waypoint = corridor.next(start, end);
+        corridor.missed(terrain, start, waypoint);
+        corridor.missed(terrain, start, corridor.next(start, end));
+        awaitPath(corridor, end);
+        assertTrue(alternate.await(1, TimeUnit.SECONDS));
+        assertTrue(corridor.next(start, end).z() > 0);
+        assertEquals(2, attempts.get());
+    }
+
+    @Test void verifiesTheJoinToASurveyDepartureInLiveBlocks() throws Exception {
+        var corridor = new SurveyCorridor();
+        var p = at(0, 0);
+        var entry = at(8, 0);
+        var end = at(72, 0);
+        corridor.source((from, goal, spawn, avoid) -> List.of(entry, at(10, 0), at(12, 0), end));
+        awaitPath(corridor, end);
+        assertEquals(entry, corridor.next(p, end));
+        assertTrue(corridor.joining());
+        assertEquals(end, corridor.next(entry, end));
+        assertFalse(corridor.joining());
+    }
+
+    @Test void replacingTheSurveyCancelsUnfinishedWork() throws Exception {
+        var corridor = new SurveyCorridor();
+        var running = new CountDownLatch(1);
+        var interrupted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        corridor.source((from, goal, spawn, avoid) -> {
+            running.countDown();
+            try { release.await(3, TimeUnit.SECONDS); }
+            catch (InterruptedException stopped) { interrupted.countDown(); }
+            return detour();
+        });
+        try {
+            corridor.update(.5, 1, .5, at(72, 0), null);
+            assertTrue(running.await(1, TimeUnit.SECONDS));
+            corridor.source(null);
+            assertTrue(interrupted.await(1, TimeUnit.SECONDS));
+            assertEquals(at(72, 0), corridor.next(at(0, 0), at(72, 0)));
+        } finally { release.countDown(); }
+    }
+
+    private static void awaitPath(SurveyCorridor corridor, Position end) throws Exception {
+        for (int i = 0; i < 1000; i++) {
+            if (corridor.update(.5, 1, .5, end, null)) return;
+            Thread.sleep(1);
+        }
+        fail("Timed out waiting for survey route");
+    }
+}

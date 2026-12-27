@@ -1,0 +1,154 @@
+package dev.jeremydevv.exilesplus.guide;
+
+import dev.jeremydevv.exilesplus.GuideModule;
+import dev.jeremydevv.exilesplus.GuideSession;
+import dev.jeremydevv.exilesplus.browser.MapBrowser;
+import dev.jeremydevv.exilesplus.guide.combat.AttackWarning;
+import dev.jeremydevv.exilesplus.mixin.BossHealthOverlayAccess;
+import dev.jeremydevv.exilesplus.navigation.WalkingGuide;
+import dev.jeremydevv.exilesplus.poi.PoiRepository;
+import dev.jeremydevv.exilesplus.poi.WikiMapData;
+import java.util.ArrayList;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Util;
+import net.minecraft.world.phys.HitResult;
+
+public class PoiGuide implements GuideModule {
+    private static final Identifier ATTACK_VIGNETTE = Identifier.fromNamespaceAndPath("exiles_plus", "attack_warning");
+    private final AttackWarning attackWarning = new AttackWarning();
+    private TurboCharge turbo;
+    private final ArrayList<Component> bossNames = new ArrayList<>();
+    final GuideSession session;
+    private final WaypointHud hud = new WaypointHud();
+    private final CollectibleWaypoint collectible = new CollectibleWaypoint();
+    private final MinimapKey menuKey = new MinimapKey();
+    private final WaypointInput input = new WaypointInput();
+    final TrailRenderer trail = new TrailRenderer();
+    private ClientLevel level;
+    WalkingGuide route;
+    StylePreferences styles;
+
+    public PoiGuide(GuideSession session) { this.session = session; }
+
+    @Override public PoiRepository.Source source() { return WikiMapData::fetch; }
+    @Override public Screen screen(Screen parent) { return new ExilesMenuScreen(parent, session, styles); }
+
+    @Override public void tick(Minecraft client) {
+        if (styles == null) {
+            styles = new StylePreferences(client.gameDirectory.toPath());
+            turbo = new TurboCharge(session.miningPress());
+        }
+        styles.tick();
+        attackWarning.tick(client, session.active() && styles.get().attackWarning());
+        if (session.active() || client.gui.screen() instanceof MenuScreen || MapBrowser.isMap(client.gui.screen())) {
+            MapBrowser.update(client, session);
+            WikiTables.tick(client.gameDirectory.toPath(), session.repository().view().catalog());
+        }
+        boolean changedWorld = session.level() != level;
+        switch (menuKey.tick(client, session.active(), changedWorld)) {
+            case MENU -> client.gui.setScreen(screen(null));
+            case MAP -> MapBrowser.open(null, session);
+            case NONE -> { }
+        }
+        if (changedWorld) {
+            turbo.leaveGameplay(session.miningPress());
+            bossNames.clear();
+            if (route != null) route.clear();
+            if (level != null && session.level() == null) {
+                MapBrowser.disconnect(client);
+                PoiImages.release();
+            }
+            level = session.level();
+            route = level == null ? null : new WalkingGuide(level);
+            hud.clear();
+            collectible.clear();
+            input.cancel();
+        }
+        if (level == null) return;
+        updateTurbo(client);
+        input.tick(client, session, session.combatSeconds() > 0);
+        var settings = session.settings();
+        var player = client.player;
+        route.survey(MapBrowser.survey());
+        route.catalog(session.repository().view().catalog());
+        route.tick(settings.trail() ? session.destination() : null, player.getX(), player.getY(), player.getZ(),
+                player.onGround() || player.onClimbable(), player.isInWater());
+        var destination = GuideActions.checkArrival(session, client, route);
+        collectible.tick(client, session, destination);
+        hud.tick(client, session.repository().view().catalog(), settings, destination, route.status(), styles.get());
+    }
+
+    private void updateTurbo(Minecraft client) {
+        long press = session.miningPress();
+        if (!turboGameplay(client)) {
+            turbo.leaveGameplay(press);
+            return;
+        }
+        boolean miningBlock = client.options.keyAttack.isDown() && client.hitResult != null
+                && client.hitResult.getType() == HitResult.Type.BLOCK && !client.player.isUsingItem()
+                && !client.player.isSpectator();
+        var overlay = (BossHealthOverlayAccess) client.gui.hud.getBossOverlay();
+        bossNames.clear();
+        for (var bar : overlay.exilesPlus$events().values()) bossNames.add(bar.getName());
+        turbo.poll(bossNames, Util.getMillis(), styles, press, miningBlock);
+    }
+
+    private boolean turboGameplay(Minecraft client) {
+        return level != null && level == client.level && session.active() && client.player != null
+                && client.gui.screen() == null && client.gui.overlay() == null && !client.gui.hud.isHidden()
+                && client.isWindowActive() && client.mouseHandler.isMouseGrabbed();
+    }
+
+    @Override public void hud(GuiGraphicsExtractor g) { drawHud(g); }
+
+    @Override public boolean dismissTurbo(Minecraft client) {
+        if (!turboGameplay(client) || !turbo.dismiss(styles, session.miningPress())) return false;
+        styles.flush();
+        return true;
+    }
+
+    boolean drawHud(GuiGraphicsExtractor g) {
+        Minecraft client = Minecraft.getInstance();
+        var screen = client.gui.screen();
+        boolean gameplay = screen == null;
+        if (level != null && level == client.level && (gameplay || screen instanceof PauseScreen) && !client.gui.hud.isHidden()) {
+            var style = styles.get();
+            if (style.showsTurbo() && turboGameplay(client)) {
+                TurboHud.draw(g, client.font, turbo, Util.getMillis(), style.permanentTurboDismiss());
+            }
+            if (attackWarning.active() && styles.get().attackWarning()) {
+                g.blitSprite(GuiPipeline.TEXTURED, ATTACK_VIGNETTE, 0, 0, g.guiWidth(), g.guiHeight());
+            }
+            var map = MinimapHud.render(g, session, route.line(), menuKey.progress(client));
+            int seconds = session.combatSeconds();
+            boolean combat = seconds > 0;
+            var obstacles = MineHud.render(g, session, map, seconds);
+            hud.render(client, g, collectible.render(client, g, combat), obstacles, combat);
+            if (gameplay) input.sample(client, hud.aimed(), combat);
+            else input.cancel();
+            return true;
+        }
+        return false;
+    }
+
+    int labelCount() { return hud.count(); }
+
+    @Override public void extract(LevelExtractionContext context) {
+        var gui = Minecraft.getInstance().gui;
+        if (route != null && level == context.level() && !gui.hud.isHidden() && !MapBrowser.isMap(gui.screen())) {
+            trail.extract(context, route.line(), styles.get().leadArrow(), collectible.highlight());
+        } else trail.hide(context);
+    }
+
+    @Override public void submit(LevelSubmitContext context) { trail.submit(context); }
+    @Override public String status() { return route == null ? "OFF" : route.status().name(); }
+}

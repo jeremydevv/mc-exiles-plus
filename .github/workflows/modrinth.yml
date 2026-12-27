@@ -1,0 +1,75 @@
+name: Modrinth
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  stage:
+    permissions:
+      contents: read
+      pull-requests: read
+    if: github.event.repository.private == false && vars.MODRINTH_PUBLISH_ENABLED == 'true' && github.event.forced == false && github.event.deleted == false
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.gate.outputs.release }}
+      digest: ${{ steps.verify.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -B tools/test_modrinth.py
+      - id: gate
+        run: python3 tools/modrinth.py gate
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: steps.gate.outputs.release == 'true'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - if: steps.gate.outputs.release == 'true'
+        run: ./tools/stage-public-release --no-daemon --no-build-cache
+      - id: verify
+        if: steps.gate.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/modrinth.py verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.gate.outputs.release == 'true'
+        with:
+          name: player-${{ github.sha }}
+          path: build/public-release/*.jar
+          if-no-files-found: error
+          retention-days: 14
+  smoke:
+    needs: stage
+    if: needs.stage.outputs.release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ['26.4', '26.4.1']
+    uses: ./.github/workflows/fabric-ci.yml
+    with:
+      target: ${{ matrix.target }}
+      revision: ${{ github.sha }}
+      release_digest: ${{ needs.stage.outputs.digest }}
+  publish:
+    needs: [stage, smoke]
+    if: needs.stage.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    environment: modrinth
+    concurrency: modrinth-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: player-${{ github.sha }}
+          path: build/public-release
+      - run: python3 -I tools/modrinth.py publish
+        env:
+          EXPECTED_SHA512: ${{ needs.stage.outputs.digest }}
+          MODRINTH_PROJECT_ID: nCnT51Bp
+          MODRINTH_USER_AGENT: "ExilesPlus/1.0 (https://github.com/jeremydevv/exiles-plus-public)"
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}

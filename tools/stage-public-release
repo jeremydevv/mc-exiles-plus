@@ -1,0 +1,8 @@
+#!/bin/sh
+# Use new compiler outputs each time, even in folders synced between machines.
+set -eu
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+build_dir=$(mktemp -d "${TMPDIR:-/tmp}/exiles-release.XXXXXXXX")
+trap 'rm -rf -- "$build_dir"' EXIT
+cd "$project_dir"
+./gradlew "-PexilesBuildDir=$build_dir" stagePublicRelease "$@"

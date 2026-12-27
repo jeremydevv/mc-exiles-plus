@@ -1,0 +1,223 @@
+package dev.jeremydevv.exilesplus.browser;
+
+import dev.jeremydevv.exilesplus.GuideSession;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+
+/** The most recent prices the server listed at this position, across visited warp-menu pages. */
+final class MapWarpMenu {
+    private static final Identifier RANK_FONT = Identifier.fromNamespaceAndPath("minebounds", "letter_rank");
+    private final Map<String, OptionalLong> prices = new HashMap<>();
+    private ClientLevel level;
+    private Vec3 origin;
+    private AbstractContainerScreen<?> screen;
+    private boolean namedMenu, confirmedPage, newVisit;
+    private boolean refreshing;
+    private int revision = -1;
+    private ItemStack[] items = new ItemStack[0];
+
+    OptionalLong price(String key) { return prices.getOrDefault(key, OptionalLong.empty()); }
+
+    void clear() {
+        prices.clear();
+        refreshing = false;
+        level = null;
+        origin = null;
+        screen = null;
+        items = new ItemStack[0];
+    }
+
+    void tick(Minecraft client, GuideSession session) {
+        var player = client.player;
+        if (!session.active() || player == null || client.level != session.level()) {
+            if (level != null) clear();
+            return;
+        }
+        if (level != client.level) {
+            clear();
+            level = client.level;
+        }
+        if (origin != null && !origin.equals(player.position())) {
+            prices.clear();
+            origin = null;
+            confirmedPage = false;
+        }
+        var current = client.gui.screen() instanceof AbstractContainerScreen<?> container ? container : null;
+        if (current == null) {
+            if (screen != null) items = new ItemStack[0];
+            screen = null;
+            return;
+        }
+        refreshing = false;
+        observe(client, current, false);
+    }
+
+    void beginRefresh() {
+        clear();
+        refreshing = true;
+    }
+
+    boolean inspect(Minecraft client, AbstractContainerScreen<?> view) {
+        if (client.player == null || client.level == null) return false;
+        if (level == null) level = client.level;
+        if (level != client.level) return false;
+        if (client.player.containerMenu != view.getMenu()) return false;
+        observe(client, view, false);
+        return confirmedPage && screen == view && origin != null;
+    }
+
+    private void observe(Minecraft client, AbstractContainerScreen<?> current, boolean force) {
+        var player = client.player;
+        if (origin != null && !origin.equals(player.position())) {
+            prices.clear();
+            origin = null;
+            confirmedPage = false;
+        }
+        boolean opened = current != screen;
+        if (opened) {
+            newVisit = !refreshing && (screen == null || !confirmedPage);
+            confirmedPage = false;
+            screen = current;
+            namedMenu = MapWarpPrices.menu(current.getTitle().getString());
+            if (origin == null) origin = player.position();
+            revision = -1;
+            items = new ItemStack[current.getMenu().slots.size()];
+        }
+        // If the server moves the player while the container stays open, its old prices no longer apply.
+        if (origin == null) return;
+        var menu = current.getMenu();
+        boolean changed = opened || revision != menu.getStateId();
+        for (var slot : menu.slots) {
+            if (!Listings.serverSlot(slot.container, player.getInventory())) continue;
+            var stack = slot.getItem();
+            if (items[slot.index] != stack) {
+                items[slot.index] = stack;
+                changed = true;
+            }
+        }
+        if (!changed && !force) return;
+        revision = menu.getStateId();
+        if (!namedMenu && !hasRankIcon()) {
+            confirmedPage = false;
+            return;
+        }
+        var page = new Listings();
+        boolean verifiedRankEntry = false;
+        liveSlots = page;
+        confirmedPage = false;
+        for (int index = 0; index < items.length; index++) {
+            var stack = items[index];
+            if (stack == null || stack.isEmpty()) continue;
+            var lore = stack.get(DataComponents.LORE);
+            if (lore == null) continue;
+            var name = stack.getHoverName();
+            var rank = rankLetter(name);
+            var lines = lore.lines().stream().map(MapWarpMenu::currentText).toList();
+            var key = MapWarpPrices.key(name.getString(), lines);
+            if (rank != null) {
+                if (key != null && !rank.equals(key)) continue;
+                key = MapWarpPrices.key(rank + " Mine", lines);
+            }
+            if (key == null) continue;
+            var price = MapWarpPrices.listedPrice(lines);
+            if (rank != null && price.isPresent()) verifiedRankEntry = true;
+            // Two different listings for the same destination cannot establish an exact price.
+            page.add(index, key, price);
+        }
+        if (!confirmedPage) {
+            if (!namedMenu && !verifiedRankEntry) return;
+            if (page.prices.values().stream().noneMatch(OptionalLong::isPresent)) return;
+            confirmedPage = true;
+            if (newVisit) prices.clear();
+            newVisit = false;
+        }
+        prices.putAll(page.prices);
+    }
+
+    java.util.Set<String> pageKeys() { return java.util.Set.copyOf(liveSlots.prices.keySet()); }
+
+    private Listings liveSlots = new Listings();
+
+    static final class Listings {
+        private final Map<String, OptionalLong> prices = new HashMap<>();
+        private final Map<String, Integer> slots = new HashMap<>();
+
+        static boolean serverSlot(Object container, Object inventory) {
+            return container != inventory;
+        }
+
+        void add(int index, String key, OptionalLong price) {
+            prices.merge(key, price, (a, b) -> OptionalLong.empty());
+            slots.put(key, index);
+        }
+
+        int exact(String key, long expected) {
+            return expected >= 0 && prices.getOrDefault(key, OptionalLong.empty()).orElse(-1) == expected
+                    ? slots.get(key) : -1;
+        }
+    }
+
+    int slot(Minecraft client, AbstractContainerScreen<?> view,
+             dev.jeremydevv.exilesplus.poi.WikiPoi point, long expected) {
+        String key = MapWarp.key(point);
+        if (key == null || expected < 0 || !inspect(client, view)) return -1;
+        observe(client, view, true);
+        return confirmedPage ? liveSlots.exact(key, expected) : -1;
+    }
+
+    int page(AbstractContainerScreen<?> view, boolean next) {
+        if (view != screen || !confirmedPage) return -1;
+        int result = -1;
+        for (var slot : view.getMenu().slots) {
+            var stack = slot.getItem();
+            if (items[slot.index] != stack || stack.isEmpty()) continue;
+            var lore = stack.get(DataComponents.LORE);
+            if (!MapWarpPrices.navigation(stack.getHoverName().getString(),
+                    lore == null ? java.util.List.of() : lore.lines().stream().map(Component::getString).toList(), next)) continue;
+            if (result != -1) return -1;
+            result = slot.index;
+        }
+        return result;
+    }
+
+    // A GUI background can be encoded as ordinary letters in a custom title font.
+    // In that case require the pack's actual rank icon as well as the verified warp lore.
+    private boolean hasRankIcon() {
+        for (var stack : items) {
+            if (stack != null && !stack.isEmpty() && stack.has(DataComponents.LORE)
+                    && rankLetter(stack.getHoverName()) != null) return true;
+        }
+        return false;
+    }
+
+    private static String rankLetter(Component name) {
+        return name.visit((style, text) -> {
+            if (style.getFont() instanceof FontDescription.Resource font && font.id().equals(RANK_FONT)) {
+                String rank = text.strip().toLowerCase(java.util.Locale.ROOT);
+                if (rank.length() == 1 && rank.charAt(0) >= 'a' && rank.charAt(0) <= 'z') return Optional.of(rank);
+            }
+            return Optional.empty();
+        }, "", Style.EMPTY).orElse(null);
+    }
+
+    private static String currentText(Component line) {
+        var text = new StringBuilder();
+        line.visitWithoutResult((style, part) -> {
+            if (!style.isStrikethrough()) text.append(part);
+            return Optional.empty();
+        }, Style.EMPTY);
+        return text.toString();
+    }
+}

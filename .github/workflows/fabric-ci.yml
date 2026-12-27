@@ -1,0 +1,91 @@
+name: Fabric CI
+on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      release_digest:
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  smoke:
+    name: Build and smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check production promotion
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          SOURCE_BRANCH: ${{ github.head_ref }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          test "$SOURCE_REPO" = "$GITHUB_REPOSITORY" && test "$SOURCE_BRANCH" = dev || exit 1
+          merged_tree=$(git merge-tree --write-tree "$BASE_SHA" HEAD)
+          test "$merged_tree" = "$(git rev-parse 'HEAD^{tree}')"
+      - name: Test release rules
+        run: python3 -B tools/test_modrinth.py
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - if: inputs.release_digest == ''
+        run: ./tools/stage-public-release --no-daemon --no-build-cache
+      - if: inputs.release_digest != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: player-${{ inputs.revision }}
+          path: build/public-release
+      - name: Check version and player-facing release notes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/modrinth.py preflight "$BASE_SHA"
+      - name: Verify player bytes
+        id: player
+        env:
+          EXPECTED_SHA512: ${{ inputs.release_digest }}
+        run: |
+          set -eu
+          shopt -s nullglob dotglob
+          files=(build/public-release/*)
+          [[ ${#files[@]} == 1 && -f "${files[0]}" && ! -L "${files[0]}" && "${files[0]}" == *.jar ]] || exit 1
+          digest=$(sha512sum "${files[0]}" | cut -d ' ' -f1)
+          [[ -z "$EXPECTED_SHA512" || "$digest" == "$EXPECTED_SHA512" ]] || exit 1
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        shell: bash
+      - name: Install graphics dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libvulkan1 mesa-vulkan-drivers \
+            libx11-6 libxext6 libxrandr2 libxcursor1 libxi6 libxinerama1 libxkbcommon0 \
+            libasound2t64 libgl1 libfontconfig1
+      - name: Smoke client
+        env:
+          TARGET: ${{ inputs.target }}
+          PLAYER_SHA512: ${{ steps.player.outputs.digest }}
+        run: |
+          set -eu
+          jar=("$PWD"/build/public-release/*.jar)
+          ./tools/smoke-client "$TARGET" "${jar[0]}"
+          echo "$PLAYER_SHA512  ${jar[0]}" | sha512sum --check
+        shell: bash
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.release_digest == ''
+        with:
+          name: player-${{ inputs.target }}-${{ inputs.revision }}
+          path: build/public-release/*.jar
+          if-no-files-found: error
+          retention-days: 7

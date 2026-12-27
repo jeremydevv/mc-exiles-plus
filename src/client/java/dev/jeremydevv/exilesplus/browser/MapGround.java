@@ -1,0 +1,233 @@
+package dev.jeremydevv.exilesplus.browser;
+
+import dev.jeremydevv.exilesplus.navigation.RoutePlanner.Position;
+import dev.jeremydevv.exilesplus.navigation.SurveyCorridor;
+import dev.jeremydevv.exilesplus.poi.WikiPoi;
+import dev.jeremydevv.exilesplus.poi.WikiMapData.Ground;
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
+import java.util.BitSet;
+import java.util.ArrayList;
+import java.util.List;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.zip.GZIPInputStream;
+
+/** North-up relief from the wiki's public 2 m terrain survey. No web page, script execution or copied shaders. */
+final class MapGround implements SurveyCorridor.Source {
+    static final int CELL = 2;
+    static final int OCEAN = 0xff193443;
+    final Ground grid;
+    final byte[] pixels;  // RGBA8, ready for one GPU upload
+    private java.util.List<MapLimits.Region> regions;
+    java.util.List<MapLimits.Region> regions() { return regions; }
+
+    @Override public boolean swimsTo(Position goal) {
+        return waterDestination(index(goal.x() + .5, goal.z() + .5));
+    }
+
+    @Override public List<Position> plan(Position start, Position goal, WikiPoi spawn, List<Position> avoid) {
+        var turns = MapRoute.estimate(this, new MapRoute.Point(start.x() + .5, start.z() + .5),
+                new MapRoute.Point(goal.x() + .5, goal.z() + .5),
+                spawn == null ? null : new MapRoute.Point(spawn.x(), spawn.z()),
+                avoid.stream().map(p -> new MapRoute.Point(p.x(), p.z())).toList(), swimsTo(goal), goal.surfaceY(), start.surfaceY());
+        var cells = new ArrayList<Position>();
+        int previous = -1;
+        for (var turn : turns) {
+            int end = index(turn.x(), turn.z());
+            if (end == previous) continue;
+            if (previous < 0) {
+                cells.add(waypoint(end));
+            } else {
+                int dx = Integer.compare(end % grid.columns(), previous % grid.columns());
+                int dz = Integer.compare(end / grid.columns(), previous / grid.columns());
+                int length = Math.max(Math.abs(end % grid.columns() - previous % grid.columns()),
+                        Math.abs(end / grid.columns() - previous / grid.columns()));
+                for (int step = 1; step <= length; step++)
+                    cells.add(waypoint(previous + step * (dx + dz * grid.columns())));
+            }
+            previous = end;
+        }
+        return List.copyOf(cells);
+    }
+
+    private Position waypoint(int cell) {
+        return new Position(x(cell), waterDestination(cell) ? height(cell) : height(cell) + 1, z(cell));
+    }
+
+    private final short[] surface;
+    private final byte[] travel;
+    private final BitSet waterCells = new BitSet();
+    final java.util.concurrent.locks.ReentrantLock routeLock = new java.util.concurrent.locks.ReentrantLock();
+    MapRoute.Tree spawnTree;
+    MapRoute.Tree swimTree;
+
+    private MapGround(Ground grid) {
+        this.grid = grid;
+        int cells = grid.columns() * grid.rows();
+        pixels = new byte[cells * 4];
+        surface = new short[cells];
+        travel = new byte[cells];
+    }
+
+    int x(int cell) { return grid.x() + (cell % grid.columns()) * CELL + 1; }
+    int z(int cell) { return grid.z() + (cell / grid.columns()) * CELL + 1; }
+    int index(double x, double z) {
+        if (!Double.isFinite(x) || !Double.isFinite(z)) return -1;
+        int col = (int) Math.floor((x - grid.x()) / CELL), row = (int) Math.floor((z - grid.z()) / CELL);
+        return col < 0 || row < 0 || col >= grid.columns() || row >= grid.rows() ? -1 : row * grid.columns() + col;
+    }
+    boolean surveyed(double x, double z) {
+        int cell = index(x, z);
+        return cell >= 0 && surface[cell] != Short.MIN_VALUE;
+    }
+    int height(int cell) { return surface[cell]; }
+    int cost(int cell) { return travel[cell] & 255; }
+
+    boolean waterDestination(int cell) { return cell >= 0 && waterCells.get(cell); }
+
+    boolean passable(int cell, boolean swimming) {
+        return cost(cell) != 0 || (swimming && waterDestination(cell));
+    }
+
+    /** Adjacent cells only. Both sides of a diagonal must also admit the two cardinal steps. */
+    int stepCost(int cell, int next) {
+        return stepCost(cell, next, false);
+    }
+
+    int stepCost(int cell, int next, boolean swimming) {
+        int width = grid.columns();
+        int dx = next % width - cell % width;
+        int dz = next / width - cell / width;
+        if (Math.abs(dx) > 1 || Math.abs(dz) > 1 || cell == next
+                || !passable(cell, swimming) || !passable(next, swimming)) return 0;
+        int rise = Math.abs(height(next) - height(cell));
+        boolean diagonal = dx != 0 && dz != 0;
+        // The public survey often rounds dry ground to even levels. A single 4-block
+        // contour is a costly hint, and only a live block check can confirm a crossing.
+        boolean wet = waterDestination(cell) || waterDestination(next);
+        if (rise > 4 || (rise == 4 && (wet || diagonal || height(cell) % 2 != 0))) return 0;
+        if (diagonal && (!clearSide(cell, cell + dx, next, swimming)
+                || !clearSide(cell, cell + dz * width, next, swimming))) return 0;
+        if (wet) return (diagonal ? 63 : 45) + 6 * rise * rise;
+        return (diagonal ? 14 : 10) + cost(next) + 6 * rise * rise;
+    }
+
+    private boolean clearSide(int from, int side, int to, boolean swimming) {
+        return passable(side, swimming) && Math.abs(height(side) - height(from)) <= 3
+                && Math.abs(height(side) - height(to)) <= 3;
+    }
+
+    static int byteLength(Ground grid) {
+        int count = grid.columns() * grid.rows();
+        return 6 * count + 3 * (count / 4) + 4 * Math.ceilDiv(grid.columns(), 8) * Math.ceilDiv(grid.rows(), 8);
+    }
+
+    static MapGround decode(Ground grid, byte[] compressed) throws IOException {
+        byte[] data;
+        try (var stream = new GZIPInputStream(new ByteArrayInputStream(compressed), 65536)) {
+            data = new byte[byteLength(grid)];
+            if (stream.readNBytes(data, 0, data.length) != data.length || stream.read() != -1)
+                throw new IOException("Unexpected wiki terrain size");
+        }
+        MapGround out = new MapGround(grid);
+        out.render(data);
+        return out;
+    }
+
+    private static int elevation(byte[] data, int at) {
+        return (data[at] & 255) | ((data[at + 1] & 3) << 8);
+    }
+
+    private void render(byte[] data) throws IOException {
+        int width = grid.columns(), height = grid.rows(), n = width * height;
+        var limits = new MapLimits(width, height);
+        var bridges = new IntArrayFIFOQueue();
+        int filled = 0;
+        for (int i = 0; i < n; i++) {
+            int p = 3 * i;
+            int altitude = elevation(data, p);
+            if (altitude == 0) {
+                surface[i] = Short.MIN_VALUE;
+                limits.blank(i % width, i / width);
+                pixel(i, OCEAN >> 16 & 255, OCEAN >> 8 & 255, OCEAN & 255);
+                continue;
+            }
+            int col = i % width;
+            filled++;
+            int flags = data[p + 1] & 255;
+            boolean water = (flags & 4) != 0, lava = (flags & 32) != 0, woods = (flags & 16) != 0;
+            if (water && !lava) waterCells.set(i);
+            boolean overhang = (data[p + 2] & 32) != 0;
+            int floor = altitude;
+            boolean submerged = false;
+            if (overhang && !water) {
+                int aux = n * 6 + 3 * (((i / width) >> 1) * (width >> 1) + (col >> 1));
+                int lower = elevation(data, aux);
+                if (lower > 0 && altitude - lower >= (woods ? 5 : 3)) {
+                    int lowerClass = data[aux + 2] & 31;
+                    if (lowerClass == 22 || lowerClass == 23) {
+                        // A dry road roof above water can be a bridge deck. Never route
+                        // along the water under a canopy or an unmarked overhang.
+                        if ((flags & 128) == 0) {
+                            floor = lower;
+                            submerged = true;
+                        } else if (!lava && !woods) bridges.enqueue(i);
+                    } else floor = lower;
+                }
+            }
+            surface[i] = (short) (floor - 64);
+            // This coarse surface is advisory. Live player-sized clearance is checked separately.
+            travel[i] = (byte) (lava || water || submerged ? 0 : woods ? 9 : (flags & 128) != 0 ? 1 : overhang ? 7 : 4);
+            int rgb = 3 * n + p;
+            int r = data[rgb] & 255, g = data[rgb + 1] & 255, b = data[rgb + 2] & 255;
+            int west = col == 0 ? altitude : elevation(data, p - 3);
+            int north = i < width ? altitude : elevation(data, p - 3 * width);
+            int shade = Math.clamp((altitude - west) * 6 + (altitude - north) * 9, -53, 32);
+            int light = 242 + shade;
+            if (water) {
+                r = 38; g = 129; b = 165;
+                if ((flags & 8) != 0) { r = 77; g = 178; b = 193; }
+            } else if (lava) {
+                r = 178; g = 73; b = 36;
+            }
+            pixel(i, (r * light >> 8) + 6, (g * light >> 8) + 6, (b * light >> 8) + 8);
+        }
+        if (filled < n / 32 || filled == 0) throw new IOException("Empty terrain survey");
+        extendDecks(data, bridges);
+        regions = limits.regions(grid);
+        if (regions.isEmpty()) throw new IOException("No visible survey area");
+    }
+
+    /** A deck can run over dry ground before it meets the shore. Continue the top
+     * surface only along a coherent strip near the confirmed water crossing. */
+    private void extendDecks(byte[] data, IntArrayFIFOQueue bridges) {
+        int width = grid.columns();
+        var seen = new BitSet();
+        int[] neighbors = {-width, -1, 1, width};
+        for (int depth = 0; depth < 12 && !bridges.isEmpty(); depth++) {
+            int count = bridges.size();
+            for (int i = 0; i < count; i++) {
+                int cell = bridges.dequeueInt();
+                if (seen.get(cell)) continue;
+                seen.set(cell);
+                int top = elevation(data, 3 * cell) - 64;
+                surface[cell] = (short) top;
+                for (int delta : neighbors) {
+                    int next = cell + delta;
+                    if (next < 0 || next >= surface.length || seen.get(next) || cost(next) == 0) continue;
+                    if (Math.abs(cell % width - next % width) > 1 || (data[3 * next + 1] & 16) != 0) continue;
+                    if ((data[3 * next + 2] & 32) == 0) continue;
+                    if (Math.abs(elevation(data, 3 * next) - 64 - top) <= 4) bridges.enqueue(next);
+                }
+            }
+        }
+    }
+
+    private void pixel(int i, int r, int g, int b) {
+        int p = i * 4;
+        pixels[p] = (byte) Math.min(255, r);
+        pixels[p + 1] = (byte) Math.min(255, g);
+        pixels[p + 2] = (byte) Math.min(255, b);
+        pixels[p + 3] = (byte) 255;
+    }
+}

@@ -1,0 +1,24 @@
+.gradle/
+build/
+run/
+.idea/
+*.iml
+.DS_Store
+
+# Local diagnostic captures and player data
+exiles-companion/diagnostics/
+exiles-plus/diagnostics/
+*.jfr
+
+# Local recordings, private observations and third-party reference downloads
+research/
+captures/
+recordings/
+logs/
+config/exiles-plus/
+exiles-plus/cache/
+*.jfr
+*.mp4
+*.mov
+*.webm
+__pycache__/

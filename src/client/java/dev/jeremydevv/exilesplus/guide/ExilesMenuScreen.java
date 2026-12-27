@@ -1,0 +1,242 @@
+package dev.jeremydevv.exilesplus.guide;
+
+import dev.jeremydevv.exilesplus.GuideSession;
+import dev.jeremydevv.exilesplus.browser.MapBrowser;
+import dev.jeremydevv.exilesplus.guide.MenuLayout.Box;
+import dev.jeremydevv.exilesplus.poi.GuideSettings;
+import dev.jeremydevv.exilesplus.poi.PoiRepository;
+import dev.jeremydevv.exilesplus.update.ModUpdates;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
+import static dev.jeremydevv.exilesplus.guide.MenuArt.*;
+
+class ExilesMenuScreen extends MenuScreen {
+    enum Page {
+        HOME(""), MISC("Misc"), NAVIGATION("Navigation"), SETTINGS("Settings");
+        final String title;
+        Page(String title) { this.title = title; }
+    }
+
+    final Page page;
+    final StylePreferences styles;
+    private KeyMapping menuKey;
+    private MenuButton waypointSwitch, trailSwitch, miniSwitch, sync, attackWarning, turboWarning, turboDismiss, pickaxe;
+    private MenuButton updateButton, openingMode;
+    private ModUpdates.View updates;
+    private String updateLabel;
+    private String key, count, map;
+
+    ExilesMenuScreen(Screen parent, GuideSession session, StylePreferences styles) {
+        this(parent, session, styles, Page.HOME);
+    }
+
+    ExilesMenuScreen(Screen parent, GuideSession session, StylePreferences styles, Page page) {
+        super(parent, session, page.title);
+        this.page = page;
+        this.styles = styles;
+    }
+
+    @Override MenuLayout menuLayout() {
+        return switch (page) {
+            case HOME -> MenuLayout.home(width, height);
+            case MISC -> MenuLayout.misc(width, height);
+            case NAVIGATION -> MenuLayout.navigation(width, height);
+            case SETTINGS -> MenuLayout.generalSettings(width, height);
+        };
+    }
+
+    @Override void buildContent() {
+        menuKey = MinimapKey.binding();
+        switch (page) {
+            case HOME -> {
+                button(layout.tile(0, 2, 2), "Navigation", () -> open(Page.NAVIGATION),
+                        (a, b, hot, active) -> a.sectionTile(b, MenuIcon.COMPASS, "Navigation", hot));
+                button(layout.tile(1, 2, 2), "Collectibles", () -> minecraft.gui.setScreen(new CollectiblesScreen(this, session)),
+                        (a, b, hot, active) -> a.sectionTile(b, MenuIcon.GEM, "Collectibles", hot));
+                button(layout.tile(2, 2, 2), "Misc", () -> open(Page.MISC),
+                        (a, b, hot, active) -> a.sectionTile(b, MenuIcon.LAYERS, "Misc", hot));
+                button(layout.tile(3, 2, 2), "Chat", () -> minecraft.gui.setScreen(new ChatSettingsScreen(this, session)),
+                        (a, b, hot, active) -> a.sectionTile(b, MenuIcon.CHAT, "Chat", hot));
+                var footer = layout.settings();
+                var edit = new MenuLayout.Box(layout.panel().x(), footer.y(),
+                        Math.min(74, footer.x() - layout.panel().x() - layout.gap()), footer.h());
+                button(edit, "Edit GUI", () -> minecraft.gui.setScreen(new MinePlacementScreen(this, session)),
+                        (a, b, hot, active) -> a.action(b, MenuIcon.DISPLAY, "Edit GUI", hot, active, SILVER))
+                        .describe("Edit GUI", "Move the minimap, combat timer, mine timers, objective counters and pickaxe HUD");
+                button(layout.settings(), "Settings", () -> open(Page.SETTINGS),
+                        (a, b, hot, active) -> a.action(b, MenuIcon.SETTINGS, "Settings", hot, active, SILVER));
+                updateButton = button(layout.updateAction(), "Install update", () -> {
+                    if (updates == session.updates().view() && updates.offer()) session.updates().install();
+                    else if (updates.phase() == ModUpdates.Phase.FAILED) openUpdates();
+                }, (a, b, hot, active) -> a.action(b, MenuIcon.DOWNLOAD, updateLabel, hot, active, GOLD));
+            }
+            case MISC -> misc();
+            case NAVIGATION -> navigation();
+            case SETTINGS -> general();
+        }
+    }
+
+    private void open(Page next) {
+        minecraft.gui.setScreen(nextPage(next));
+    }
+
+    ExilesMenuScreen nextPage(Page next) {
+        return new ExilesMenuScreen(this, session, styles, next);
+    }
+
+    private void misc() {
+        button(layout.tile(0, 2, 6), "Mine timers", () -> minecraft.gui.setScreen(new MineTimersScreen(this, session)),
+                (a, b, hot, active) -> a.action(b, MenuIcon.CLOCK, "Mine timers", hot, active, GOLD));
+        button(layout.tile(1, 2, 6), "Map counters", () -> minecraft.gui.setScreen(new CounterSettingsScreen(this, session)),
+                (a, b, hot, active) -> a.action(b, MenuIcon.MAP, "Map counters", hot, active, BLUE));
+        var preferences = session.mineLayout();
+        pickaxe = button(layout.fullRow(1, 6), "Pickaxe HUD", () -> {
+            preferences.setPickaxeVisible(!preferences.pickaxeVisible());
+            if (!preferences.save() && minecraft.player != null) {
+                minecraft.player.sendSystemMessage(Component.literal("Exiles+ could not save the HUD layout."));
+            }
+            updateContent();
+        }, (a, b, hot, active) -> a.feature(b, MenuIcon.GEM, GOLD, "Pickaxe HUD", "Your pickaxe and equipped enchants",
+                preferences.pickaxeVisible() ? End.ON : End.OFF, "", hot, active));
+        attackWarning = button(layout.fullRow(2, 6), "Attack warning", () -> {
+            styles.change(styles.get().toggleAttackWarning());
+            updateContent();
+        },
+                (a, b, hot, active) -> a.feature(b, MenuIcon.WARNING, CORAL, "Attack warning",
+                        "Red edges inside mob attacks", styles.get().attackWarning() ? End.ON : End.OFF, "", hot, active));
+        turboWarning = button(layout.fullRow(3, 6), "Turbo warning", () -> {
+            styles.change(styles.get().toggleTurboWarning());
+            updateContent();
+        }, (a, b, hot, active) -> a.feature(b, MenuIcon.PULSE, 0xffcf9cff, "Turbo warning",
+                "Purple glow and charge at 98%", styles.get().turboWarning() ? End.ON : End.OFF, "", hot, active));
+        turboDismiss = button(layout.fullRow(4, 6), "Turbo dismiss", () -> {
+            styles.change(styles.get().toggleTurboDismiss());
+            updateContent();
+        }, (a, b, hot, active) -> a.feature(b, MenuIcon.PULSE, 0xffcf9cff, "Turbo dismiss",
+                dismissEffect(), End.VALUE, styles.get().permanentTurboDismiss() ? "Permanent" : "Temporary", hot, active));
+        openingMode = button(layout.fullRow(5, 6), "Loot openings", () -> change(GuideSettings::cycleOpenings),
+                (a, b, hot, active) -> a.feature(b, MenuIcon.GEM, GOLD, "Loot openings",
+                        "How your rewards appear", End.VALUE, settings.openings().label, hot, active));
+    }
+
+    private String dismissEffect() {
+        return styles.get().permanentTurboDismiss()
+                ? "Until you turn the warning on"
+                : "Until you mine again";
+    }
+
+    private void navigation() {
+        button(layout.tile(0, 2, 3), "World map", () -> MapBrowser.open(this, session),
+                (a, b, hot, active) -> a.tile(b, MenuBadge.MAP, "World map", "MineBounds", hot));
+        button(layout.tile(1, 2, 3), "Points of interest", () -> minecraft.gui.setScreen(new PoiScreen(this, session)),
+                (a, b, hot, active) -> a.tile(b, MenuBadge.PLACES, "Points of interest", count, hot));
+        waypointSwitch = module(2, MenuBadge.WAYPOINTS, "Waypoints",
+                () -> minecraft.gui.setScreen(new WaypointScreen(this, session, styles)), GuideSettings::toggleMarkers);
+        trailSwitch = module(3, MenuBadge.TRAIL, "Trail guide",
+                () -> minecraft.gui.setScreen(new TrailScreen(this, session, styles)), GuideSettings::toggleTrail);
+        String hint = menuKey == null || menuKey.isUnbound() ? "Size, pins and position"
+                : "Hold " + menuKey.getTranslatedKeyMessage().getString() + " to expand";
+        Box row = layout.tile(2, 1, 3);
+        var face = new Box(row.x(), row.y(), row.w() - 29, row.h());
+        button(face, "Minimap settings", () -> minecraft.gui.setScreen(new MinimapScreen(this, session)),
+                (a, box, hot, active) -> a.tile(box, MenuBadge.MAP, "Minimap", hint, hot));
+        miniSwitch = button(new Box(row.right() - 28, row.y(), 28, row.h()), "Minimap", () -> {
+            MinimapHud.change(MinimapHud.settings().toggle());
+            if (!MinimapHud.save()) miniSwitch.describe("Minimap", "Could not save minimap settings");
+            else updateContent();
+        }, (a, box, hot, active) -> {
+            a.tileSurface(box, hot);
+            a.toggle(box.cx(), box.cy(), MinimapHud.settings().visible(), hot);
+        });
+    }
+
+    private MenuButton module(int index, MenuBadge icon, String title, Runnable open,
+                              java.util.function.UnaryOperator<GuideSettings> toggle) {
+        Box tile = layout.tile(index, 2, 3);
+        Box switchBox = new Box(tile.right() - 28, tile.y(), 28, tile.h());
+        Box face = new Box(tile.x(), tile.y(), tile.w() - switchBox.w() - 1, tile.h());
+        button(face, title + " settings", open, (a, b, hot, active) -> a.tile(b, icon, title,
+                text(moduleEnabled(icon) ? "on" : "off"), hot));
+        return button(switchBox, title, () -> change(toggle), (a, b, hot, active) -> {
+            a.tileSurface(b, hot);
+            a.toggle(b.cx(), b.cy(), moduleEnabled(icon), hot);
+        });
+    }
+
+    private boolean moduleEnabled(MenuBadge badge) {
+        return badge == MenuBadge.WAYPOINTS ? settings.markers() : settings.trail();
+    }
+
+    int settingsRows() { return 3; }
+
+    private void openUpdates() {
+        minecraft.gui.setScreen(new UpdateScreen(this, session));
+    }
+
+    private void general() {
+        key = menuKey == null ? "Keys" : menuKey.getTranslatedKeyMessage().getString();
+        var b = layout.tile(0, 1, settingsRows());
+        button(b, "Key bindings", () -> minecraft.gui.setScreen(new KeyBindsScreen(this, minecraft.options)),
+                (a, box, hot, active) -> a.feature(box, MenuIcon.KEYS, BLUE, "Key bindings", "Tap for menu · Hold for map",
+                        End.VALUE, key, hot, active));
+        sync = button(layout.tile(1, 1, settingsRows()), "Refresh wiki data", () -> { session.repository().refresh(); refresh(); },
+                (a, box, hot, active) -> a.feature(box, MenuIcon.REFRESH, MINT, "Wiki data", map, End.ACTION,
+                        active ? "Refresh" : "Syncing", hot, active));
+        updateButton = button(layout.tile(2, 1, settingsRows()), "Updates", this::openUpdates,
+                (a, box, hot, active) -> a.feature(box, MenuIcon.DOWNLOAD, GOLD, "Updates", updateLabel,
+                        End.OPEN, "", hot, active));
+    }
+
+    @Override public void tick() {
+        super.tick();
+        if (updateButton != null && updates != session.updates().view()) updateContent();
+    }
+
+    @Override void updateContent() {
+        count = mapStatus();
+        updates = session.updates().view();
+        switch (page) {
+            case NAVIGATION -> {
+                miniSwitch.describe(MinimapHud.settings().visible() ? "Hide minimap" : "Show minimap", null);
+                waypointSwitch.describe("Waypoints " + text(settings.markers() ? "on" : "off"), null);
+                trailSwitch.describe("Trail guide " + text(settings.trail() ? "on" : "off"), null);
+            }
+            case MISC -> {
+                pickaxe.describe("Pickaxe HUD " + text(session.mineLayout().pickaxeVisible() ? "on" : "off"),
+                        "Your pickaxe and equipped enchants");
+                openingMode.describe("Loot openings · " + settings.openings().label, "Choose reel, summary, or off");
+                attackWarning.describe("Attack warning " + text(styles.get().attackWarning() ? "on" : "off"),
+                        "Red edges inside mob attacks");
+                turboWarning.describe("Turbo warning " + text(styles.get().turboWarning() ? "on" : "off"),
+                        "Purple glow and charge at 98%");
+                turboDismiss.describe("Turbo dismiss. " + dismissEffect(), dismissEffect());
+            }
+            case HOME -> {
+                updateLabel = UpdateScreen.homeLabel(updates);
+                updateButton.setVisible(!updateLabel.isEmpty());
+                updateButton.active = updates.offer() || updates.phase() == ModUpdates.Phase.FAILED;
+                updateButton.describe(updateLabel, updates.offer() ? UpdateScreen.INSTALL_HINT : null);
+            }
+            case SETTINGS -> {
+                sync.active = view.status() != PoiRepository.Status.LOADING;
+                map = count + (view.status() == PoiRepository.Status.READY ? " · Up to date" : "");
+                updateLabel = UpdateScreen.summary(updates);
+                updateButton.describe("Updates · " + updateLabel, "Check Modrinth and choose when to install updates");
+            }
+        }
+    }
+
+    @Override void drawContent(MenuArt a) { }
+
+    @Override public boolean keyPressed(KeyEvent event) {
+        if (menuKey != null && menuKey.matches(event) && !event.repeat()) {
+            if (parent instanceof ExilesMenuScreen home) home.onClose();
+            else onClose();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+}

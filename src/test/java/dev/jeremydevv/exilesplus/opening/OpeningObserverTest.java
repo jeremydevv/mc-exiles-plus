@@ -1,0 +1,248 @@
+package dev.jeremydevv.exilesplus.opening;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class OpeningObserverTest {
+    private final List<OpeningObserver.Result> results = new ArrayList<>();
+    private final OpeningObserver observer = new OpeningObserver(results::add);
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    private static ItemStack item(String name, int count) {
+        var stack = new ItemStack(Holder.direct(Items.PAPER, DataComponentMap.EMPTY), count);
+        stack.set(DataComponents.CUSTOM_NAME, Component.literal(name));
+        return stack;
+    }
+
+    private void use(String name) {
+        var source = item(name, 1);
+        if (name.equals("Weathered Treasure Map")) {
+            source.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("nexo", "weathered_treasure_map"));
+        }
+        observer.begin(this, 0, source, index -> index == 0 ? source : ItemStack.EMPTY);
+    }
+
+    private void advance(int ticks) {
+        for (int i = 0; i < ticks; i++) observer.advance();
+    }
+
+    @Test
+    void exhaustedMapRowsRespectQuantityTierAndAmbiguity() {
+        String source = "Weathered Treasure Map";
+        var map = item(source, 1);
+        map.set(DataComponents.LORE, new ItemLore(List.of(
+                Component.literal("8 Pet Kibble").withStyle(style -> style.withStrikethrough(true)),
+                Component.literal("Card Pack").withStyle(style -> style.withStrikethrough(true)))));
+        var excluded = OpeningObserver.excludedRewards(source, map);
+        assertEquals(3, excluded.size());
+        assertTrue(excluded.stream().noneMatch(reward -> reward.quantity() == 12));
+
+        map.set(DataComponents.LORE, new ItemLore(List.of(
+                Component.literal("Rare:"),
+                Component.literal("Card Pack").withStyle(style -> style.withStrikethrough(true)))));
+        assertEquals("Rare", OpeningObserver.excludedRewards(source, map).iterator().next().rarity());
+
+        map.set(DataComponents.LORE, new ItemLore(List.of(
+                Component.literal("2x Card Packs").withStyle(style -> style.withStrikethrough(true)))));
+        assertEquals(2, OpeningObserver.excludedRewards("Standard Treasure Map", map).iterator().next().quantity());
+    }
+
+    @Test
+    void bagRequiresConsumptionAndIgnoresUnknownOffhand() {
+        use("Medium Bag of Shards");
+        observer.begin(this, 40, ItemStack.EMPTY, index -> ItemStack.EMPTY);
+        observer.message(Component.literal("ꑕ You opened a [item] Medium Bag of Shards and received ꑝ75,000."));
+        advance(6);
+        assertTrue(results.isEmpty());
+        observer.slot(0, 36, ItemStack.EMPTY);
+        advance(6);
+        assertEquals(List.of("75,000 shards"), results.getFirst().payouts());
+    }
+
+    @Test
+    void tracksCardStacksAcrossPackets() {
+        for (int count : List.of(4, 5)) {
+            use("Card Pack");
+            observer.message(Component.literal("ꑕ Opened Card Pack - Got " + count + " Cards."));
+            observer.slot(0, 36, ItemStack.EMPTY);
+            var cards = OpeningCatalog.find("Card Pack");
+            for (int i = 0; i < count; i++) {
+                observer.slot(0, 9 + i, item(cards.get(i).name(), 1));
+                observer.advance();
+            }
+            advance(6);
+            assertEquals(count, results.getLast().rewards().size());
+        }
+    }
+
+    @Test
+    void bundleAndFruitRangesUseQuantities() {
+        for (String name : List.of("Assorted Fruits", "Explosive Materials Bundle")) {
+            for (int count : name.startsWith("Assorted") ? List.of(8, 12) : List.of(22, 26)) {
+                use(name);
+                observer.inventorySlot(0, ItemStack.EMPTY);
+                var catalog = OpeningCatalog.find(name);
+                observer.inventorySlot(1, item(catalog.getFirst().name(), count - 1));
+                observer.inventorySlot(2, item(catalog.getLast().name(), 1));
+                advance(6);
+                assertEquals(count, results.getLast().rewards().stream().mapToInt(ItemStack::getCount).sum());
+            }
+        }
+    }
+
+    @Test
+    void recognizesTreasureRedeemGlyphBeforeRewardsAndSkipsNexoFillers() {
+        String source = "Weathered Treasure Map";
+        use(source);
+        assertNull(observer.openingMap());
+        observer.opened(Component.literal("\uE100\uA77C"), 4, 27);
+        assertEquals(source, observer.openingMap());
+        var filler = item(" ", 1);
+        filler.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("nexo", "invisible"));
+        observer.slot(4, 0, filler);
+        observer.slot(4, 54, ItemStack.EMPTY);
+        var rewards = OpeningCatalog.find(source);
+        observer.slot(4, 10, item(rewards.getFirst().name(), 1));
+        observer.slot(4, 12, item(rewards.getLast().name(), 1));
+        advance(6);
+        assertEquals(2, results.getFirst().rewards().size());
+        assertNull(observer.openingMap());
+    }
+
+    @Test
+    void onlyCoversRecognizedMapScreens() {
+        use("Weathered Treasure Map");
+        observer.opened(Component.empty(), 4, 27);
+        assertNull(observer.openingMap());
+        observer.reset();
+        use("Weathered Treasure Map");
+        observer.opened(Component.literal("\uE100\uA77D"), 4, 27);
+        assertNull(observer.openingMap());
+        use("Millennium Trove");
+        observer.opened(Component.literal("\uE100\uA77C"), 4, 27);
+        assertNull(observer.openingMap());
+    }
+
+    @Test
+    void collectsChestBeforePlayerClaimsAndIgnoresPlayerSlots() {
+        String source = "Weathered Treasure Map";
+        use(source);
+        observer.opened(Component.empty(), 4, 27);
+        observer.slot(4, 54, ItemStack.EMPTY);
+        var rewards = OpeningCatalog.find(source);
+        observer.slot(4, 10, item(rewards.getFirst().name(), 2));
+        observer.slot(4, 12, item(rewards.getLast().name(), 1));
+        observer.slot(4, 30, item(rewards.getLast().name(), 1));
+        observer.slot(4, 10, ItemStack.EMPTY);
+        advance(10);
+        assertEquals(1, results.size());
+        assertEquals(2, results.getFirst().rewards().size());
+        assertEquals(2, results.getFirst().rewards().getFirst().getCount());
+    }
+
+    @Test
+    void ignoresIncompleteContractAndStaleBagRemoval() {
+        var contract = item("Jeweller's Mining Contract", 1);
+        contract.set(DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(List.of(
+                Component.literal("Right Click to Claim When Full"), Component.literal("Pays 12,500 gems"))));
+        observer.begin(this, 0, contract, index -> index == 0 ? contract : ItemStack.EMPTY);
+        observer.slot(0, 36, ItemStack.EMPTY);
+        advance(61);
+        assertTrue(results.isEmpty());
+        var bag = item("Medium Bag of Shards", 1);
+        bag.set(DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(List.of(
+                Component.literal("Contains 75,000 shards"))));
+        observer.begin(this, 0, bag, index -> index == 0 ? bag : ItemStack.EMPTY);
+        advance(20);
+        observer.slot(0, 36, ItemStack.EMPTY);
+        advance(61);
+        assertTrue(results.isEmpty());
+    }
+
+    private void stackedTrove() {
+        var stack = item("Millennium Trove", 3);
+        observer.begin(this, 0, stack, index -> index == 0 ? stack : ItemStack.EMPTY);
+    }
+
+    @Test
+    void stackedTroveCorrelatesNeighboringSlotUpdatesInEitherOrder() {
+        for (boolean rewardFirst : List.of(true, false)) {
+            stackedTrove();
+            var reward = item("Greater Pet Candy", 5);
+            if (rewardFirst) observer.slot(0, 10, reward);
+            observer.advance();
+            observer.slot(0, 36, item("Millennium Trove", 2));
+            if (!rewardFirst) {
+                observer.advance();
+                observer.slot(0, 10, reward);
+            }
+            advance(6);
+            assertEquals(5, results.getLast().rewards().getFirst().getCount());
+        }
+        assertEquals(2, results.size());
+    }
+
+    @Test
+    void stackedTroveRejectsAmbiguousOrLateUpdates() {
+        for (String reason : List.of("pickup", "late", "unrelated", "quantity", "stale")) {
+            stackedTrove();
+            if (reason.equals("stale")) advance(20);
+            observer.slot(0, 36, item("Millennium Trove", 2));
+            if (reason.equals("pickup")) observer.pickup();
+            if (reason.equals("late")) advance(2);
+            if (reason.equals("unrelated")) observer.slot(0, 11, item("Unrelated item", 1));
+            observer.slot(0, 10, item("Greater Pet Candy", reason.equals("quantity") ? 7 : 5));
+            advance(61);
+            assertTrue(results.isEmpty(), reason);
+        }
+    }
+
+    @Test
+    void ignoresUnrelatedPickupAndStaleMenu() {
+        String source = "Millennium Trove";
+        use(source);
+        observer.slot(0, 36, ItemStack.EMPTY);
+        observer.pickup();
+        observer.slot(0, 10, item(OpeningCatalog.find(source).getFirst().name(), 1));
+        advance(61);
+        assertTrue(results.isEmpty());
+        use(source);
+        observer.opened(Component.literal("Chest"), 7, 27);
+        observer.slot(7, 10, item(OpeningCatalog.find(source).getFirst().name(), 1));
+        advance(61);
+        assertTrue(results.isEmpty());
+    }
+
+    @Test
+    void normalizesPackLabels() {
+        assertEquals("jeweller's mining contract", OpeningObserver.plain("§eJeweller’s  ᴍɪɴɪɴɢ ᴄᴏɴᴛʀᴀᴄᴛ"));
+    }
+
+    @Test
+    void acceptsOnlyMatchingPayouts() {
+        String source = "Jeweller's Mining Contract";
+        assertTrue(OpeningObserver.matches(source, "12,500 gems"));
+        assertFalse(OpeningObserver.matches(source, "12,500 shards"));
+        assertFalse(OpeningObserver.matches(source, "12,500 gems chance"));
+        assertFalse(OpeningObserver.matches(source, "0 gems"));
+    }
+}
