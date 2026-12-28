@@ -12,33 +12,62 @@ class ItemGridLayoutTest {
     }
 
     @Test void inventoryUsesAvailableColumnsAtCommonGuiScales() {
-        for (int width : new int[]{320, 428, 640}) {
-            int left = (width - 176) / 2;
+        for (int width : new int[]{320, 428, 640, 960}) {
+            int right = (width + 176) / 2;
             for (boolean effects : new boolean[]{false, true}) {
                 var grid = layout(width, false, effects);
-                assertEquals(width == 320 ? 3 : width == 428 ? 5 : 8, grid.columns());
-                assertEquals(6, grid.rows());
-                assertTrue(grid.x() >= 0 && grid.x() + grid.width() <= width);
-                assertTrue(grid.x() + grid.width() <= left || grid.x() >= left + 176);
-                if (effects) assertTrue(grid.x() + grid.width() <= left);
+                assertEquals(width, grid.x() + grid.width());
+                int reserved = effects ? (width <= 428 ? 34 : 122) : 0;
+                assertTrue(grid.x() >= right + reserved + 3 || grid.y() + grid.height() <= 37);
+                if (grid.rows() > 0) {
+                    assertEquals(0, grid.y());
+                    assertEquals(240, grid.height());
+                    assertEquals(9, grid.rows());
+                    assertEquals(Math.min(12, (width - right - reserved - 9) / 20), grid.columns());
+                }
             }
         }
     }
 
     @Test void openRecipeBookAndEffectsKeepTheirSpace() {
-        var narrow = layout(320, true, true);
-        assertEquals(2, narrow.columns());
-        assertTrue(narrow.x() + narrow.width() <= (320 - 147) / 2 - 30);
-        assertEquals(2, layout(428, true, false).columns());
-        assertEquals(0, layout(428, true, true).rows());
-        var wide = layout(640, true, true);
-        assertTrue(wide.columns() >= 5);
-        assertTrue(wide.x() + wide.width() <= (640 - 147) / 2 - 86 - 30);
-        assertTrue(layout(640, true, false).x() >= 309 + 176);
+        for (int width : new int[]{320, 428, 640}) {
+            for (boolean effects : new boolean[]{false, true}) {
+                var grid = layout(width, true, effects);
+                assertEquals(width, grid.x() + grid.width());
+                int right = (width + 176) / 2 + (width >= 379 ? 77 : 0);
+                int reserved = effects && width != 428 ? 34 : 0;
+                assertTrue(grid.x() >= right + reserved + 3 || grid.y() + grid.height() <= 37);
+                assertEquals(9, grid.rows());
+                assertEquals(0, grid.y());
+                assertEquals(240, grid.height());
+                assertEquals(width - 3, grid.cellX(grid.columns() - 1) + ItemGridLayout.CELL);
+            }
+        }
+    }
+
+    @Test void compactSidebarKeepsBothPagerButtonsAndSearchAccessible() {
+        var grid = layout(320, false, true);
+        assertEquals(1, grid.columns());
+        assertEquals(-1, grid.directionAt(grid.x(), grid.pagerY()));
+        assertEquals(1, grid.directionAt(319, grid.pagerY()));
+        assertEquals(0, grid.directionAt(319, grid.searchY()));
+        assertEquals(-1, grid.indexAt(grid.cellX(0), grid.searchY(), 0, 100));
+        assertTrue(grid.cellY(grid.capacity() - 1) + ItemGridLayout.CELL <= grid.searchY());
+    }
+
+    @Test void narrowInventoryKeepsOneColumnEvenWithEffects() {
+        for (boolean effects : new boolean[]{false, true}) {
+            var grid = layout(256, false, effects);
+            assertEquals(1, grid.columns());
+            assertEquals(0, grid.y());
+            assertEquals(240, grid.height());
+            assertEquals(253, grid.cellX(0) + ItemGridLayout.CELL);
+            assertTrue(grid.x() >= 216 + 3);
+        }
     }
 
     @Test void fallbackOpensAFullGridWithoutCoveringInventorySlots() {
-        var button = layout(256, false, false);
+        var button = layout(240, false, true);
         assertEquals(0, button.rows());
         assertTrue(button.y() + button.height() <= 37);
         assertEquals(-1, button.indexAt(button.x(), button.y(), 0, 10));
@@ -62,10 +91,10 @@ class ItemGridLayoutTest {
         assertEquals(-1, grid.indexAt(x, y - 1, 0, capacity));
         assertEquals(capacity, grid.indexAt(x, y, 1, capacity + 1));
         assertEquals(-1, grid.indexAt(x + 20, y, 1, capacity + 1));
-        assertEquals(-1, grid.indexAt(x, grid.footerY(), 0, capacity));
-        assertEquals(-1, grid.directionAt(grid.x(), grid.footerY()));
-        assertEquals(1, grid.directionAt(grid.x() + grid.width() - 1, grid.footerY()));
-        assertEquals(0, grid.directionAt(grid.x() + grid.width(), grid.footerY()));
-        assertEquals(0, grid.directionAt(grid.x() + 30, grid.footerY()));
+        assertEquals(-1, grid.indexAt(x, grid.pagerY(), 0, capacity));
+        assertEquals(-1, grid.directionAt(grid.x(), grid.pagerY()));
+        assertEquals(1, grid.directionAt(grid.x() + grid.width() - 1, grid.pagerY()));
+        assertEquals(0, grid.directionAt(grid.x() + grid.width(), grid.pagerY()));
+        assertEquals(0, grid.directionAt(grid.x() + 30, grid.pagerY()));
     }
 }
