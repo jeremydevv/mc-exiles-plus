@@ -230,7 +230,7 @@ public final class ShardBalance {
             long unit = BigDecimal.ONE.scaleByPowerOfTen(exponent - number.scale()).longValueExact();
             // The server may round or truncate. Only quote an exact count when both bounds agree.
             if (unit == 1) return new Amount(value, rounded, rounded);
-            return new Amount("≈" + value, Math.max(0, rounded - unit / 2), Math.addExact(rounded, unit - 1));
+            return new Amount(value, Math.max(0, rounded - unit / 2), Math.addExact(rounded, unit - 1));
         } catch (ArithmeticException | NumberFormatException ignored) {
             return null;
         }

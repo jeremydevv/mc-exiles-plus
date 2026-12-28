@@ -50,6 +50,21 @@ class EnchantCostsTest {
         assertEquals(new EnchantCosts.Quote(2, two), EnchantCosts.quote("Fortune", 42, 2, two + 1));
     }
 
+    @Test void threeUpgradesUseTheirIndividualPricesRatherThanThreeTimesTheNextPrice() {
+        // Blast levels 2, 3 and 4 cost 1,900, 2,400 and 2,750 shards respectively.
+        assertEquals(1900, EnchantCosts.next("Blast", 1, 0));
+        assertEquals(new EnchantCosts.Quote(2, 4300), EnchantCosts.quote("Blast", 1, 0, 3 * 1900));
+        assertEquals(new EnchantCosts.Quote(2, 4300), EnchantCosts.quote("Blast", 1, 0, 7049));
+        assertEquals(new EnchantCosts.Quote(3, 7050), EnchantCosts.quote("Blast", 1, 0, 7050));
+
+        // Fortune at mutation rank 2 costs 12,300, 12,450 and 12,600 for levels 43–45.
+        assertEquals(new EnchantCosts.Quote(2, 24750), EnchantCosts.quote("Fortune", 42, 2, 37349));
+        assertEquals(new EnchantCosts.Quote(3, 37350), EnchantCosts.quote("Fortune", 42, 2, 37350));
+
+        // Even an unlimited balance cannot buy a level above 100.
+        assertEquals(new EnchantCosts.Quote(3, 82550), EnchantCosts.quote("Magnetic", 97, 5, Long.MAX_VALUE));
+    }
+
     @Test void unknownInputsAreDistinctFromMaxOrInsufficientShards() {
         assertEquals(-1, EnchantCosts.next("Unknown", 10, 0));
         assertEquals(-1, EnchantCosts.next("Blast", 0, 0));

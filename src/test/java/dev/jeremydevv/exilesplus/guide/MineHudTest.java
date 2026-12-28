@@ -61,19 +61,41 @@ class MineHudTest {
         var enchant = new Enchantment("Arc", 42, 2, 3);
         var price = PickaxeHud.price(new Upgrade(1_200, Status.AVAILABLE, 3, 4_500, 0), true);
         PickaxeHud.drawUpgrade(art, null, enchant, price, 0, 250, 0);
-        assertEquals(java.util.List.of("1,200", "+2", "Mut. 3", "Arc", "Lv. 42", "Total", "4,500", "3 funded · quest/level"), art.labels);
+        assertEquals(java.util.List.of("1,200", "+2", "Mut. 3", "Arc", "Lv. 42", "4,500 (x3)", "Total", "Quest/level"), art.labels);
         var estimate = PickaxeHud.price(new Upgrade(1_200, Status.AVAILABLE, 2, 2_500, 0, 3, 4_500), false);
-        assertEquals("2–3 upgrades", estimate.detail());
-        assertEquals("2,500–4,500", estimate.total());
+        assertEquals("", estimate.detail());
+        assertEquals("2,500–4,500 (x2–3)", estimate.total());
         var uncertain = PickaxeHud.price(new Upgrade(700, Status.UNKNOWN, 0, 0, -1, 1, 700), true);
-        assertEquals("0–1 funded · quest/level", uncertain.detail());
-        assertEquals("0–700", uncertain.total());
-        assertEquals("1 upgrade", PickaxeHud.price(new Upgrade(700, Status.AVAILABLE, 1, 700, 0), false).detail());
-        assertEquals("0", PickaxeHud.price(new Upgrade(700, Status.UNAVAILABLE, 0, 0, 200), false).total());
-        assertEquals("0 upgrades", PickaxeHud.price(new Upgrade(700, Status.UNAVAILABLE, 0, 0, -1), false).detail());
+        assertEquals("Quest/level", uncertain.detail());
+        assertEquals("0–700 (x0–1)", uncertain.total());
+        assertEquals("700 (x1)", PickaxeHud.price(new Upgrade(700, Status.AVAILABLE, 1, 700, 0), false).total());
+        assertEquals("0 (x0)", PickaxeHud.price(new Upgrade(700, Status.UNAVAILABLE, 0, 0, 200), false).total());
+        assertEquals("Insufficient", PickaxeHud.price(new Upgrade(700, Status.UNAVAILABLE, 0, 0, -1), false).detail());
         assertEquals("Affordability unknown", PickaxeHud.price(new Upgrade(700, Status.UNKNOWN, -1, -1, -1), false).detail());
         assertEquals("Price unavailable", PickaxeHud.price(new Upgrade(-1, Status.UNKNOWN, -1, -1, -1), false).detail());
         assertEquals("Max", PickaxeHud.price(new Upgrade(0, Status.MAX, 0, 0, 0), false).next());
+    }
+
+    @Test void upgradeMultiplierStaysVisibleWhenTheTotalCannotFit() {
+        var art = new Metrics();
+        var quote = new Upgrade(1_200, Status.AVAILABLE, 2, 2_500, 0, 3, 4_500);
+        var price = PickaxeHud.price(quote, false);
+        PickaxeHud.drawUpgrade(art, null, new Enchantment("Arc", 42), price, 0, 110, 0);
+        assertTrue(art.labels.contains("(x2–3)"));
+        assertFalse(art.labels.contains("Total"));
+    }
+
+    @Test void currentShardHeaderFitsTheBalanceAndAvoidsOverflow() {
+        var art = new Metrics();
+        int left = PickaxeHud.drawBalance(art, null, "19.2K", 29, 244, 19);
+        assertEquals(java.util.List.of("Current Shards", "19.2K"), art.labels);
+        assertTrue(left > 29);
+        art.labels.clear();
+        PickaxeHud.drawBalance(art, null, null, 29, 244, 19);
+        assertEquals(java.util.List.of("Current Shards", "Unknown"), art.labels);
+        art.labels.clear();
+        PickaxeHud.drawBalance(art, null, "19.2K", 29, 88, 19);
+        assertEquals(java.util.List.of("19.2K"), art.labels);
     }
 
     @Test void pickaxeHintReservesSpaceForTheBoundKey() {

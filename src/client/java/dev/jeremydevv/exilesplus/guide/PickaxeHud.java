@@ -23,8 +23,6 @@ final class PickaxeHud {
     private static final String[] BONUSES = new String[1000];
     private static final int SHARD = 0xff91dafa;
     private static final Price[] PRICES = new Price[MAX_ROWS];
-    private static String lastBalance;
-    private static String balanceLabel = "Balance unknown";
     private static ItemStack previewIcon;
 
     private PickaxeHud() { }
@@ -61,16 +59,7 @@ final class PickaxeHud {
         String where = pickaxe == null ? "HUD preview" : pickaxe.held() ? "In hand" : "Inventory";
         int hintLeft = end - 6;
         if (count > 0 && expanded) {
-            String balance = session.shards().display();
-            if (lastBalance != balance) {
-                lastBalance = balance;
-                balanceLabel = balance == null ? "Balance unknown" : "Shards " + balance;
-            }
-            int width = art.width(balanceLabel);
-            if (width <= b.width() - 35) {
-                art.right(balanceLabel, hintLeft, y + 19, SHARD);
-                hintLeft -= width + 6;
-            }
+            hintLeft = drawBalance(art, g, session.shards().display(), x + 29, hintLeft, y + 19);
         } else if (count > 0 && keyLabel != null && !keyLabel.isBlank()) {
             hintLeft = holdHint(art, keyLabel, x + 29, hintLeft, y + 19);
         }
@@ -100,6 +89,20 @@ final class PickaxeHud {
         }
     }
 
+    static int drawBalance(MenuArt art, GuiGraphicsExtractor g, String balance, int left, int right, int cy) {
+        String value = balance == null ? "Unknown" : balance;
+        int amountX = right - art.width(value);
+        if (amountX < left) return right;
+        int iconX = amountX - 11;
+        int labelX = iconX - art.width("Current Shards") - 4;
+        if (labelX >= left) art.text("Current Shards", labelX, cy, SILVER);
+        else labelX = iconX;
+        if (iconX >= left) shard(art, g, iconX, cy - 4);
+        else labelX = amountX;
+        art.text(value, amountX, cy, balance == null ? MUTED : SHARD);
+        return labelX - 6;
+    }
+
     static int holdHint(MenuArt art, String key, int left, int right, int cy) {
         int cap = art.width(key) + 6;
         int hold = art.width("Hold") + 4;
@@ -117,20 +120,20 @@ final class PickaxeHud {
         return x - hold - 6;
     }
 
-    record Price(Upgrade quote, String next, String detail, String total, int color) {}
+    record Price(Upgrade quote, String next, String detail, String total, String multiplier, int color) {}
 
     static Price price(Upgrade quote, boolean mutated) {
-        if (quote.status() == ShardBalance.Status.MAX) return new Price(quote, "Max", "Fully upgraded", "", MINT);
-        if (quote.cost() <= 0) return new Price(quote, "—", "Price unavailable", "", MUTED);
+        if (quote.status() == ShardBalance.Status.MAX) return new Price(quote, "Max", "Fully upgraded", "", "", MINT);
+        if (quote.cost() <= 0) return new Price(quote, "—", "Price unavailable", "", "", MUTED);
         String next = amount(quote.cost());
-        if (quote.affordable() < 0) return new Price(quote, next, "Affordability unknown", "", MUTED);
-        if (quote.maxAffordable() == 0) return new Price(quote, next, "0 upgrades", "0", CORAL);
+        if (quote.affordable() < 0) return new Price(quote, next, "Affordability unknown", "", "", MUTED);
+        if (quote.maxAffordable() == 0) return new Price(quote, next, "Insufficient", "0 (x0)", "(x0)", CORAL);
         boolean range = quote.affordable() != quote.maxAffordable();
         String count = range ? quote.affordable() + "–" + quote.maxAffordable() : Integer.toString(quote.affordable());
-        String detail = mutated ? count + " funded · quest/level"
-                : count + (quote.maxAffordable() == 1 && !range ? " upgrade" : " upgrades");
+        String multiplier = "(x" + count + ")";
         String total = range ? amount(quote.total()) + "–" + amount(quote.maxTotal()) : amount(quote.total());
-        return new Price(quote, next, detail, total, range ? GOLD : MINT);
+        return new Price(quote, next, mutated ? "Quest/level" : "", total + " " + multiplier, multiplier,
+                range ? GOLD : MINT);
     }
 
     private static String amount(long value) {
@@ -148,24 +151,25 @@ final class PickaxeHud {
         drawRow(art, enchant, x, priceLeft - 3, top);
 
         int detailX = x + 21, detailY = top + 18;
-        String total = price.total();
-        if (!total.isEmpty()) {
-            int amountX = right - art.width(total);
-            int iconX = amountX - 11;
-            int labelX = iconX - art.width("Total") - 4;
-            if (labelX >= detailX) {
-                if (labelX - detailX >= art.width(price.detail()) + 5) art.text("Total", labelX, detailY, MUTED);
-                else labelX = iconX;
-                shard(art, g, iconX, detailY - 4);
-                art.text(total, amountX, detailY, price.color());
-                right = labelX - 5;
-            }
+        if (price.total().isEmpty()) {
+            if (right - detailX >= 24) art.text(art.fit(price.detail(), right - detailX), detailX, detailY, price.color());
+            return;
         }
-        String detail = price.detail();
-        if (art.width(detail) > right - detailX && enchant.mutation() > 0 && price.quote().affordable() >= 0) {
-            detail = detail.replace(" funded · quest/level", " funded · quest/lv");
+
+        // Keep the amount and its multiplier together. Drop optional labels first on small screens.
+        int amountX = right - art.width(price.total());
+        if (amountX < x + 5) {
+            art.right(price.multiplier(), right, detailY, price.color());
+            return;
         }
-        if (right - detailX >= 24) art.text(art.fit(detail, right - detailX), detailX, detailY, price.color());
+        int iconX = amountX - 11;
+        if (iconX >= x + 5) shard(art, g, iconX, detailY - 4);
+        art.text(price.total(), amountX, detailY, price.color());
+        int labelX = iconX - art.width("Total") - 4;
+        int detailWidth = art.width(price.detail());
+        if (labelX >= detailX + detailWidth + 5) art.text("Total", labelX, detailY, MUTED);
+        if (!price.detail().isEmpty() && detailX + detailWidth + 5 <= iconX)
+            art.text(price.detail(), detailX, detailY, price.color());
     }
 
     private static void shard(MenuArt art, GuiGraphicsExtractor g, int x, int y) {

@@ -38,7 +38,7 @@ class ShardBalanceTest {
     @Test void readsMappedGlyphAndAvoidsFalsePrecision() {
         var font = new FontDescription.Resource(Identifier.parse("minebounds:hud_text_plain_h8_am751500"));
         balance.observe(Component.literal("\ue903").withStyle(style -> style.withFont(font)).append("1.2K"));
-        assertEquals("≈1.2K", balance.display());
+        assertEquals("1.2K", balance.display());
         assertFalse(balance.exact());
         assertEquals(-1, balance.upgrade(blast).missing());
         balance.observe(Component.literal("\ue903 4,000"));
@@ -85,7 +85,7 @@ class ShardBalanceTest {
                 .append(hud("hud", "\uf06e"))
                 .append(hud("hud_glyphs_7", "\udb81\ude1b"));
         balance.observe(bar);
-        assertEquals("≈12.3K", balance.display());
+        assertEquals("12.3K", balance.display());
         assertFalse(balance.exact());
         balance.observe(Component.empty().append(bar).append(bar));
         assertNull(balance.display());
