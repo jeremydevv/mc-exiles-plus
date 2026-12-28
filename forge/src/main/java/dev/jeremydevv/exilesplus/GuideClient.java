@@ -54,6 +54,7 @@ public final class GuideClient extends GuideRuntime {
         });
         ClientPlayerNetworkEvent.LoggingOut.BUS.addListener(event -> {
             openings.disconnected(Minecraft.getInstance());
+            session.shards().reset();
             BlockedAdChat.clear();
         });
         GameShuttingDownEvent.BUS.addListener(event -> session.close());
@@ -73,6 +74,10 @@ public final class GuideClient extends GuideRuntime {
         PlayerInteractEvent.EntityInteractSpecific.BUS.addListener(event -> {
             session.observer().interact(event.getEntity(), event.getLevel(), event.getTarget().position());
         });
+        ClientChatEvent.BUS.addListener(event -> {
+            if (event.getMessage().stripLeading().startsWith("/")) session.manualCommand();
+            return false;
+        });
         ClientChatReceivedEvent.BUS.addListener(event -> {
             var settings = session.chatPreferences().get();
             if (!onMineBounds() || !settings.filtering()) return false;
@@ -87,6 +92,7 @@ public final class GuideClient extends GuideRuntime {
         openings.message(message, overlay);
         session.observer().message(message, overlay);
         observeMineNotice(message, overlay);
+        if (session.hideBalance(message, overlay)) return true;
         var settings = session.chatPreferences().get();
         return !overlay && onMineBounds() && settings.filtering()
                 && !allowChat(ChatLine.fromGame(message.getString()), message, settings);

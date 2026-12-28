@@ -11,6 +11,79 @@ class ShardBalanceTest {
     private final ShardBalance balance = new ShardBalance();
     private final PickaxeReader.Enchantment blast = new PickaxeReader.Enchantment("Blast", 1);
 
+    private static Component balances(String player, String shards) {
+        return Component.literal("Balances (" + player + ")\n• ꑛ2.5K\n• ꑝ" + shards);
+    }
+
+    @Test void backgroundWalletExpiresAndRequotes() {
+        assertTrue(balance.request(0));
+        assertFalse(balance.request(1));
+        assertTrue(balance.receive(balances("Example", "4,300"), "Example", 2));
+        assertEquals("4,300", balance.display());
+        assertEquals(2, balance.upgrade(blast).count());
+        balance.observeMenu(null, ShardWallet.FRESHNESS + 1);
+        assertFalse(balance.request(ShardWallet.FRESHNESS + 1));
+        balance.observeMenu(null, ShardWallet.FRESHNESS + 2);
+        assertEquals(-1, balance.upgrade(blast).count());
+        assertTrue(balance.request(ShardWallet.FRESHNESS + 2));
+    }
+
+    @Test void switchingPickaxesRetainsFreshAccountReplyAndPendingCooldown() {
+        assertTrue(balance.request(0));
+        balance.clearReadings();
+        assertFalse(balance.request(1));
+        assertTrue(balance.receive(balances("Example", "5K"), "Example", 2));
+        balance.clearReadings();
+        assertNull(balance.display());
+        balance.observeMenu(null, 3);
+        assertEquals("5K", balance.display());
+        assertFalse(balance.request(3));
+        balance.reset();
+        balance.observeMenu(null, 4);
+        assertNull(balance.display());
+        assertTrue(balance.request(4));
+    }
+
+    @Test void onlyOwnCompleteWalletCanSatisfyBackgroundRequest() {
+        assertTrue(balance.request(0));
+        assertFalse(balance.receive(balances("Other", "5K"), "Example", 1));
+        for (String value : new String[]{"+500", "-10", "5,00", "500 shards", "5K\nCost: 20"}) {
+            assertFalse(balance.receive(balances("Example", value), "Example", 1));
+        }
+        assertFalse(balance.receive(Component.literal("Shards: 400"), "Example", 1));
+        assertNull(balance.display());
+        assertTrue(balance.receive(balances("Example", "1.2K"), "Example", 2));
+        assertFalse(balance.exact());
+        assertEquals("1.2K", balance.display());
+        assertFalse(balance.receive(balances("Example", "0"), "Example", 3));
+        assertEquals("0", balance.display());
+    }
+
+    @Test void lateAndManualResponsesStayVisible() {
+        assertTrue(balance.request(0));
+        assertFalse(balance.receive(balances("Example", "1"), "Example", ShardWallet.TIMEOUT));
+        assertEquals("1", balance.display());
+        balance.reset();
+        assertTrue(balance.request(0));
+        balance.manualRequest(1);
+        assertFalse(balance.receive(balances("Example", "2"), "Example", 2));
+        assertEquals("2", balance.display());
+        balance.reset();
+        assertNull(balance.display());
+        assertFalse(balance.receive(balances("Example", "3"), "Example", 3));
+    }
+
+    @Test void failedRequestsBackOffAndLiveMenuTakesPriority() {
+        assertTrue(balance.request(0));
+        assertFalse(balance.request(ShardWallet.BACKOFF - 1));
+        assertTrue(balance.request(ShardWallet.BACKOFF));
+        balance.observeMenu(ShardBalance.parse(Component.literal("Shards: 0")), ShardWallet.BACKOFF + 1);
+        assertTrue(balance.receive(balances("Example", "5K"), "Example", ShardWallet.BACKOFF + 2));
+        assertEquals("0", balance.display());
+        balance.observeMenu(null, ShardWallet.BACKOFF + 3);
+        assertEquals("5K", balance.display());
+    }
+
     @Test void zeroIsDistinctFromUnknownAndClearsOnWorldChange() {
         assertNull(balance.display());
         assertEquals(ShardBalance.Status.UNKNOWN, balance.upgrade(blast).status());

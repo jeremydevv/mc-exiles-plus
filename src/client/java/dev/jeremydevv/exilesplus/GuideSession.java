@@ -52,6 +52,7 @@ public final class GuideSession implements AutoCloseable {
     private final ShardBalance shards = new ShardBalance();
     private PickaxeReader.Snapshot pickaxe;
     private int pickaxePoll;
+    private boolean sendingBalance;
     private final MineTimers mineTimers = new MineTimers();
     private final MineObservations mineObservations = new MineObservations();
     private final CombatTimer combat = new CombatTimer();
@@ -268,8 +269,11 @@ public final class GuideSession implements AutoCloseable {
         if (mineLayout.pickaxeVisible()) {
             if (--pickaxePoll <= 0) {
                 pickaxe = pickaxeReader.read(client).orElse(null);
-                if (pickaxe == null) shards.reset();
-                else shards.poll(client);
+                if (pickaxe == null) shards.clearReadings();
+                else {
+                    shards.poll(client);
+                    requestBalance(client);
+                }
                 pickaxePoll = 5;
             }
         } else if (pickaxePoll != 0) {
@@ -281,9 +285,36 @@ public final class GuideSession implements AutoCloseable {
         if (selected != null && destination() == null) stop();
     }
 
+    private boolean walletActive(Minecraft client) {
+        return hudActive(client) && client.player != null && client.getConnection() == client.player.connection
+                && GuideRuntime.onMineBounds();
+    }
+
+    private void requestBalance(Minecraft client) {
+        if (!walletActive(client) || !client.player.isAlive() || client.player.isSpectator()
+                || !shards.request(System.nanoTime())) return;
+        sendingBalance = true;
+        try {
+            client.player.connection.sendCommand("bal");
+        } finally {
+            sendingBalance = false;
+        }
+    }
+
+    void manualCommand() {
+        // Any command may be a server alias. Prefer showing a reply when ownership is ambiguous.
+        if (!sendingBalance && walletActive(Minecraft.getInstance())) shards.manualRequest(System.nanoTime());
+    }
+
+    boolean hideBalance(Component message, boolean overlay) {
+        var client = Minecraft.getInstance();
+        return !overlay && walletActive(client)
+                && shards.receive(message, client.player.getGameProfile().name(), System.nanoTime());
+    }
+
     private void clearPickaxe() {
         pickaxeReader.reset();
-        shards.reset();
+        shards.clearReadings();
         pickaxe = null;
         pickaxePoll = 0;
     }
