@@ -45,6 +45,7 @@ public final class OpeningObserver {
     private boolean fixedAward;
     private int stableSince;
     private int openedAt;
+    private int lastMainHandUse = -1;
     private int sourceChangeTick;
     private int gainTick;
     private boolean trove;
@@ -75,6 +76,7 @@ public final class OpeningObserver {
         redeemMenu = false;
         slots = null;
         consumed = false;
+        lastMainHandUse = -1;
         fixedAward = false;
         payouts.clear();
     }
@@ -88,11 +90,20 @@ public final class OpeningObserver {
     }
 
     void begin(Object world, int index, ItemStack stack, IntFunction<ItemStack> inventory) {
-        if (stack.isEmpty()) return;
-        String name = sourceName(stack);
-        if (name == null) return;
-        if (name.equals(source) && level == world && !consumed && ItemStack.matches(original, stack)) return;
+        String name = stack.isEmpty() ? null : sourceName(stack);
+        if (OpeningCatalog.find(name).isEmpty()) {
+            // Minecraft can try the offhand after the main hand on the same click.
+            boolean secondaryHand = index == 40 && level == world && lastMainHandUse == ticks;
+            if (pending() && !secondaryHand) reset();
+            return;
+        }
+        if (name.equals(source) && level == world && index == inventorySlot && !consumed
+                && ItemStack.matches(original, stack)) {
+            if (index != 40) lastMainHandUse = ticks;
+            return;
+        }
         finish();
+        lastMainHandUse = index == 40 ? -1 : ticks;
         level = world;
         source = name;
         trove = name.equals("Millennium Trove");

@@ -93,6 +93,8 @@ Open **M → Misc → Map counters** to show, hide or move **Map progress** and 
 
 Open a completed treasure map, signed contract, Millennium Trove, card pack, currency bag, Assorted Fruits or Explosive Materials Bundle on MineBounds. A single reward gets one full-width reel. Multiple rewards get two stacked reels that stop a beat apart, followed by the complete bundle and its quantities. Exiles+ covers the map’s reward chest as soon as its screen opens. The chest, hotbar and chat return after the reveal.
 
+Items without a known reward pool use the normal server screen, even if you just opened a treasure map.
+
 Press **Esc** to jump to the result or dismiss it. **M → Misc → Loot openings** cycles through **Reel**, **Summary** and **Off**. Setting Minecraft’s distortion effects to zero also selects the still reveal. [Reward pools and opening design](docs/opening-pools.md)
 
 ### Turbo warning
