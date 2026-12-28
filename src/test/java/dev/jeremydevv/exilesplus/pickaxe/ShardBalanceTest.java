@@ -96,6 +96,43 @@ class ShardBalanceTest {
         assertNull(balance.display());
     }
 
+    @Test void readsAlternateHudFontsAndRefreshesAffordabilityWhenShardsChange() {
+        var bar = Component.empty()
+                .append(hud("hud_glyphs_6", "\uefcd"))
+                .append(hud("hud", "\uf066"))
+                .append(hud("hud_text_plain_h6_am752500", "345K"))
+                .append(hud("hud", "\ue010"))
+                .append(hud("hud_text_plain_h6_am753500", "1,900"))
+                .append(hud("hud", "\ue017"))
+                .append(hud("hud_text_plain_h6_am754500", "17"));
+        balance.observe(bar);
+        assertEquals("1,900", balance.display());
+        assertEquals(1, balance.upgrade(blast).count());
+        balance.observe(Component.literal("Shards: 0"));
+        assertEquals(0, balance.upgrade(blast).count());
+        balance.observe(Component.literal("Shards: 4,300"));
+        assertEquals(2, balance.upgrade(blast).count());
+        balance.observe(Component.empty().append(hud("hud_glyphs_6", "\uefcd"))
+                .append(hud("hud_text_plain_h6_am752500", "345K 1,900 17 888")));
+        assertNull(balance.display());
+    }
+
+    @Test void unrelatedMenusDoNotEraseOrExtendAnObservedBalance() {
+        var amount = ShardBalance.parse(Component.literal("Shard balance: 4,300"));
+        balance.observeMenu(amount, 100);
+        assertEquals(2, balance.upgrade(blast).count());
+        balance.observeMenu(null, 1_000_000_000L);
+        assertEquals("Last: 4,300", balance.display());
+        assertEquals(2, balance.upgrade(blast).count());
+        balance.observeMenu(null, 30_000_000_100L);
+        assertNull(balance.display());
+        assertEquals(-1, balance.upgrade(blast).count());
+        balance.observeMenu(amount, 40_000_000_000L);
+        balance.reset();
+        balance.observeMenu(null, 41_000_000_000L);
+        assertNull(balance.display());
+    }
+
     @Test void reportsBoundsForCompactBalances() {
         balance.observe(Component.literal("Shards: 2K"));
         var quote = balance.upgrade(blast);
