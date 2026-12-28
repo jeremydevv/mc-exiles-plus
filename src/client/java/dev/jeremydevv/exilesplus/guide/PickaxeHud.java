@@ -126,7 +126,7 @@ final class PickaxeHud {
         if (quote.status() == ShardBalance.Status.MAX) return new Price(quote, "Max", "Fully upgraded", "", "", MINT);
         if (quote.cost() <= 0) return new Price(quote, "—", "Price unavailable", "", "", MUTED);
         String next = amount(quote.cost());
-        if (quote.affordable() < 0) return new Price(quote, next, "Affordability unknown", "", "", MUTED);
+        if (quote.affordable() < 0) return new Price(quote, next, "Shard balance unavailable", "", "", MUTED);
         if (quote.maxAffordable() == 0) return new Price(quote, next, "Insufficient", "0 (x0)", "(x0)", CORAL);
         boolean range = quote.affordable() != quote.maxAffordable();
         String count = range ? quote.affordable() + "–" + quote.maxAffordable() : Integer.toString(quote.affordable());
