@@ -632,7 +632,7 @@ final class WikiScreen extends Screen {
                 else {
                     int top = height - 70;
                     g.fill(4, top, width - 4, height - 32, PANEL);
-                    g.centeredText(font, font.plainSubstrByWidth(prompt, width - 16), width / 2, top + 4, WHITE);
+                    g.centeredText(font, font.plainSubstrByWidth(prompt, width - 16), width / 2, top + 4, dev.jeremydevv.exilesplus.guide.MenuArt.WHITE);
                     prompt = shortcut.holding() ? "Keep holding R to confirm" : "Hold R to confirm · Esc to walk";
                 }
             }
