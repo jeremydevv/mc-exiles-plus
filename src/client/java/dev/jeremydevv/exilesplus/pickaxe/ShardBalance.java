@@ -170,7 +170,7 @@ public final class ShardBalance {
         if (raw.indexOf('\uefcd') >= 0) return currencyBar(line);
         if (raw.indexOf('@') >= 0 || raw.indexOf('#') >= 0 || raw.indexOf('~') >= 0
                 || !(raw.indexOf('\ue903') >= 0 || raw.indexOf('ꑝ') >= 0
-                || raw.toLowerCase(Locale.ROOT).contains("shards"))) return null;
+                || raw.toLowerCase(Locale.ROOT).contains("shard"))) return null;
         var normalized = new StringBuilder();
         line.visitWithoutResult((style, span) -> {
             if (style.getFont() instanceof FontDescription.Resource font) {
