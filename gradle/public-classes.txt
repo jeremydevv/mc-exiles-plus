@@ -118,6 +118,7 @@ items/ItemCatalog
 items/ItemDetailScreen
 items/ItemGridLayout
 items/ItemIcons
+items/ItemText
 mines/MineEvent
 mines/MineLayout
 mines/MineTimers
@@ -132,7 +133,9 @@ mixin/CursorPacketMixin
 mixin/CursorPickupMixin
 mixin/ExilesLogoMixin
 mixin/ExilesLogoTextureMixin
+mixin/InventoryEffectsMixin
 mixin/InventoryGuideMixin
+mixin/InventoryInputMixin
 mixin/OpeningHudMixin
 mixin/OpeningInventoryMixin
 mixin/OpeningKeysMixin
