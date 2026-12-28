@@ -47,7 +47,7 @@ final class WikiScreen extends Screen {
     private PoiSearch.Results results;
     private WikiPoi initialPoint;
     private EditBox search;
-    private MenuButton locate, clear;
+    private MenuButton locate, clear, skip;
     private int field, startX, startY;
     private String count = "", summary = "", scaleText = "";
     private int summaryColor, countWidth;
@@ -75,7 +75,11 @@ final class WikiScreen extends Screen {
         applyBounds();
         localView();
         moving = pressed = dragging = matched = false;
-        if (trace != null) { trace.project(view); return; }
+        if (trace != null) {
+            trace.project(view);
+            addSkipControl();
+            return;
+        }
         control(8, 8, BACK_WIDTH, parent == null ? "Close" : "Back", this::onClose);
         field = Math.min(218, width - SEARCH_X - 48);
         search = addRenderableWidget(new EditBox(font, SEARCH_X + 9, 15, field - 31, 12, Component.literal("Find places, mobs, items, blocks")));
@@ -268,10 +272,21 @@ final class WikiScreen extends Screen {
         trace.project(view);
         tooltip.clear();
         clearWidgets();
+        addSkipControl();
+    }
+
+    private void addSkipControl() {
+        String label = "Skip preview [Space]";
+        int w = font.width(label) + 18;
+        skip = control(width - w - 8, 8, w, label, () -> leaveTo(null));
+        skip.active = !submitted;
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean doubled) {
-        if (trace != null) return true;
+        if (trace != null) {
+            super.mouseClicked(e, doubled);
+            return true;
+        }
         if (autocomplete.click(e)) {
             held = null;
             pressed = dragging = false;
@@ -335,7 +350,10 @@ final class WikiScreen extends Screen {
     }
 
     @Override public boolean mouseReleased(MouseButtonEvent e) {
-        if (trace != null) return true;
+        if (trace != null) {
+            super.mouseReleased(e);
+            return true;
+        }
         if (e.isRightMouse() && rightPress != null) {
             var requested = rightPress;
             var target = held;
@@ -368,7 +386,7 @@ final class WikiScreen extends Screen {
 
     @Override public boolean keyPressed(KeyEvent e) {
         if (trace != null) {
-            if (e.isEscape()) leaveTo(null);
+            if (e.isEscape() || e.key() == InputConstants.KEY_SPACE && !e.repeat() && !submitted) leaveTo(null);
             else if (e.key() == InputConstants.KEY_R && !e.repeat() && currentOffer() != null)
                 shortcut.press(System.nanoTime());
             return true;
@@ -435,6 +453,8 @@ final class WikiScreen extends Screen {
         }
         if (trace != null) {
             preview(g, now);
+            skip.active = !submitted;
+            super.extractRenderState(g);
             MapBrowser.notify(MapBrowser.Event.PREVIEW);
             return;
         }
