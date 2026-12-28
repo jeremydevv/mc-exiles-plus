@@ -74,6 +74,10 @@ Press **M → Chat** to choose which new MineBounds messages appear. Each catego
 
 The pickaxe panel shows your held pickaxe, its skin and the enchantment names and levels the item reports. It follows the pickaxe in your inventory when you switch tools. The enchant icons match the [official wiki](https://minebounds.com/wiki/enchants) and load from the active MineBounds resource pack.
 
+Hold **Tab** to see upgrades for each equipped enchantment. Its first price is the next level. The line underneath shows how many consecutive levels your current shards could fund for that enchantment alone and their total cost. A rounded wallet balance can produce a range. When the balance is unavailable, the next price still appears. Release the key to collapse the panel. The hint follows your **List Players** key binding.
+
+Mutation rank changes the price. A label such as **Mut. 2** identifies a twice-mutated enchantment. Each new level on a mutated enchant also requires its mining quest. [Enchanting](https://minebounds.com/wiki/enchanting) · [Mutations](https://minebounds.com/wiki/mutations)
+
 Drag the panel in **M → Edit GUI**, then press **Done** or **Esc** to save. During play, **Esc** opens the pause menu with the HUD still visible behind it. **M → Misc → Pickaxe HUD** toggles the panel. When you have no pickaxe, the panel only appears in the editor.
 
 ### Map and contract counters
@@ -88,9 +92,9 @@ Press **Esc** to jump to the result or dismiss it. **M → Misc → Loot opening
 
 ### Turbo warning
 
-**M → Misc → Turbo warning** shows a purple side glow and “Turbo imminent” when you mine at 98% charge or higher. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
+**M → Misc → Turbo → Turbo warning** shows a purple side glow and “Turbo imminent” when you mine at or above the charge you choose. Type a percentage from 1 to 100 in the **Warn at** field and press Enter, or drag the slider. With the slider focused, the left and right arrows adjust it by one point. Your choice saves automatically and defaults to 98%. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
 
-Right-click the warning to dismiss it. Under **M → Misc → Turbo dismiss**, **Temporary** (the default) hides the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. **Permanent** turns off future warnings until you switch **Turbo warning** back on.
+Right-click the warning to dismiss it. Under **M → Misc → Turbo → Turbo dismiss**, **Temporary** (the default) hides the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. **Permanent** turns off future warnings until you switch **Turbo warning** back on.
 
 ### Mine countdowns
 

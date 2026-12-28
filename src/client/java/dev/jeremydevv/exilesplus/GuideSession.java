@@ -3,6 +3,7 @@ package dev.jeremydevv.exilesplus;
 import dev.jeremydevv.exilesplus.chat.ChatPreferences;
 import dev.jeremydevv.exilesplus.counters.ObjectiveCounters;
 import dev.jeremydevv.exilesplus.pickaxe.PickaxeReader;
+import dev.jeremydevv.exilesplus.pickaxe.ShardBalance;
 import dev.jeremydevv.exilesplus.poi.GuidePreferences;
 import dev.jeremydevv.exilesplus.poi.Collectibles;
 import dev.jeremydevv.exilesplus.poi.CollectibleJourney;
@@ -47,6 +48,7 @@ public final class GuideSession implements AutoCloseable {
     private final MineLayout mineLayout;
     private final ObjectiveCounters counters = new ObjectiveCounters();
     private final PickaxeReader pickaxeReader = new PickaxeReader();
+    private final ShardBalance shards = new ShardBalance();
     private PickaxeReader.Snapshot pickaxe;
     private int pickaxePoll;
     private final MineTimers mineTimers = new MineTimers();
@@ -103,6 +105,7 @@ public final class GuideSession implements AutoCloseable {
     public MineLayout mineLayout() { return mineLayout; }
     public ObjectiveCounters counters() { return counters; }
     public PickaxeReader.Snapshot pickaxe() { return pickaxe; }
+    public ShardBalance shards() { return shards; }
     public MineTimers mineTimers() { return mineTimers; }
     public GuideSettings settings() { return preferences.get(); }
     public ClientLevel level() { return level; }
@@ -222,6 +225,8 @@ public final class GuideSession implements AutoCloseable {
         if (mineLayout.pickaxeVisible()) {
             if (--pickaxePoll <= 0) {
                 pickaxe = pickaxeReader.read(client).orElse(null);
+                if (pickaxe == null) shards.reset();
+                else shards.poll(client);
                 pickaxePoll = 5;
             }
         } else if (pickaxePoll != 0) {
@@ -235,6 +240,7 @@ public final class GuideSession implements AutoCloseable {
 
     private void clearPickaxe() {
         pickaxeReader.reset();
+        shards.reset();
         pickaxe = null;
         pickaxePoll = 0;
     }
