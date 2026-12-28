@@ -5,6 +5,7 @@ import dev.jeremydevv.exilesplus.counters.CounterKind;
 import dev.jeremydevv.exilesplus.mines.MineLayout;
 import dev.jeremydevv.exilesplus.mines.MineLayout.Bounds;
 import java.util.List;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -13,8 +14,14 @@ import static dev.jeremydevv.exilesplus.guide.MenuArt.*;
 final class CounterHud {
     private static final ItemStack[] ICONS = new ItemStack[CounterKind.values().length];
     private static final Labels[] LABELS = new Labels[ICONS.length];
-    private record Labels(List<String> source, Label[] rows) {}
-    record Label(String name, String mined, String goal, String percent, String other) {}
+    private record Labels(List<String> source, Label[] rows, int named) {}
+    record Label(String name, String mined, String goal, String percent, String other, String numeric) {
+        Label(String name, String mined, String goal, String percent, String other) {
+            this(name, mined, goal, percent, other, mined.isEmpty() ? other : mined + " / " + goal);
+        }
+
+        boolean namedElder() { return name.startsWith("Elder · "); }
+    }
 
     private CounterHud() {}
 
@@ -23,7 +30,22 @@ final class CounterHud {
     }
 
     static int rows(GuideSession session, CounterKind kind) {
-        return Math.max(1, session.counters().lines(kind).size());
+        return rows(session, kind, true);
+    }
+
+    static int rows(GuideSession session, CounterKind kind, boolean preview) {
+        var lines = session.counters().lines(kind);
+        if (lines.isEmpty()) return preview ? 1 : 0;
+        var labels = labels(kind, lines);
+        if (labels.named == 0) return lines.size();
+        int width = Minecraft.getInstance().getWindow().getGuiScaledWidth();
+        int panelWidth = session.mineLayout().counterBounds(kind, width, 1, 1, 0, 0).width();
+        return rowUnits(kind, lines, panelWidth);
+    }
+
+    static int rowUnits(CounterKind kind, List<String> lines, int width) {
+        var labels = labels(kind, lines);
+        return labels.rows.length + (width >= MineLayout.WIDE_COUNTER ? labels.named : 0);
     }
 
     static void draw(GuiGraphicsExtractor g, MenuArt art, CounterKind kind, Bounds b, List<String> lines, boolean selected) {
@@ -52,12 +74,16 @@ final class CounterHud {
             art.text(empty, x + 5, y + 22, MUTED);
             return;
         }
-        var labels = labels(kind, lines);
         int pitch = MineLayout.counterPitch(b.width());
-        for (int i = 0; i < labels.length; i++) {
-            int cy = y + (tiny ? 20 : 22) + i * pitch;
-            if (cy + pitch - 6 > bottom) break;
-            var label = labels[i];
+        int cy = y + (tiny ? 20 : 22);
+        for (var label : labels(kind, lines).rows) {
+            int height = wide && label.namedElder() ? 2 * pitch : pitch;
+            if (cy + height - 6 > bottom) break;
+            if (label.namedElder()) {
+                drawNamed(g, art, label, x + 5, end - 5, cy, tiny);
+                cy += height;
+                continue;
+            }
             art.text(label.name, x + 5, cy, WHITE);
             if (wide) {
                 // Fixed tab stops keep the slash, goal and percent aligned as each count grows.
@@ -71,20 +97,47 @@ final class CounterHud {
                 if (!label.percent.isEmpty()) {
                     art.right(label.percent, end - 5, cy + (tiny ? 18 : 0), MINT);
                 }
-                String numeric = label.other.isEmpty() ? label.mined + " / " + label.goal : label.other;
-                if (!numeric.equals(" / ")) {
-                    // Let long values use the whole lower line. Never abbreviate a block count.
-                    int room = b.width() - 10;
-                    float scale = Math.min(1f, (float) room / Math.max(1, art.width(numeric)));
-                    pose.pushMatrix();
-                    try {
-                        pose.translate(x + 5, cy + (tiny ? 9 : 10)).scale(scale);
-                        art.text(numeric, 0, 0, SILVER);
-                    } finally {
-                        pose.popMatrix();
-                    }
-                }
+                if (!label.numeric.isEmpty())
+                    fitted(g, art, label.numeric, x + 5, cy + (tiny ? 9 : 10), b.width() - 10, SILVER);
             }
+            cy += height;
+        }
+    }
+
+    private static void drawNamed(GuiGraphicsExtractor g, MenuArt art, Label label, int left, int right, int cy, boolean tiny) {
+        if (tiny) {
+            // Put the percentage beside the map tier to give the material the full middle line.
+            art.text("Elder", left, cy, WHITE);
+            if (!label.percent.isEmpty()) art.right(label.percent, right, cy, MINT);
+            fitted(g, art, label.name.substring("Elder · ".length()), left, cy + 9, right - left, WHITE);
+            if (!label.numeric.isEmpty()) fitted(g, art, label.numeric, left, cy + 18, right - left, SILVER);
+            return;
+        }
+        fitted(g, art, label.name, left, cy, right - left, WHITE);
+        int valueY = cy + 11;
+        int room = right - left;
+        if (!label.percent.isEmpty()) {
+            art.right(label.percent, right, valueY, MINT);
+            room -= art.width(label.percent) + 5;
+        }
+        if (!label.numeric.isEmpty())
+            fitted(g, art, label.numeric, left, valueY, room, label.other.isEmpty() ? SILVER : MINT);
+    }
+
+    private static void fitted(GuiGraphicsExtractor g, MenuArt art, String value, int x, int cy, int room, int color) {
+        int width = art.width(value);
+        if (width <= room) {
+            art.text(value, x, cy, color);
+            return;
+        }
+        if (room <= 0) return;
+        var pose = g.pose();
+        pose.pushMatrix();
+        try {
+            pose.translate(x, cy).scale((float) room / width);
+            art.text(value, 0, 0, color);
+        } finally {
+            pose.popMatrix();
         }
     }
 
@@ -95,14 +148,17 @@ final class CounterHud {
         return ICONS[index];
     }
 
-    private static Label[] labels(CounterKind kind, List<String> lines) {
+    private static Labels labels(CounterKind kind, List<String> lines) {
         int index = kind.ordinal();
         var cached = LABELS[index];
-        if (cached != null && cached.source == lines) return cached.rows;
+        if (cached != null && cached.source == lines) return cached;
         var rows = new Label[lines.size()];
-        for (int i = 0; i < rows.length; i++) rows[i] = label(lines.get(i));
-        LABELS[index] = new Labels(lines, rows);
-        return rows;
+        int named = 0;
+        for (int i = 0; i < rows.length; i++) {
+            rows[i] = label(lines.get(i));
+            if (rows[i].namedElder()) named++;
+        }
+        return LABELS[index] = new Labels(lines, rows, named);
     }
 
     static Label label(String line) {
