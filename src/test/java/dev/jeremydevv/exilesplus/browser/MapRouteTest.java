@@ -69,7 +69,7 @@ class MapRouteTest {
                 .anyMatch(p -> map.waterDestination(map.index(p.x(),p.z()))));
     }
 
-    @Test void aShortTripUnderASurveyedCeilingUsesLocalGeometryInBothDirections() throws IOException {
+    @Test void aLowerFloorKeepsItsLevelRouteButDefersAnUncertainSteepSeam() throws IOException {
         var data = land();
         int center = 6 * GRID.columns() + 4;
         data[3 * center] = (byte) 161;
@@ -79,9 +79,18 @@ class MapRouteTest {
         var map = MapGround.decode(GRID, gzip(data));
         var under = new Position(1,65,1);
         var road = new Position(15,64,1);
-        assertNull(map.surveyGoal(under,road,null));
-        assertNull(map.surveyGoal(road,under,null));
-        assertEquals(road,map.surveyGoal(new Position(1,64,1),road,null));
+        assertFalse(map.plan(under,road,null,List.of()).isEmpty());
+        assertFalse(map.plan(road,under,null,List.of()).isEmpty());
+        // Make the lower surface even, permitting a four-block cardinal contour.
+        for (int i = 0; i < GRID.columns() * GRID.rows(); i++)
+            data[3*i] = (byte) (i % GRID.columns() >= 8 ? 132 : 128);
+        data[3 * center] = (byte) 161;
+        data[aux] = (byte) 128;
+        var steep = MapGround.decode(GRID,gzip(data));
+        var start = new Position(1,66,1);
+        var high = new Position(15,69,1);
+        assertTrue(steep.plan(start,high,null,List.of()).isEmpty());
+        assertTrue(steep.plan(high,start,null,List.of()).isEmpty());
     }
 
     @Test void keepsExactBlockEndpointsOnTheSameSurveyedSurface() throws IOException {

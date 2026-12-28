@@ -29,10 +29,6 @@ final class MapGround implements SurveyCorridor.Source {
         // One surface per column cannot explain how to travel between stacked floors.
         if (remaining < CELL && Math.abs(start.surfaceY() - destination.surfaceY()) > 2) return null;
         int cell = index(destination.x() + .5, destination.z() + .5);
-        // The lower layer is sampled only once per 4 m square. If it disagrees
-        // with a nearby endpoint, use local collision geometry for that floor.
-        if (remaining <= 32 && (uncertainLowerFloor(here, start) || uncertainLowerFloor(cell, destination)))
-            return null;
         boolean swimming = swimsTo(start) || swimsTo(destination);
         if (here >= 0 && departureCell(here, start.x() + .5, start.z() + .5, start.surfaceY(), swimming) < 0)
             return null;
@@ -58,8 +54,8 @@ final class MapGround implements SurveyCorridor.Source {
         return new Position((int) Math.floor(approach.x()), (int) Math.floor(approach.y()), (int) Math.floor(approach.z()));
     }
 
-    private boolean uncertainLowerFloor(int cell, Position endpoint) {
-        return cell >= 0 && lowerCells.get(cell) && Math.abs(height(cell) + 1 - endpoint.surfaceY()) >= 1;
+    boolean uncertainLowerFloor(int cell, double y) {
+        return cell >= 0 && lowerCells.get(cell) && Math.abs(height(cell) + 1 - y) >= 1;
     }
 
     @Override public boolean swimsTo(Position goal) {
