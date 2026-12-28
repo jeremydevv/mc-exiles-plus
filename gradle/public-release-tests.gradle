@@ -74,7 +74,11 @@ def guardTests = tasks.register('testPublicReleaseGuard') {
             output.write(data, end, data.length - end)
             bytes.toByteArray()
         }
-        reject('entrypoint', 'fabric.mod.json') { byte[] data ->
+        if (project.plugins.hasPlugin('net.minecraftforge.gradle')) {
+            reject('forge-metadata', 'META-INF/mods.toml') { byte[] data ->
+                (new String(data, 'UTF-8') + '\n').getBytes('UTF-8')
+            }
+        } else reject('entrypoint', 'fabric.mod.json') { byte[] data ->
             def metadata = new JsonSlurper().parse(data)
             metadata.entrypoints.client = ['dev.jeremydevv.exilesplus.LocalProbe']
             JsonOutput.toJson(metadata).getBytes('UTF-8')

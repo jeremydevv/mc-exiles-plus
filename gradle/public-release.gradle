@@ -9,9 +9,11 @@ import java.util.zip.ZipFile
 tasks.named('jar', Jar) { includeEmptyDirs = false }
 def playerJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
 def stage = layout.projectDirectory.dir('build/public-release')
+def forgeBuild = project.plugins.hasPlugin('net.minecraftforge.gradle')
+def sourceRoot = forgeBuild ? projectDir.parentFile : projectDir
 def packageRoot = 'dev/jeremydevv/exilesplus/'
 def manifestName = 'META-INF/MANIFEST.MF'
-def privateTerms = layout.projectDirectory.file('.gradle/exiles-plus/private-release-terms.txt').asFile
+def privateTerms = new File(sourceRoot, '.gradle/exiles-plus/private-release-terms.txt')
 
 def deny = { String reason -> throw new GradleException("Public release blocked — ${reason}.") }
 def lines = { File file -> file.readLines('UTF-8')*.trim().findAll { it && !it.startsWith('#') } }
@@ -27,14 +29,23 @@ def privatePatterns = [
 ]
 
 ext.verifyPublicJar = { File candidate ->
-    Set approvedTypes = lines(file('gradle/public-classes.txt')).collect { packageRoot + it } as Set
-    Map resources = lines(file('gradle/public-resources.sha256')).collectEntries {
+    Set approvedTypes = lines(new File(sourceRoot, 'gradle/public-classes.txt')).collect { packageRoot + it } as Set
+    Map resources = lines(new File(sourceRoot, 'gradle/public-resources.sha256')).collectEntries {
         def (hash, path) = it.split(/\s+/, 2)
         [(path): hash]
     }
+    if (forgeBuild) {
+        approvedTypes.remove(packageRoot + 'ExilesPlusModMenu')
+        approvedTypes.addAll(['ForgeTrailExtraction', 'ForgeTrailSubmission'].collect { packageRoot + 'mixin/' + it })
+        resources.remove('fabric.mod.json')
+        lines(file('public-resources.sha256')).each {
+            def (hash, path) = it.split(/\s+/, 2)
+            resources[path] = hash
+        }
+    }
     // Compare classes to the actual player compiler outputs, including compiler-generated inner classes.
     Map classes = [:]
-    (sourceSets.main.output.classesDirs + sourceSets.client.output.classesDirs).asFileTree.matching {
+    (forgeBuild ? sourceSets.main.output.classesDirs : sourceSets.main.output.classesDirs + sourceSets.client.output.classesDirs).asFileTree.matching {
         include '**/*.class'
     }.visit { entry ->
         if (!entry.directory) {
@@ -87,6 +98,11 @@ ext.verifyPublicJar = { File candidate ->
                 def manifest = new Manifest(new ByteArrayInputStream(bytes))
                 if (!manifest.entries.isEmpty()) deny('unexpected manifest sections')
                 def attributes = manifest.mainAttributes.collectEntries { k, v -> [(k.toString()): v] }
+                if (forgeBuild) {
+                    if (attributes != ['Manifest-Version':'1.0', 'MixinConfigs':'exiles_plus.mixins.json,exiles_plus.forge.mixins.json'])
+                        deny('unexpected Forge manifest')
+                    return
+                }
                 def clientEntries = attributes.remove('Fabric-Loom-Client-Only-Entries')
                 if (!clientEntries || !clientEntries.split(';').every { classes.containsKey(it) }) {
                     deny('unexpected Loom client entries')
@@ -100,10 +116,10 @@ ext.verifyPublicJar = { File candidate ->
                 checkText(new String(bytes, StandardCharsets.UTF_8).replace("\r\n ", ''))
             } else {
                 if (!path.endsWith('.png')) checkText(new String(bytes, StandardCharsets.UTF_8))
-                if (path == 'fabric.mod.json') {
-                    def template = file('src/main/resources/fabric.mod.json').getText('UTF-8')
+                if (path == 'fabric.mod.json' || path == 'META-INF/mods.toml') {
+                    def template = file('src/main/resources/' + path).getText('UTF-8')
                     def expanded = template.replace('${version}', project.version.toString())
-                    if (new String(bytes, StandardCharsets.UTF_8) != expanded) deny('unexpected Fabric metadata')
+                    if (new String(bytes, StandardCharsets.UTF_8) != expanded) deny('unexpected mod metadata')
                     bytes = template.getBytes(StandardCharsets.UTF_8)
                 }
                 if (digest(bytes) != resources[path]) deny("unreviewed resource change in ${path}")
@@ -145,4 +161,4 @@ tasks.register('stagePublicRelease') {
     }
 }
 
-apply from: 'gradle/public-release-tests.gradle'
+apply from: new File(sourceRoot, 'gradle/public-release-tests.gradle')

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.jeremydevv.exilesplus.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["ForgeTrailExtraction", "ForgeTrailSubmission"],
+  "injectors": { "defaultRequire": 1 }
+}

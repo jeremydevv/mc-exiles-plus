@@ -1,0 +1,47 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '7.0.42'
+}
+
+def release = new Properties()
+file('../gradle.properties').withInputStream { release.load(it) }
+def target = providers.gradleProperty('forgeMinecraft').getOrElse('26.4')
+def loaders = ['26.4': '67.0.8', '26.4.1': '68.0.2']
+if (!loaders.containsKey(target)) throw new GradleException("Unsupported Forge target: $target")
+version = release.mod_version
+group = release.maven_group
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${target}-${loaders[target]}")
+}
+sourceSets.main.java {
+    srcDir '../src/client/java'
+    def fabricOnly = ['GuideClient.java', 'ExilesPlusModMenu.java', 'UpdateTarget.java']
+    exclude { file -> file.file.toPath().startsWith(project.file('../src/client/java').toPath().normalize()) && file.name in fabricOnly }
+}
+sourceSets.main.resources {
+    srcDir '../src/main/resources'
+    exclude 'fabric.mod.json'
+}
+processResources {
+    inputs.property 'version', version
+    filesMatching('META-INF/mods.toml') { expand(version: project.version) }
+}
+jar {
+    archiveBaseName = 'exiles-plus-forge'
+    archiveClassifier = ''
+    manifest.attributes('MixinConfigs': 'exiles_plus.mixins.json,exiles_plus.forge.mixins.json')
+    from('../LICENSE')
+}
+
+if (providers.gradleProperty('exilesBuildDir').isPresent()) {
+    layout.buildDirectory.set(file(providers.gradleProperty('exilesBuildDir').get()))
+}
+apply from: '../gradle/public-release.gradle'

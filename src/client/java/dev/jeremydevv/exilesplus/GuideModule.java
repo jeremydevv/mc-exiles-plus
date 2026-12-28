@@ -1,8 +1,10 @@
 package dev.jeremydevv.exilesplus;
 
 import dev.jeremydevv.exilesplus.poi.PoiRepository;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -14,7 +16,7 @@ public interface GuideModule {
     void tick(Minecraft client);
     void hud(GuiGraphicsExtractor graphics);
     boolean dismissTurbo(Minecraft client);
-    void extract(LevelExtractionContext context);
-    void submit(LevelSubmitContext context);
+    void extract(ClientLevel level, LevelRenderState state, float partialTick);
+    void submit(LevelRenderState state, PoseStack stack, SubmitNodeCollector collector);
     String status();
 }

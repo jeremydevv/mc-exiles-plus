@@ -11,9 +11,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.component.DataComponents;
@@ -46,19 +43,9 @@ final class CollectibleObserver {
         match = new CollectibleMatch(book);
     }
 
-    void register() {
-        UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
-            if (world == session.level() && player == Minecraft.getInstance().player && book.ready())
-                match.click(spot(entity.position()), ticks);
-            return InteractionResult.PASS;
-        });
-        UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
-            if (world == session.level() && player == Minecraft.getInstance().player && book.ready())
-                match.click(spot(hit.getLocation()), ticks);
-            return InteractionResult.PASS;
-        });
-        ClientReceiveMessageEvents.GAME.register(this::message);
-        ClientReceiveMessageEvents.GAME_CANCELED.register(this::message);
+    void interact(net.minecraft.world.entity.player.Player player, net.minecraft.world.level.Level world, Vec3 at) {
+        if (world == session.level() && player == Minecraft.getInstance().player && book.ready())
+            match.click(spot(at), ticks);
     }
 
     void reset() {
@@ -82,7 +69,7 @@ final class CollectibleObserver {
 
     private static Spot spot(Vec3 at) { return new Spot(at.x, at.y, at.z); }
 
-    private void message(Component message, boolean overlay) {
+    void message(Component message, boolean overlay) {
         if (overlay || !session.active() || !book.ready()) return;
         var client = Minecraft.getInstance();
         if (client.level != session.level() || client.player == null || !book.matches(client.player.getUUID())) return;
