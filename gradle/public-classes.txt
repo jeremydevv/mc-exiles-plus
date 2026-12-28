@@ -113,6 +113,11 @@ guide/WikiTables
 guide/combat/AreaIndicator
 guide/combat/AttackWarning
 inventory/CursorPickup
+items/InventoryOverlay
+items/ItemCatalog
+items/ItemDetailScreen
+items/ItemGridLayout
+items/ItemIcons
 mines/MineEvent
 mines/MineLayout
 mines/MineTimers
@@ -127,6 +132,7 @@ mixin/CursorPacketMixin
 mixin/CursorPickupMixin
 mixin/ExilesLogoMixin
 mixin/ExilesLogoTextureMixin
+mixin/InventoryGuideMixin
 mixin/OpeningHudMixin
 mixin/OpeningInventoryMixin
 mixin/OpeningKeysMixin

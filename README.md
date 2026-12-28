@@ -51,6 +51,10 @@ Exiles+ plans the long route on the static map, then checks each nearby step aga
 
 The [official Exiles wiki](https://www.minebounds.com/wiki) is the reference for game data. Follow the [server rules](https://minebounds.com/rules). Exiles+ has no staff endorsement. It does not track other players or move your character.
 
+### Inventory item guide
+
+Open your inventory on MineBounds and type in **Search items**. Hover over an item for a quick summary. Left-click for its recipe and right-click for the full entry. Hold **Alt** (Option on Mac) with the same clicks to look up a stack in your own inventory. Select an ingredient to follow its recipe, or choose a listed mine to see its location and warp options. **Wiki** opens the official source.
+
 ### Auction house
 
 Type **/ah** on MineBounds to open the Exiles+ auction house. Browse shows each listing’s item, seller, age and total gem price. Type an item or seller to update the results. Suggestions show item images or a seller icon. Use **↑/↓** and **Tab** to choose one. Press **Enter** or click outside the field to dismiss suggestions and keep searching with the text you typed. **Filters** opens the server’s weapon type and level options. Browse opens with the cheapest listings and can show two adjacent server pages together. Hover over the sort icon to see the current order. Scroll to turn pages, or use the pager. The view button switches between rows and cards. **Deep search** scans pages for an item, seller or price. You can stop the scan and return to the live page for a match.

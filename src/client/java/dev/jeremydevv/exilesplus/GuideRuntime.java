@@ -1,5 +1,6 @@
 package dev.jeremydevv.exilesplus;
 
+import dev.jeremydevv.exilesplus.browser.MapBrowser;
 import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ChatSettings;
@@ -33,6 +34,10 @@ public abstract class GuideRuntime {
         };
         SystemToast.addOrUpdate(client.gui.toastManager(), UPDATE, Component.literal("Exiles+ " + view.next()),
                 Component.literal(detail));
+    }
+
+    public static boolean openMine(Screen parent, String pointId) {
+        return session != null && onMineBounds() && MapBrowser.openMine(parent, session, pointId);
     }
 
     public static Screen screen(Screen parent) { return module.screen(parent); }

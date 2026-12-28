@@ -1,0 +1,258 @@
+"""Build the offline snapshot from the public Exiles Wiki.
+
+Run python3 tools/import-wiki-items.py from the repository root. It caches
+responses in a temporary directory by default. Pass --cache DIR to reuse an
+existing snapshot of the public responses. The script never executes site JS.
+Review the resulting items.json and update the resource digest separately.
+"""
+import argparse
+import json
+import re
+from pathlib import Path
+import tempfile
+import time
+import subprocess
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--cache", type=Path)
+parser.add_argument("--output", type=Path, default=Path("src/main/resources/assets/exiles_plus/data/items.json"))
+args = parser.parse_args()
+temporary = tempfile.TemporaryDirectory() if args.cache is None else None
+cache = args.cache or Path(temporary.name)
+origin = "https://minebounds.com"
+
+
+def fetch(path, filename):
+    target = cache / filename
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(
+            ["curl", "--fail", "--silent", "--show-error", "--connect-timeout", "5",
+             "--max-time", "20", "--user-agent", "ExilesPlus-WikiSnapshot/1.0", origin + path],
+            check=True, capture_output=True, timeout=25)
+        body = result.stdout.decode("utf-8")
+        if not body.strip():
+            raise ValueError(f"Empty wiki response for {path}")
+        target.write_text(body, encoding="utf-8")
+        time.sleep(0.25)
+    return target.read_text(encoding="utf-8")
+
+
+html = fetch("/wiki/items", "items")
+for path in re.findall(r'href="(/_nuxt/[A-Za-z0-9_-]+\.js)"', html):
+    bundle = fetch(path, Path(path).name)
+    if "advanced_spellslinger" in bundle and "basic_thread" in bundle:
+        break
+else:
+    raise ValueError("Could not identify the wiki index")
+index_date = re.search(r'const \w+="(\d{4}-\d{2}-\d{2})"', bundle)[1]
+
+items = json.loads(re.search(r"U=JSON.parse\(`(.*?)`\)", bundle)[1])
+mobs = json.loads(re.search(r"JSON.parse\('(.*?)'\)", bundle)[1])
+names = {k: v["n"] for k, v in {**items, **mobs}.items()}
+names.update(re.findall(r'"?([\w#-]+)"?:\{n:"([^"]+)",s:"Boss"', bundle))
+mines = dict(re.findall(r'\b(\w+):\{n:"([^"]+)",s:"[^"]+",[ip]:[0-9e]+,g:\["(?:Mine |PvP Mine|Delve|Elder|Special Mine|Shimmer Mine)', bundle))
+letters = {name: key.upper() for key, name in mines.items() if len(key) == 1}
+assert len(letters) == 26
+entries = []
+
+def clean(text):
+    def link(match):
+        label, path = match.groups()
+        return label or names.get(path.split("/")[-1],path.split("/")[-1].replace("_"," ").title())
+    return re.sub(r"\[([^]]*)\]\(([^)]*)\)", link, text)
+
+def facts(tip, category):
+    # The tooltip contains hard wraps for the website's fixed pixel width. Keep
+    # stat rows separate and merge prose fragments before filtering redundant lore.
+    lines = []
+    for line in tip.splitlines()[1:]:
+        if line.startswith(("Run /craft", "→ Right-click a Runed Crafting Table")):
+            continue
+        for part in re.split(r" (?=Collector:|Rogue Banker:)", line):
+            if part:
+                lines.append(part)
+    static = re.compile(r"^(?:Req\.|Collector:|Rogue Banker:|Special:|Ammo:|Tags:|Ability |Incubation |Use \d|Duration:|Type:|Multiplier:|Cards:|Bonus:|Set:|MB\d|consumed |[Uu]ntradeable|unsellable|Helmet |Boosters |☠|[A-Za-z]+ (?:Armor|Pierce Rating)$)")
+    numeric = re.compile(r"^(?:[+\d∞][\d.,+x%-]*s? [A-Z]|\+\d+%? [a-z]+ (?:XP|gain))")
+    rows = []
+    for line in lines:
+        start = static.match(line) or numeric.match(line) or line.startswith("→")
+        if rows and not start and not rows[-1].endswith((".", "!", "?", ":")) and not static.match(rows[-1]) and not numeric.match(rows[-1]):
+            rows[-1] += " " + line
+        else:
+            rows.append(line)
+    result = []
+    for row in rows:
+        if row.startswith(("A material used in crafting.", "0 Charges", "0 Shards", "Rarity:")):
+            continue
+        if category.endswith("Weapon") and not (static.match(row) or numeric.match(row) or row.startswith("→")):
+            continue
+        if category in ("Trading Card", "Trader's Goods", "Material", "Healing", "Objective", "Pet") and not re.search(r"\d|^[☠→]|^consumed|^compounding|^unsellable|^Ability |^[Uu]ntradeable", row):
+            continue
+        if category == "Trading Card" and not row.startswith(("Cards:", "Bonus:", "MB", "Set:", "Rogue Banker:", "→")):
+            continue
+        if category == "Booster" and not static.match(row) and not row.startswith("→"):
+            continue
+        if category == "Healing" and row.startswith(("Consume this", "You can't eat")):
+            continue
+        if category == "Material" and row.startswith(("A simple thread", "A well spun thread", "A fine thread", "An expertly spun thread")):
+            continue
+        result.append(row)
+    return result
+
+def summary(slug, category, description, item):
+    if category == "Trading Card":
+        return "Open for trading cards." if slug.startswith("trading_pack_") else "Store in the Trading Cards binder via /profile."
+    if category == "Outfit":
+        return "Cosmetic equipment. Switch via /cosmetics."
+    if category == "Plating":
+        return "Armor reinforcement for one plating slot."
+    if category == "Weave":
+        return "One weave per tag on each piece of armor."
+    if category == "Booster":
+        return "Activate by drinking."
+    if category == "Trader's Goods":
+        if slug.startswith("relic_"):
+            return "Exchange with Silas for a random reward."
+        if slug == "delve_treasure":
+            return "Exchange with the Smiling Merchant for a random reward."
+        value = re.search(r"from ([\d,]+ to [\d,]+) gems", description)
+        if value:
+            return "Value per find: " + value[1] + " Gems. Sell to the Collector."
+    if category == "Healing":
+        healing = re.match(r"Heals ([\d.]+) health at once", description)
+        if healing:
+            return "Restores " + healing[1] + " health. Food cooldown: 8s."
+    if category == "Material":
+        if slug.startswith("raw_") and "Runed Campfire" in description:
+            return "Cook with a Runed Campfire or Pocket Flame."
+        if slug.endswith("_wing"):
+            return "Extends brew duration."
+        if item.get("makes"):
+            return "Crafting material"
+    if category == "Pet" and slug.startswith("pet_egg_"):
+        return "Hatch in a Pet Incubator with a Pet Pod."
+    if category.endswith("Weapon"):
+        if description.startswith("A plain melee weapon"):
+            return "Swing time: 2s. Reach: 3 blocks."
+        if description.startswith("A plain ranged weapon"):
+            return "Draw time: 2s." if "draw" in description else "Load time: 2.5s."
+        return description
+    if slug.startswith("fruit_"):
+        effect = item["tip"]["text"].splitlines()[1].removeprefix("Grants ")
+        if "peach" in slug:
+            return effect
+        return effect + " Reusing the same fruit refreshes its timer."
+    if category == "Buff":
+        lines = facts(item["tip"]["text"], category)
+        if lines[0].startswith("Lasts "):
+            duration = lines[0].split(",")[0]
+            effect = next(line for line in lines[1:] if "Vulnerable" not in line)
+            return effect + " · " + duration + "."
+        return lines[0]
+    return description
+
+for slug, meta in items.items():
+    if not re.fullmatch(r"[a-z0-9_-]+", slug):
+        raise ValueError(f"Invalid slug {slug}")
+    item = json.loads(fetch("/api/wiki/items/" + slug, "pages/" + slug))
+    assert item["name"] == meta["n"]
+    rarity, category = meta["s"].split(" · ")
+    sources = []
+    recipes = []
+    for shop in item.get("shops", []):
+        fee = f'{shop["price"]:,} {shop["currency"]}'
+        cost = f'{shop["shop"]} · {shop["amount"]} for {fee}'
+        if needs := shop.get("needs"):
+            cost += " + " + needs
+            ingredients = []
+            for part in needs.split(", "):
+                count, name = part.split(" ", 1)
+                ingredients.append(dict(name=name, quantity=int(count)))
+            recipes.append(dict(quantity=shop["amount"], ingredients=ingredients,
+                                station=shop["shop"], fee=fee))
+        sources.append(cost)
+    for key in ("bosses", "drops"):
+        for enemy, odds, *_ in item.get(key, []):
+            sources.append(f'{names[enemy]} · {odds}')
+    for treasure, *tier in item.get("treasure", []):
+        sources.append(" · ".join([names[treasure], *tier]))
+    for mob in item.get("trapped", []):
+        sources.append("Trap " + names[mob])
+    if item.get("get"):
+        source = clean(item["get"])
+        if slug.startswith("setone-"):
+            source = "Card Pack · Treasure or Battle Pass"
+            if rarity == "Rare":
+                source += " · Guaranteed in a Rare Card Pack"
+        sources.append(source)
+    if recipe := item.get("recipe"):
+        ingredients = [dict(name=names[k], quantity=n) for k, n in recipe["from"]]
+        recipes.append(dict(quantity=recipe["makes"], ingredients=ingredients, station="Runed Crafting Table", fee=""))
+    description = clean(item.get("does", ""))
+    if slug == "chicken" or sources and sources[0].startswith("Cook Raw "):
+        ingredient = names["raw_" + slug]
+        assert slug == "chicken" or sources[0].startswith("Cook " + ingredient + " at a Runed Campfire")
+        recipes.append(dict(quantity=1, ingredients=[dict(name=ingredient,quantity=1)], station="Runed Campfire or Pocket Flame", fee=""))
+    if slug.startswith("shimmer_crystal_"):
+        color = slug.split("_")[-1]
+        if color in ["red", "blue", "yellow"]:
+            locations = [mines[color + "_shimmer_mine"]]
+        else:
+            locations = []
+    elif item.get("get") and "/wiki/enigma-mine" in item["get"]:
+        locations = ["Enigma Mine"]
+    elif item.get("get") and "/wiki/millennium-mine" in item["get"]:
+        locations = ["Millennium Mine"]
+    elif item.get("get") and "/wiki/delve" in item["get"] and "Every block" in item["get"]:
+        locations = [mines["delve_level_" + str(level)] for level in range(1,8)]
+    else:
+        locations = []
+    description = summary(slug, category, description, item)
+    if slug == "magma_heart":
+        description = "Collector material"
+    if slug.startswith("bomb_"):
+        description = description.replace(" See mine bombs.", "")
+    details = facts(item["tip"]["text"], category)
+    if slug.startswith("fruit_") or category == "Buff" and description == details[0]:
+        details = details[1:]
+    entries.append(dict(id=slug, name=item["name"], category=category, rarity=rarity,
+        description=description, sources=sources, mines=locations, recipes=recipes,
+        facts=details, uses=[names[k] for k in item.get("makes", [])]))
+
+# Cross-check the charged ingredients and fee against the two shop tables.
+by_id = {x["id"]: x for x in entries}
+verified = set()
+for page in ("hunting", "utility-locker"):
+    for row in re.findall(r"(?s)<tr.*?</tr>", fetch("/wiki/" + page, page)):
+        keys = re.findall(r'href="/wiki/items/([^"]+)"', row)
+        if len(keys) < 2 or "gems" not in row:
+            continue
+        counts = re.findall(r'(\d+)\s*<a href="/wiki/items/', row)
+        assert len(counts) == len(keys) - 1
+        materials = [dict(name=names[k], quantity=int(n)) for k, n in zip(keys[1:], counts)]
+        fee = re.search(r"([\d,]+) gems", row)[1] + " Gems"
+        recipe = by_id[keys[0]]["recipes"][0]
+        assert recipe["fee"] == fee and recipe["ingredients"] == materials
+        verified.add(keys[0])
+assert verified == {entry["id"] for entry in entries for recipe in entry["recipes"] if recipe["fee"]}
+for entry in entries:
+    for recipe in entry["recipes"]:
+        for ingredient in recipe["ingredients"]:
+            material = next(x for x in entries if x["name"] == ingredient["name"])
+            if entry["name"] not in material["uses"]:
+                material["uses"].append(entry["name"])
+for slug, name, low, high, places in re.findall(r'\b(\w+):\{n:"([^"]+)",i:\d+,price:\[(\d+),(\d+)\],m:(\[[^]]+\])', bundle):
+    entries.append(dict(id=slug, name=name, category="Mine Block", rarity="",
+        description=f"{low}–{high} Gems per block", sources=[], recipes=[], facts=[], uses=[],
+        mines=[mines[k] for k in json.loads(places)]))
+assert len(entries) == len(items) + 41
+assert len({entry["id"] for entry in entries}) == len(entries)
+assert all(entry["sources"] or entry["recipes"] or entry["mines"] for entry in entries)
+print(len(entries), sum(len(x["recipes"]) for x in entries))
+with args.output.open("w", encoding="utf-8") as out:
+    out.write('{"wiki":"https://minebounds.com/wiki/items","indexDate":"' + index_date + '","sources":["/api/wiki/items/{slug}","/wiki/mines#all-blocks","/wiki/hunting","/wiki/utility-locker","/wiki/crafting"],"letters":')
+    out.write(json.dumps(letters, ensure_ascii=False))
+    out.write(',\n"entries":[\n')
+    out.write(',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in entries))
+    out.write('\n]}\n')

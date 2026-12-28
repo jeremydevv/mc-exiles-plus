@@ -37,7 +37,13 @@ public final class PoiSearch {
         }
     }
 
-    public record Key(Kind kind, String name, String type) { }
+    public record Key(Kind kind, String name, String type, String pointId) {
+        public Key(Kind kind, String name, String type) { this(kind, name, type, null); }
+
+        public static Key exact(WikiPoi point) {
+            return new Key(Kind.POI, PoiNames.display(point), point.type(), point.id());
+        }
+    }
     public record Choice(Key key, String completion, List<WikiPoi> points, int score) {
         public Kind kind() { return key.kind; }
         public String name() { return key.name; }
@@ -190,6 +196,12 @@ public final class PoiSearch {
     Results search(String text, String layer, Key accepted) {
         Input input = Input.read(text);
         if (accepted != null) {
+            if (accepted.pointId != null) {
+                WikiPoi point = catalog.get(accepted.pointId);
+                if (point == null || layer != null && !layer.equals(point.layer())) return Results.EMPTY;
+                var choice = new Choice(accepted, accepted.name, List.of(point), 0);
+                return new Results(Kind.POI, List.of(choice));
+            }
             Entry entry = index.get(accepted);
             var exact = new ArrayList<Choice>();
             if (entry != null) collect(exact, entry, layer, 0, false);

@@ -45,6 +45,7 @@ final class WikiScreen extends Screen {
     private boolean submitted;
     private final PoiAutocomplete autocomplete = new PoiAutocomplete();
     private PoiSearch.Results results;
+    private WikiPoi initialPoint;
     private EditBox search;
     private MenuButton locate, clear;
     private int field, startX, startY;
@@ -54,8 +55,9 @@ final class WikiScreen extends Screen {
     private double lastX, lastY;
     private int scaleWidth;
 
-    WikiScreen(Screen parent, GuideSession session) {
+    WikiScreen(Screen parent, GuideSession session, WikiPoi initialPoint) {
         super(Component.literal("Exiles+ / World map"));
+        this.initialPoint = initialPoint;
         this.parent = parent;
         this.session = session;
     }
@@ -100,6 +102,10 @@ final class WikiScreen extends Screen {
             }
         });
         locate.active = session.active();
+        if (initialPoint != null) {
+            autocomplete.select(initialPoint);
+            initialPoint = null;
+        }
         rebuild(!autocomplete.value().isBlank());
     }
 

@@ -5,6 +5,7 @@ import dev.jeremydevv.exilesplus.guide.PoiSearch.Choice;
 import dev.jeremydevv.exilesplus.guide.PoiSearch.Kind;
 import dev.jeremydevv.exilesplus.guide.PoiSearch.Results;
 import dev.jeremydevv.exilesplus.poi.PoiCatalog;
+import dev.jeremydevv.exilesplus.poi.WikiPoi;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -110,6 +111,10 @@ public final class PoiAutocomplete {
     public String value() { return value; }
     public boolean open() { return opened; }
     public void clear() { write("", null); }
+    public void select(WikiPoi point) {
+        var key = PoiSearch.Key.exact(point);
+        write(key.name(), key);
+    }
     public void dismiss() {
         if (!opened) return;
         opened = false;
