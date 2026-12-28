@@ -51,9 +51,23 @@ final class MinecraftCells implements WalkingTerrain.Cells {
         // The usual route is checked at cell centers. Fractional shortcuts require
         // a continuous top across every touched cell, including the player's shoulders.
         var state = level.getBlockState(cursor.set(x, y, z));
+        return uniformFloor(state, level, cursor);
+    }
+
+    private static boolean uniformFloor(BlockState state, BlockGetter level, BlockPos cursor) {
         if (state.getBlock().hasDynamicShape()) return false;
         return state.isCollisionShapeFullBlock(level, cursor) || state.getBlock() instanceof SlabBlock
                 || state.is(Blocks.DIRT_PATH) || state.is(Blocks.FARMLAND);
+    }
+
+    @Override public boolean sprintFloor(int x, int y, int z) {
+        return loaded(x,z) && sprintFloor(level.getBlockState(cursor.set(x,y,z)));
+    }
+
+    private static boolean sprintFloor(BlockState state) {
+        var block = state.getBlock();
+        return block.getSpeedFactor() == 1 && block.getJumpFactor() == 1
+                && block.getFriction() == Blocks.STONE.getFriction() && block != Blocks.SLIME_BLOCK;
     }
 
     @Override public int renderLift(int x, int y, int z, int fraction) {
@@ -129,12 +143,12 @@ final class MinecraftCells implements WalkingTerrain.Cells {
         return Surface.ROUGH;
     }
 
-    record Sample(int height, Surface material, boolean climb, int stairX, int stairZ) {
-        static final Sample AIR = new Sample(CLEAR, Surface.OBSTACLE, false, 0, 0);
-        static final Sample BARRIER = new Sample(BLOCKED, Surface.OBSTACLE, false, 0, 0);
-        static final Sample WATER = new Sample(BLOCKED, Surface.OBSTACLE, false, 0, 0);
-        static final Sample DYNAMIC = new Sample(BLOCKED, Surface.OBSTACLE, false, 0, 0);
-        static final Sample LADDER = new Sample(CLEAR, Surface.OBSTACLE, true, 0, 0);
+    record Sample(int height, Surface material, boolean climb, int stairX, int stairZ, boolean uniform, boolean sprintFloor) {
+        static final Sample AIR = new Sample(CLEAR, Surface.OBSTACLE, false, 0, 0, false, false);
+        static final Sample BARRIER = new Sample(BLOCKED, Surface.OBSTACLE, false, 0, 0, false, false);
+        static final Sample WATER = new Sample(BLOCKED, Surface.OBSTACLE, false, 0, 0, false, false);
+        static final Sample DYNAMIC = new Sample(BLOCKED, Surface.OBSTACLE, false, 0, 0, false, false);
+        static final Sample LADDER = new Sample(CLEAR, Surface.OBSTACLE, true, 0, 0, false, false);
     }
 
     static Sample sample(BlockState state) {
@@ -144,7 +158,7 @@ final class MinecraftCells implements WalkingTerrain.Cells {
         if (!state.getFluidState().isEmpty()) {
             if (state.is(Blocks.WATER) && state.getFluidState().isSource()) return Sample.WATER;
             if (state.getBlock() instanceof SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.TOP)
-                return new Sample(FULL, Surface.ROAD, false, 0, 0);
+                return new Sample(FULL, Surface.ROAD, false, 0, 0, true, true);
             return Sample.BARRIER;
         }
         if (state.is(Blocks.LADDER) || state.is(Blocks.VINE) || state.is(Blocks.SCAFFOLDING)
@@ -160,9 +174,9 @@ final class MinecraftCells implements WalkingTerrain.Cells {
         if (state.getBlock() instanceof StairBlock && state.getValue(StairBlock.HALF) == Half.BOTTOM
                 && state.getValue(StairBlock.SHAPE) == StairsShape.STRAIGHT) {
             var facing = state.getValue(StairBlock.FACING);
-            return new Sample(height, Surface.ROAD, false, facing.getStepX(), facing.getStepZ());
+            return new Sample(height, Surface.ROAD, false, facing.getStepX(), facing.getStepZ(), false, false);
         }
-        return new Sample(height, classify(state), false, 0, 0);
+        return new Sample(height, classify(state), false, 0, 0, uniformFloor(state, level, pos), sprintFloor(state));
     }
 
     private static int read(BlockState state, BlockGetter level, BlockPos cursor) {

@@ -46,7 +46,8 @@ public final class SurveyCorridor {
     private List<Position> path = List.of();
     private final List<Position> avoid = new ArrayList<>(3);
     private int cursor, failures;
-    private Position handoff, departure;
+    private Position handoff, departure, probeFrom;
+    private int probeIndex = -1, rejoinIndex = -1;
     private boolean guided, localApproach;
 
     boolean source(Source updated) {
@@ -62,7 +63,8 @@ public final class SurveyCorridor {
     }
 
     private void resetPath() {
-        handoff = departure = null;
+        handoff = departure = probeFrom = null;
+        probeIndex = rejoinIndex = -1;
         localApproach = false;
         guided = false;
         if (pending != null) pending.cancel(true);
@@ -83,7 +85,8 @@ public final class SurveyCorridor {
     boolean update(double x, double y, double z, Position goal, WikiPoi spawn, WikiPoi approach) {
         if (source == null) return false;
         if (pending == null && path.isEmpty() && requestedFrom != null
-                && Math.hypot(x - requestedFrom.x(), z - requestedFrom.z()) > 24) resetPath();
+                && (Math.hypot(x - requestedFrom.x(), z - requestedFrom.z()) > 24
+                    || Math.abs(y - requestedFrom.surfaceY()) > 7)) resetPath();
         if (requestedFrom == null) {
             var from = new Position((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
             requestedFrom = from;
@@ -106,7 +109,8 @@ public final class SurveyCorridor {
         }
         path = pending.state() == Future.State.SUCCESS ? pending.resultNow() : List.of();
         pending = null;
-        if (!path.isEmpty() && horizontalSquared(requestedFrom, path.getFirst()) > 2.25)
+        if (path.isEmpty() && distance(requestedFrom, goal) <= 80) localApproach = true;
+        if (!path.isEmpty() && !nearFloor(requestedFrom, path.getFirst(), 1.5))
             departure = path.getFirst();
         return !path.isEmpty();
     }
@@ -126,14 +130,18 @@ public final class SurveyCorridor {
             if (horizontalSquared(handoff, from) >= 16 * 16) resetPath();
             return destination;
         }
+        if (rejoinIndex >= 0 && nearFloor(from, path.get(rejoinIndex), 4)) {
+            cursor = rejoinIndex;
+            rejoinIndex = -1;
+        }
         // Compare only the part of the corridor the player could have followed since the last leg.
         // A globally nearest cell might be on the far side of the same switchback.
         int best = cursor;
         double nearest = Double.MAX_VALUE;
         for (int i = Math.max(0, cursor - 16); i < Math.min(path.size(), cursor + 33); i++) {
             Position p = path.get(i);
-            double vertical = Math.min(12, Math.abs(p.y() - from.y()));
-            double distance = horizontalSquared(from, p) + vertical * vertical * .25;
+            double vertical = Math.abs(p.surfaceY() - from.surfaceY());
+            double distance = horizontalSquared(from, p) + vertical * vertical;
             if (distance < nearest) {
                 nearest = distance;
                 best = i;
@@ -167,14 +175,48 @@ public final class SurveyCorridor {
         Position waypoint = path.get(bend);
         guided = true;
         if (bend == path.size() - 1) {
-            if (horizontalSquared(waypoint, destination) <= 8 * 8) return destination;
-            if (horizontalSquared(from, waypoint) <= 7 * 7) {
+            if (nearFloor(waypoint, destination, 8)) return destination;
+            if (nearFloor(from, waypoint, 2)) {
                 handoff = from;
                 guided = false;
                 return destination;
             }
         }
         return waypoint;
+    }
+
+    // Across a river the survey may lead away toward a distant bridge. Look for the
+    // far bank on that same corridor and let loaded blocks decide which crossing wins.
+    Position crossingProbe(Position from, Position waypoint, Position destination) {
+        probeIndex = -1;
+        if (!guided || departure != null || failures != 0 || rejoinIndex >= 0
+                || probeFrom != null && nearFloor(from, probeFrom, 14)) return null;
+        double travelled = 0;
+        for (int i = cursor + 1; i < Math.min(path.size(), cursor + 129); i++) {
+            Position cell = path.get(i);
+            travelled += distance(path.get(i - 1), cell);
+            double direct = distance(from, cell);
+            if (direct >= 8 && direct <= 32 && travelled > direct * 2 + 10 && !cell.equals(waypoint))
+                probeIndex = i;
+        }
+        // A partial survey can stop on the takeoff bank, leaving no far-bank cell
+        // in the corridor to try. A nearby real pin is also a candidate for a
+        // complete collision-checked crossing. Keep the surveyed fallback on failure.
+        double directToPin = distance(from, destination);
+        if (!destination.equals(waypoint) && directToPin <= 32
+                && (travelled > 1.5 * directToPin + 8 || !nearFloor(path.getLast(), destination, 3))) {
+            probeFrom = from;
+            probeIndex = -1;
+            return destination;
+        }
+        if (probeIndex < 0) return null;
+        probeFrom = from;
+        return path.get(probeIndex);
+    }
+
+    void crossed() {
+        rejoinIndex = probeIndex;
+        probeIndex = -1;
     }
 
     boolean swimsTo(Position goal) { return source != null && source.swimsTo(goal); }
@@ -209,6 +251,14 @@ public final class SurveyCorridor {
         }
     }
     void advanced() { failures = 0; }
+
+    private static double distance(Position a, Position b) {
+        return Math.sqrt(a.distanceSquared(b.x() + .5, b.surfaceY(), b.z() + .5));
+    }
+
+    private static boolean nearFloor(Position a, Position b, double radius) {
+        return Math.abs(a.surfaceY() - b.surfaceY()) <= 2 && horizontalSquared(a, b) <= radius * radius;
+    }
 
     private static double horizontalSquared(Position a, Position b) {
         double dx = a.x() - b.x(), dz = a.z() - b.z();

@@ -105,9 +105,43 @@ final class MapRoute {
 
     static List<Point> estimate(MapGround map, Point start, Point goal, Point spawn, List<Point> avoid,
                                 boolean swimming, double goalY, double startY) {
+        var route = estimateCells(map, start, goal, spawn, avoid, swimming, goalY, startY);
+        // A 4 m underpass sample does not resolve the floor at every pin. Keep
+        // a continuous approach, but leave a nearby steep seam to loaded blocks.
+        if (Math.hypot(start.x - goal.x, start.z - goal.z) <= 32
+                && (map.uncertainLowerFloor(map.index(start.x, start.z), startY)
+                        || map.uncertainLowerFloor(map.index(goal.x, goal.z), goalY))
+                && crossesSteepContour(map, route)) return List.of();
+        return route;
+    }
+
+    private static boolean crossesSteepContour(MapGround map, List<Point> route) {
+        int width = map.grid.columns();
+        for (int i = 1; i < route.size(); i++) {
+            int from = map.index(route.get(i - 1).x, route.get(i - 1).z);
+            int to = map.index(route.get(i).x, route.get(i).z);
+            int dx = Integer.compare(to % width, from % width);
+            int dz = Integer.compare(to / width, from / width);
+            int stride = dx + dz * width;
+            // Graph polylines turn at every change in grid direction.
+            for (int at = from; at != to; at += stride) {
+                if (Math.abs(map.height(at + stride) - map.height(at)) > MapGround.CELL) return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<Point> estimateCells(MapGround map, Point start, Point goal, Point spawn, List<Point> avoid,
+                                             boolean swimming, double goalY, double startY) {
         int first = map.index(start.x, start.z), last = map.index(goal.x, goal.z);
         if (first < 0 || last < 0 || Thread.currentThread().isInterrupted()) return List.of();
         swimming &= map.waterDestination(first) || map.waterDestination(last);
+        int departureCell = map.departureCell(first, start.x, start.z, startY, swimming);
+        if (departureCell < 0) return List.of();
+        if (departureCell != first) {
+            first = departureCell;
+            start = new Point(map.x(first), map.z(first));
+        }
         if (!Double.isFinite(goalY) || swimming && map.waterDestination(last)) goalY = Double.NaN;
         boolean matches = Double.isNaN(goalY) || Math.abs(map.height(last) + 1 - goalY) <= 7;
         if (first == last && matches && map.passable(first, swimming)) return List.of(start, goal);
@@ -177,6 +211,7 @@ final class MapRoute {
                 if (!tree.reached(cell)) continue;
                 double dx = map.x(cell) - start.x, dz = map.z(cell) - start.z;
                 double dy = Double.isFinite(startY) ? map.height(cell) + 1 - startY : 0;
+                if (Math.abs(dy) > 7) continue;
                 double distance = dx * dx + dy * dy + dz * dz;
                 if (distance <= 12 * 12 && distance < best) {
                     best = distance;
@@ -454,6 +489,17 @@ final class MapRoute {
             int width = map.grid.columns();
             int end = reached(last) && matches ? last : approach(map, last, goal, goalY);
             if (end == first) return List.of();
+            if ((end != last || !matches) && Double.isFinite(goalY)) {
+                double startHeight = Math.abs(map.height(first) + 1 - goalY);
+                double endHeight = Math.abs(map.height(end) + 1 - goalY);
+                double before = Math.hypot(Math.hypot(start.x - goal.x, start.z - goal.z), startHeight);
+                double after = Math.hypot(Math.hypot(map.x(end) - goal.x, map.z(end) - goal.z), endHeight);
+                // Near the pin, a disconnected ledge can yield a tiny survey segment
+                // pointed sideways. Hand it to local collision routing if it gains
+                // less than one sample in both distance and elevation.
+                if (before <= 64 && before - after < MapGround.CELL && startHeight - endHeight < MapGround.CELL)
+                    return List.of();
+            }
             int join = commonAncestor(first, end, width);
             var path = new ArrayList<Point>();
             path.add(start);

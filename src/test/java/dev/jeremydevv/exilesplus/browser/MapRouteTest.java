@@ -37,6 +37,92 @@ class MapRouteTest {
         assertEquals(end, landing.surveyGoal(far, end, stop));
     }
 
+    @Test void aMineExitJoinsItsOwnFloorOrHandsOffToLocalBlocks() throws IOException {
+        var data = land();
+        var start = new Position(1, 64, 1);
+        var end = new Position(15, 64, 1);
+        int roofCell = 6 * GRID.columns() + 4;
+        data[3 * roofCell] = (byte) 188;
+        var map = MapGround.decode(GRID, gzip(data));
+        var route = map.plan(start, end, null, List.of());
+        assertFalse(route.isEmpty());
+        assertEquals(64, route.getFirst().y());
+        assertNotEquals(start, route.getFirst());
+        assertTrue(route.getFirst().distanceSquared(1.5,64,1.5) <= 144);
+        for (int i = 0; i < GRID.columns() * GRID.rows(); i++) data[3*i] = (byte) 188;
+        var buried = MapGround.decode(GRID, gzip(data));
+        var surfaceGoal = new Position(15,125,1);
+        assertNull(buried.surveyGoal(start, surfaceGoal, null));
+        assertTrue(buried.plan(start, surfaceGoal, null, List.of()).isEmpty());
+    }
+
+    @Test void submergedDepartureCanReachShoreAndReturn() throws IOException {
+        var data = land();
+        for (int row = 0; row < GRID.rows(); row++)
+            for (int col = 7; col <= 9; col++) data[3 * (row * GRID.columns() + col) + 1] = 4;
+        var map = MapGround.decode(GRID, gzip(data));
+        var reef = new Position(11,59,1);
+        var shore = new Position(1,64,1);
+        assertEquals(shore, map.plan(reef,shore,null,List.of()).getLast());
+        assertEquals(map.height(map.index(reef.x(),reef.z())), map.plan(shore,reef,null,List.of()).getLast().y());
+        assertFalse(map.plan(shore, new Position(17,64,1), null, List.of()).stream()
+                .anyMatch(p -> map.waterDestination(map.index(p.x(),p.z()))));
+    }
+
+    @Test void aLowerFloorKeepsItsLevelRouteButDefersAnUncertainSteepSeam() throws IOException {
+        var data = land();
+        int center = 6 * GRID.columns() + 4;
+        data[3 * center] = (byte) 161;
+        data[3 * center + 2] = 32;
+        int aux = 6 * GRID.columns() * GRID.rows() + 3 * (3 * (GRID.columns() / 2) + 2);
+        data[aux] = 127;
+        var map = MapGround.decode(GRID, gzip(data));
+        var under = new Position(1,65,1);
+        var road = new Position(15,64,1);
+        assertFalse(map.plan(under,road,null,List.of()).isEmpty());
+        assertFalse(map.plan(road,under,null,List.of()).isEmpty());
+        // Make the lower surface even, permitting a four-block cardinal contour.
+        for (int i = 0; i < GRID.columns() * GRID.rows(); i++)
+            data[3*i] = (byte) (i % GRID.columns() >= 8 ? 132 : 128);
+        data[3 * center] = (byte) 161;
+        data[aux] = (byte) 128;
+        var steep = MapGround.decode(GRID,gzip(data));
+        var start = new Position(1,66,1);
+        var high = new Position(15,69,1);
+        assertTrue(steep.plan(start,high,null,List.of()).isEmpty());
+        assertTrue(steep.plan(high,start,null,List.of()).isEmpty());
+    }
+
+    @Test void keepsExactBlockEndpointsOnTheSameSurveyedSurface() throws IOException {
+        var map = MapGround.decode(GRID, gzip(land()));
+        var start = new Position(0,64,0);
+        var goal = new Position(12,64,0);
+        var path = map.plan(start,goal,null,List.of());
+        assertEquals(start,path.getFirst());
+        assertEquals(goal,path.getLast());
+        var sameCell = new Position(1,64,1);
+        assertEquals(List.of(start,sameCell),map.plan(start,sameCell,null,List.of()));
+    }
+
+    @Test void aGentlerCrossingCanBeatADirectFourBlockContourBothWays() throws IOException {
+        var grid = new Ground("ground.test.bin",32,32,0,0);
+        var data = new byte[MapGround.byteLength(grid)];
+        for (int z = 0; z < 32; z++) for (int x = 0; x < 32; x++) {
+            int i = 3 * (z * 32 + x);
+            data[i] = (byte) (x < 16 ? 126 : z <= 4 && x == 16 ? 128 : 130);
+            data[i + 1] = (byte) 128;
+        }
+        var map = MapGround.decode(grid,gzip(data));
+        for (boolean reverse : List.of(false,true)) {
+            var low = new Position(27,63,27);
+            var high = new Position(39,67,27);
+            var path = map.plan(reverse ? high : low, reverse ? low : high, null,List.of());
+            assertFalse(path.isEmpty());
+            for (int i = 1; i < path.size(); i++)
+                assertTrue(Math.abs(path.get(i).y()-path.get(i-1).y()) <= 2);
+        }
+    }
+
     @Test void bothDirectionsChooseTheContinuousRoadAndMatchTheFullTreeCost() throws IOException {
         var grid = new Ground("ground.test.bin", 96, 32, 0, 0);
         var data = new byte[MapGround.byteLength(grid)];
