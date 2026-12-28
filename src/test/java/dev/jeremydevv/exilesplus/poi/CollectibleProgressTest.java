@@ -81,6 +81,18 @@ class CollectibleProgressTest {
         assertEquals(28, data.count(Region.ALL));
     }
 
+    @Test void partialRegionAndTypeTotalsRemainIndependentAcrossPagesAndReloads() {
+        data.importCounts(Map.of(Region.SWAMP, 73), Map.of(RED_FROG, 22));
+        assertEquals(73, data.count(Region.SWAMP));
+        assertEquals(22, data.count(RED_FROG));
+        data.importCounts(Map.of(), Map.of(RED_FROG, 21));
+        data.player(null);
+        data.player(player);
+        assertEquals(73, data.count(Region.SWAMP));
+        assertEquals(21, data.count(RED_FROG));
+        assertTrue(data.entries().stream().noneMatch(e -> data.found(e.id())));
+    }
+
     @Test void undoOfACompleteRegionPreservesEveryOtherPinAcrossReloadAndLowerSync() {
         var swamp = data.entries().stream().filter(e -> e.kind().region == Region.SWAMP).toList();
         var removed = swamp.getFirst();

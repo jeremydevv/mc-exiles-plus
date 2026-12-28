@@ -336,13 +336,16 @@ public final class Collectibles {
         for (var kind : kinds) {
             var count = kindCounts.get(kind);
             if (count == null) continue;
-            // A region cannot contain more finds than this type plus every other type.
+            // The region and type pages report separate totals. Only lower a region
+            // when its complete-set inference or preserved inferred pins were disproved.
+            boolean revoked = discardContradictedMarks(kind.region, kind, count);
+            changed |= revoked;
+            int parent = regionCounts.getOrDefault(kind.region, 0);
             int maximum = kind.region.total - kind.total + count;
-            if (regionCounts.getOrDefault(kind.region, 0) > maximum) {
+            if (parent > maximum && (parent == kind.region.total || revoked)) {
                 regionCounts.remove(kind.region);
                 changed = true;
             }
-            changed |= discardContradictedMarks(kind.region, kind, count);
         }
         return changed;
     }
