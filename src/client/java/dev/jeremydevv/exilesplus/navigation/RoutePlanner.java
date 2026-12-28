@@ -353,6 +353,10 @@ public final class RoutePlanner {
         return (int) Math.min(10 * Math.max(dx, dz) + 4 * Math.min(dx, dz), Integer.MAX_VALUE / 2);
     }
 
+    static boolean withinHorizon(Position a, Position b, int horizon) {
+        return heuristic(a, b) <= horizon * 10L;
+    }
+
     private static int heuristic(Position a, Position b) {
         int horizontal = horizontal(a, b);
         return (int) Math.min(Math.max(horizontal, 10 * Math.ceil(Math.abs(a.surfaceY() - b.surfaceY()))),

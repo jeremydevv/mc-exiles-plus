@@ -252,6 +252,13 @@ public final class WalkingGuide {
                 : new RoutePolicy(tripStart, target, destination, nearby);
     }
 
+    private boolean withinWideReach(Position origin) {
+        // Ascending a step also advances horizontally. Use the planner's movement bound
+        // and the vertical span the snapshot can actually capture.
+        return RoutePlanner.withinHorizon(origin, target, WIDE_HORIZON)
+                && Math.abs(origin.y() - target.y()) <= RouteSnapshot.MAX_VERTICAL_REACH;
+    }
+
     private void beginSearch(double x, double y, double z, boolean grounded) {
         Position origin = terrain.support(x, y, z, grounded);
         if (origin == null) {
@@ -277,7 +284,7 @@ public final class WalkingGuide {
             failedNear = null;
             finalFailures = wideCooldown = 0;
         }
-        wideSearch = searchGoal.equals(target) && !corridor.joining() && distance(origin, target) <= 80
+        wideSearch = searchGoal.equals(target) && !corridor.joining() && withinWideReach(origin)
                 && (corridor.localApproach() || finalFailures >= 2) && wideCooldown == 0;
         terrain.policy(searchPolicy = policy(origin, searchGoal, corridor.guided()));
         searchStart = System.nanoTime();
@@ -325,7 +332,7 @@ public final class WalkingGuide {
         if (candidate.size() < 2) {
             noPath++;
             boolean finalMiss = !result.reached() && searchGoal.equals(target) && !corridor.joining()
-                    && distance(searchOrigin, target) <= 80;
+                    && withinWideReach(searchOrigin);
             corridor.missed(terrain, searchOrigin, searchGoal);
             if (lastExpanded >= limit) budgetExhausted++;
             discardedPlans++;
@@ -481,7 +488,7 @@ public final class WalkingGuide {
         var next = path.get(index);
         boolean last = index == path.size() - 1;
         if (player.equals(next)) return last ? null : new Link(index, List.of());
-        if (terrain.valid(player, next)) return new Link(index, last ? List.of(player) : List.of());
+        if (terrain.valid(player, next)) return new Link(index, List.of(player));
         return connect(player, next, index);
     }
 
@@ -583,7 +590,7 @@ public final class WalkingGuide {
         int adjacent = Math.abs(player.x() - target.x()) + Math.abs(player.z() - target.z());
         if (adjacent > 2) return false;
         if (terrain.inWater(target)) return terrain.isGoal(player, target, 1.5);
-        if (terrain.valid(target, target)) return terrain.valid(player, target);
+        if (terrain.valid(target, target)) return terrain.isGoal(player, target, 1.5) && terrain.valid(player, target);
         if (adjacent > 1) return false;
         // A stall can occupy the pin itself. Require a landing immediately beside it.
         if (tripStart == null) tripStart = player;

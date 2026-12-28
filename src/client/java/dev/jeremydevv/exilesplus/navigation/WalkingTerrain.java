@@ -95,7 +95,8 @@ public final class WalkingTerrain implements RoutePlanner.Terrain {
                     && RoutePlanner.Terrain.super.isGoal(p, target, tolerance);
         }
         if (RoutePlanner.Terrain.super.isGoal(p, target, tolerance)) {
-            // The diagonal lies inside the arrival radius even when a wall blocks the corner.
+            // A nearby ledge can still require a jump or drop to reach the destination floor.
+            if (Math.abs(p.surfaceY() - target.surfaceY()) > .6 && valid(target, target)) return false;
             if (Math.abs(p.x() - target.x()) == 1 && Math.abs(p.z() - target.z()) == 1
                     && valid(target, target)) return valid(p, target);
             return true;
