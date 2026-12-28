@@ -31,15 +31,36 @@ class SurveyCorridorTest {
         });
         var guide = new WalkingGuide(terrain);
         var calls = new AtomicInteger();
-        var ready = new CountDownLatch(1);
+        var started = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
         guide.survey((from, goal, spawn, avoid) -> {
             calls.incrementAndGet();
-            ready.countDown();
+            started.countDown();
+            try {
+                if (!resume.await(3, TimeUnit.SECONDS)) return List.of();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return List.of();
+            }
             return detour();
         });
         Position player = at(0, 0);
-        guide.tick(CAMP, .5, 1, .5);
-        assertTrue(ready.await(3, TimeUnit.SECONDS));
+        try {
+            guide.tick(CAMP, .5, 1, .5);
+            assertTrue(started.await(3, TimeUnit.SECONDS));
+            guide.tick(CAMP, .5, 1, .5);
+            assertEquals(0, guide.searchStarts(), "Wait for the survey before planning a local leg");
+        } finally {
+            resume.countDown();
+        }
+        // Starting the worker does not mean its route has been published. Keep the
+        // movement budget independent of how quickly the worker gets scheduled.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (guide.searchStarts() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(1);
+            guide.tick(CAMP, .5, 1, .5);
+        }
+        assertTrue(guide.searchStarts() > 0, "Timed out waiting for the first local leg");
         boolean crossed = false;
         for (int i = 0; i < 2200; i++) {
             guide.tick(CAMP, player.x() + .5, player.surfaceY(), player.z() + .5);
