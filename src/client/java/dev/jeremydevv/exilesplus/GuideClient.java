@@ -1,12 +1,20 @@
 package dev.jeremydevv.exilesplus;
 
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
+import net.minecraft.world.InteractionResult;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
 import dev.jeremydevv.exilesplus.guide.PoiGuide;
-import dev.jeremydevv.exilesplus.guide.MinimapKey;
 import dev.jeremydevv.exilesplus.pickaxe.PickaxeCatalog;
-import dev.jeremydevv.exilesplus.update.ModUpdates;
 import dev.jeremydevv.exilesplus.opening.LootOpenings;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -19,28 +27,37 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientPacketListener;
-import net.minecraft.client.gui.components.toasts.SystemToast;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
-import net.minecraft.resources.Identifier;
 
-public final class GuideClient implements ClientModInitializer {
-    private static GuideSession session;
-    private static volatile GuideModule module;
-    private static int generation;
-    private static final SystemToast.SystemToastId UPDATE = new SystemToast.SystemToastId(7000);
-
-    private static Identifier id(String path) { return Identifier.fromNamespaceAndPath("exiles_plus", path); }
-
+public final class GuideClient extends GuideRuntime implements ClientModInitializer {
     @Override public void onInitializeClient() {
         session = new GuideSession(FabricLoader.getInstance().getGameDir());
-        PickaxeCatalog.register();
-        LootOpenings.register(session);
-        session.registerCollectibles();
-        session.observeMining();
+        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+                id("enchantment_icons"), (ResourceManagerReloadListener) resources -> PickaxeCatalog.release());
+        var openings = LootOpenings.create(session);
+        UseItemCallback.EVENT.register(openings::use);
+        UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            openings.use(player, world, hand);
+            session.observer().interact(player, world, hit.getLocation());
+            return InteractionResult.PASS;
+        });
+        UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            session.observer().interact(player, world, entity.position());
+            return InteractionResult.PASS;
+        });
+        ClientPreAttackCallback.EVENT.register((client, player, clicks) -> {
+            session.attackPress(client, clicks);
+            return false;
+        });
+        AttackBlockCallback.EVENT.register((player, world, hand, pos, face) -> {
+            session.attackBlock(player, world);
+            return InteractionResult.PASS;
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> openings.disconnected(client));
+        ClientTickEvents.END_CLIENT_TICK.register(openings::observeTick);
+        ClientReceiveMessageEvents.GAME.register(openings::message);
+        ClientReceiveMessageEvents.GAME_CANCELED.register(openings::message);
+        ClientReceiveMessageEvents.GAME.register(session.observer()::message);
+        ClientReceiveMessageEvents.GAME_CANCELED.register(session.observer()::message);
         module = new PoiGuide(session);
         // Timer observations also need notices the player has chosen to hide.
         ClientReceiveMessageEvents.GAME.register(GuideClient::observeMineNotice);
@@ -62,62 +79,11 @@ public final class GuideClient implements ClientModInitializer {
             module.tick(client);
         });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CROSSHAIR, id("waypoints"), g -> module.hud(g));
-        LevelExtractionEvents.END_EXTRACTION.register(context -> module.extract(context));
-        LevelRenderEvents.COLLECT_SUBMITS.register(context -> module.submit(context));
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> session.updates().start(FabricLoader.getInstance(),
+        LevelExtractionEvents.END_EXTRACTION.register(context -> module.extract(context.level(), context.levelState(), context.deltaTracker().getGameTimeDeltaPartialTick(false)));
+        LevelRenderEvents.COLLECT_SUBMITS.register(context -> module.submit(context.levelState(), context.poseStack(), context.submitNodeCollector()));
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> session.updates().start(
                 view -> client.execute(() -> updateNotice(client, view))));
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> session.close());
     }
 
-    private static void updateNotice(Minecraft client, ModUpdates.View view) {
-        if (session.updates().view().phase() != view.phase()) return;
-        var key = MinimapKey.binding();
-        String hint = key == null || key.isUnbound() ? "Open Exiles+ settings"
-                : "Press " + key.getTranslatedKeyMessage().getString() + " for updates";
-        String detail = switch (view.phase()) {
-            case READY -> "Restart Minecraft to apply";
-            case FAILED -> "Update failed. Kept " + view.installed();
-            default -> hint;
-        };
-        SystemToast.addOrUpdate(client.gui.toastManager(), UPDATE, Component.literal("Exiles+ " + view.next()),
-                Component.literal(detail));
-    }
-
-    public static Screen screen(Screen parent) { return module.screen(parent); }
-
-    public static void observeDamage(ClientPacketListener connection, ClientboundDamageEventPacket packet) {
-        var client = Minecraft.getInstance();
-        if (session != null && client.getConnection() == connection && connection.getLevel() == client.level) {
-            session.observeDamage(client, packet);
-        }
-    }
-
-    public static boolean dismissTurbo(Minecraft client) {
-        var current = module;
-        return current != null && current.dismissTurbo(client);
-    }
-
-    public static boolean onMineBounds() {
-        var server = Minecraft.getInstance().getCurrentServer();
-        return server != null && GuideSession.accepts(server.ip);
-    }
-
-    private static void observeMineNotice(Component message, boolean overlay) {
-        if (session.active() && session.level() == Minecraft.getInstance().level) {
-            session.mineTimers().observeMessage(message.getString(), System.currentTimeMillis());
-        }
-    }
-
-    // Only the separate local development build installs a reloader.
-    static GuideSession session() { return session; }
-    static GuideModule current() { return module; }
-    static int generation() { return generation; }
-    static void install(GuideModule next) { module = next; }
-
-    static void replace(GuideModule next, Minecraft client) {
-        next.tick(client);
-        session.repository().useSource(next.source());
-        module = next;
-        generation++;
-    }
 }

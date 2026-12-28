@@ -3,11 +3,6 @@ package dev.jeremydevv.exilesplus.opening;
 import dev.jeremydevv.exilesplus.GuideClient;
 import dev.jeremydevv.exilesplus.GuideSession;
 import dev.jeremydevv.exilesplus.poi.GuideSettings.OpeningMode;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -39,28 +34,26 @@ public final class LootOpenings extends Overlay {
 
     private LootOpenings(GuideSession session) { this.session = session; }
 
-    public static void register(GuideSession session) {
-        var openings = new LootOpenings(session);
-        instance = openings;
-        UseItemCallback.EVENT.register(openings::use);
-        UseBlockCallback.EVENT.register((player, level, hand, hit) -> openings.use(player, level, hand));
-        ClientReceiveMessageEvents.GAME.register(openings::message);
-        ClientReceiveMessageEvents.GAME_CANCELED.register(openings::message);
-        ClientTickEvents.END_CLIENT_TICK.register(openings.observer::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            openings.observer.reset();
-            openings.dismiss(client);
-        });
+    public static LootOpenings create(GuideSession session) {
+        instance = new LootOpenings(session);
+        return instance;
     }
 
-    private InteractionResult use(Player player, Level level, InteractionHand hand) {
+    public void observeTick(Minecraft client) { observer.tick(client); }
+
+    public void disconnected(Minecraft client) {
+        observer.reset();
+        dismiss(client);
+    }
+
+    public InteractionResult use(Player player, Level level, InteractionHand hand) {
         Minecraft client = Minecraft.getInstance();
         if (player == client.player && level == client.level && !player.isSpectator() && client.gui.overlay() == null
                 && session.settings().openings() != OpeningMode.OFF) observer.use(client, hand);
         return InteractionResult.PASS;
     }
 
-    private void message(Component message, boolean actionBar) {
+    public void message(Component message, boolean actionBar) {
         if (!actionBar && observer.pending()) observer.message(message);
     }
 

@@ -17,8 +17,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
-import net.fabricmc.loader.api.SemanticVersion;
-import net.fabricmc.loader.api.VersionParsingException;
 
 /** No account, server address, player ID, local file hash or configurable download host. */
 final class Modrinth {
@@ -72,7 +70,7 @@ final class Modrinth {
 
     Listing check() throws IOException, InterruptedException {
         var uri = URI.create("https://api.modrinth.com/v2/project/" + PROJECT
-                + "/version?loaders=%5B%22fabric%22%5D&game_versions="
+                + "/version?loaders=%5B%22" + UpdateTarget.LOADER + "%22%5D&game_versions="
                 + URLEncoder.encode("[\"" + minecraft + "\"]", StandardCharsets.UTF_8)
                 + "&include_changelog=false");
         var response = transport.get(uri, INDEX_LIMIT);
@@ -80,26 +78,26 @@ final class Modrinth {
         if (response.status != 200 || response.body.length > INDEX_LIMIT) throw new IOException("Version list unavailable");
         try {
             var rows = JsonParser.parseString(new String(response.body, StandardCharsets.UTF_8)).getAsJsonArray();
-            var highest = SemanticVersion.parse(current);
+            String highest = current;
             boolean published = false;
             Release result = null;
             for (var element : rows) {
                 if (!element.isJsonObject()) continue;
                 var row = element.getAsJsonObject();
                 if (!PROJECT.equals(string(row, "project_id")) || !"listed".equals(string(row, "status"))
-                        || !"release".equals(string(row, "version_type")) || !includes(row, "loaders", "fabric")
+                        || !"release".equals(string(row, "version_type")) || !includes(row, "loaders", UpdateTarget.LOADER)
                         || !includes(row, "game_versions", minecraft)) continue;
                 var match = VERSION.matcher(string(row, "version_number"));
                 if (!match.matches()) continue;
                 String version = match.group(1);
-                var candidate = SemanticVersion.parse(version);
+
                 published = true;
-                if (candidate.compareTo(highest) <= 0) continue;
-                highest = candidate;
+                if (UpdateTarget.compareVersions(version, highest) <= 0) continue;
+                highest = version;
                 result = artifact(row, version);
             }
             return new Listing(published, result);
-        } catch (VersionParsingException | RuntimeException malformed) {
+        } catch (RuntimeException malformed) {
             throw new IOException("Invalid Modrinth version list", malformed);
         }
     }

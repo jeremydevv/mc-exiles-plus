@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Install Minecraft Forge and open the packaged mod in an isolated hosted CI profile."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from minecraft_launcher_lib import command, install
+
+VERSIONS = {"26.4": "67.0.8", "26.4.1": "68.0.2"}
+
+
+def main(target, jar):
+    with tempfile.TemporaryDirectory(prefix="exiles-forge-") as folder:
+        game = Path(folder)
+        java = Path(os.environ["JAVA_HOME"]) / "bin/java"
+        install.install_minecraft_version(target, game)
+        (game / "launcher_profiles.json").write_text('{"profiles":{}}')
+        coord = target + "-" + VERSIONS[target]
+        url = f"https://maven.minecraftforge.net/net/minecraftforge/forge/{coord}/forge-{coord}-installer.jar"
+        installer = game / "installer.jar"
+        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", url, "-o", installer], check=True)
+        subprocess.run([java, "-jar", installer, "--installClient", game], cwd=game, check=True)
+        profiles = [p for p in (game / "versions").glob("*/*.json") if json.loads(p.read_text()).get("inheritsFrom") == target]
+        profile, = profiles
+        (game / "mods").mkdir(exist_ok=True)
+        player = Path(shutil.copy2(jar, game / "mods"))
+        digest = hashlib.sha512(player.read_bytes()).hexdigest()
+        if digest != os.environ["EXPECTED_SHA512"]:
+            raise SystemExit("Staged Forge JAR digest mismatch")
+        opts = {"username": "ExilesSmoke", "uuid": "00000000000000000000000000000001",
+                "jvmArguments": ["-Xmx3G", "-Drenderpearl.vulkan.allowcpudevice=true"],
+                "token": "0", "executablePath": str(java), "gameDirectory": str(game)}
+        launch = command.get_minecraft_command(profile.stem, game, opts)
+        with (game / "client.log").open("w+") as log, subprocess.Popen(launch, cwd=game, stdout=log, stderr=subprocess.STDOUT) as client:
+            try:
+                deadline = time.monotonic() + 300
+                ready = None
+                while time.monotonic() < deadline:
+                    output = (game / "client.log").read_text(errors="replace")
+                    if client.poll() is not None or "MixinApplyError" in output or "Exception in thread" in output:
+                        break
+                    if "Exiles+ Forge client initialized" in output and "Reloading ResourceManager" in output:
+                        ready = ready or time.monotonic()
+                        if time.monotonic() - ready >= 10:
+                            print(f"PASS Forge {coord} loaded {player.name} ({digest})")
+                            return
+                    time.sleep(1)
+                for line in output.splitlines():
+                    if any(marker in line for marker in ("ERROR", "FATAL", "Caused by:", "Exception:", "MixinApplyError")):
+                        print(line)
+                print(output[-3000:])
+                raise SystemExit("Forge client failed startup")
+            finally:
+                if client.poll() is None:
+                    client.terminate()
+                    try:
+                        client.wait(10)
+                    except subprocess.TimeoutExpired:
+                        client.kill()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], Path(sys.argv[2]).resolve(strict=True))
