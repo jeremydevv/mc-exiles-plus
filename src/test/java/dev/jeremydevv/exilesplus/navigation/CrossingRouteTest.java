@@ -72,6 +72,45 @@ class CrossingRouteTest {
         }
     }
 
+    @Test void detachedWorkerHasRoomToFinishTheTerracedValleyBothWays() throws Exception {
+        WalkingTerrain.Cells valley = new WalkingTerrain.Cells() {
+            public int height(int x, int y, int z) {
+                if (Math.abs(x) > 80 || Math.abs(z) > 64) return WalkingTerrain.BLOCKED;
+                if (x > 0 && x < 4 && Math.abs(z - 26) > 1) return 0;
+                if ((x == -13 || x == 16) && Math.abs(z) <= 20 && Math.abs(z + (x < 0 ? 13 : -13)) > 1)
+                    return y >= 0 && y <= 4 ? 16 : 0;
+                int h = Math.abs(x) < 7 || Math.abs(z - 26) <= 1 ? 0
+                        : Math.abs(Math.floorDiv(x, 7) + Math.floorDiv(z, 5)) % 3;
+                return y == h ? 16 : 0;
+            }
+            public WalkingTerrain.Surface material(int x, int y, int z) {
+                return Math.abs(z - 26) <= 1 ? WalkingTerrain.Surface.ROAD : WalkingTerrain.Surface.ROUGH;
+            }
+            public RoutePlanner.Capture<WalkingTerrain.Cells> capture(Position a, Position b, int horizon) {
+                return nanos -> this; // The fixture is immutable.
+            }
+        };
+        Position west = new Position(-37,1,0), east = new Position(37,3,0);
+        for (boolean reverse : new boolean[]{false,true}) {
+            Position start = reverse ? east : west, goal = reverse ? west : east;
+            var terrain = new WalkingTerrain(valley);
+            terrain.sprintAvailable(true);
+            var poi = new WikiPoi("camp","Camp","safe","camp",goal.x()+.5,goal.y(),.5,"","");
+            terrain.policy(new RoutePolicy(start,goal,poi,List.of()));
+            int normalLimit = 49152;
+            var search = new RoutePlanner.Search(terrain,start,goal,normalLimit,1.5,96,
+                    normalLimit * WalkingGuide.WORKER_MULTIPLIER);
+            Result result = null;
+            for (int tick = 0; tick < 10000 && result == null; tick++) {
+                result = search.advance(64,350000);
+                if (result == null) Thread.sleep(1);
+            }
+            assertNotNull(result);
+            assertTrue(result.reached());
+            score(terrain,result.positions());
+        }
+    }
+
     @Test void refiningTheFirstCompleteRouteCanReplaceAJumpWithTheBridge() {
         var course = new Course(1,3,false);
         for (boolean reverse : new boolean[]{false,true}) {

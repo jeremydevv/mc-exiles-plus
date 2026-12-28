@@ -56,7 +56,7 @@ public final class RoutePlanner {
     public static final class Search {
         private final Terrain live;
         private final Position start, goal;
-        private final int limit, horizon;
+        private final int limit, workerLimit, horizon;
         private final double tolerance;
         private FutureTask<Result> task;
         private Capture<Terrain> capture;
@@ -72,7 +72,12 @@ public final class RoutePlanner {
         }
 
         public Search(Terrain terrain, Position start, Position goal, int limit, double tolerance, int horizon) {
-            if (limit <= 0 || horizon <= 0) throw new IllegalArgumentException("Invalid search bounds");
+            this(terrain, start, goal, limit, tolerance, horizon, limit);
+        }
+
+        Search(Terrain terrain, Position start, Position goal, int limit, double tolerance, int horizon, int workerLimit) {
+            if (limit <= 0 || workerLimit < limit || horizon <= 0) throw new IllegalArgumentException("Invalid search bounds");
+            this.workerLimit = workerLimit;
             this.live = terrain;
             this.start = start;
             this.goal = goal;
@@ -85,12 +90,13 @@ public final class RoutePlanner {
         private void dispatch(Terrain frozen) {
             // Capture only detached data. Nothing in this closure references the live Search or world.
             Position origin = start, destination = goal;
-            int nodeLimit = limit, radius = horizon;
+            int nodeLimit = workerLimit, progressLimit = limit, radius = horizon;
             double arrival = tolerance;
             var timer = time;
             task = new FutureTask<>(() -> {
                 long started = System.nanoTime();
-                try { return detached(frozen, origin, destination, nodeLimit, arrival, radius, 8_000_000_000L); }
+                try { return compute(new Frontier(frozen, origin, destination, nodeLimit, arrival, radius),
+                        progressLimit, 8_000_000_000L); }
                 finally { timer.set(System.nanoTime() - started); }
             });
             Thread.ofVirtual().name("Exiles+ route").start(task);
@@ -98,7 +104,10 @@ public final class RoutePlanner {
 
         static Result detached(Terrain terrain, Position start, Position goal, int limit, double tolerance,
                                int horizon, long nanos) {
-            Frontier search = new Frontier(terrain, start, goal, limit, tolerance, horizon);
+            return compute(new Frontier(terrain, start, goal, limit, tolerance, horizon), limit, nanos);
+        }
+
+        private static Result compute(Frontier search, int progressLimit, long nanos) {
             long began = System.nanoTime();
             while (!Thread.currentThread().isInterrupted()) {
                 var result = search.advance(64, Long.MAX_VALUE);
@@ -106,12 +115,13 @@ public final class RoutePlanner {
                 if (System.nanoTime() - began >= nanos) return search.finishBest();
                 // Reuse the same frontier when the normal road preference has fanned out
                 // over rough ground. Reweight only a detached search, within its original budget.
-                if (search.incumbent == null && search.longTrip && !search.direct && search.expanded >= search.limit * 3L / 4)
+                if (search.incumbent == null && search.longTrip && !search.direct && search.expanded >= progressLimit * 3L / 4)
                     search.preferProgress();
             }
             return null;
         }
 
+        int nodeLimit() { return task == null ? limit : workerLimit; }
         long workerNanos() { return time.get(); }
         long captureNanos() { return captureNanos; }
         long peakSliceNanos() { return peakSlice; }

@@ -17,6 +17,9 @@ public final class WalkingGuide {
     private static final int MAX_NODES = 12_288;
     static final int WIDE_HORIZON = 96;
     private static final int WIDE_NODES = 49_152;
+    // Detached snapshots can examine more alternatives within the eight-second limit.
+    // The live fallback keeps its smaller expansion and per-tick limits.
+    static final int WORKER_MULTIPLIER = 4;
     private static final int WIDE_COOLDOWN = 200;
     private static final int MAX_CONNECTOR = 6;
     private static final long SEARCH_NANOS = 350_000L;
@@ -277,15 +280,17 @@ public final class WalkingGuide {
                 && (corridor.localApproach() || finalFailures >= 2) && wideCooldown == 0;
         terrain.policy(searchPolicy = policy(origin, searchGoal, corridor.guided()));
         searchStart = System.nanoTime();
-        search = new Search(terrain, origin, searchGoal, wideSearch ? WIDE_NODES : MAX_NODES,
+        int nodeLimit = wideSearch ? WIDE_NODES : MAX_NODES;
+        search = new Search(terrain, origin, searchGoal, nodeLimit,
                 probing ? 0 : searchGoal.equals(target) || corridor.joining() ? 1.5 : 3.0,
-                wideSearch ? WIDE_HORIZON : LOOK_AHEAD);
+                wideSearch ? WIDE_HORIZON : LOOK_AHEAD, nodeLimit * WORKER_MULTIPLIER);
         setupNanos = System.nanoTime() - searchStart;
         searchStarts++;
         if (route.isEmpty()) status = Status.SEARCHING;
     }
 
     private void accept(RoutePlanner.Result result, double x, double y, double z, boolean grounded) {
+        int limit = search.nodeLimit();
         planWorker = search.workerNanos();
         lastExpanded = result.expanded();
         lastReached = result.reached();
@@ -312,7 +317,6 @@ public final class WalkingGuide {
             boolean finalMiss = !result.reached() && searchGoal.equals(target) && !corridor.joining()
                     && distance(searchOrigin, target) <= 80;
             corridor.missed(terrain, searchOrigin, searchGoal);
-            int limit = wideSearch ? WIDE_NODES : MAX_NODES;
             if (lastExpanded >= limit) budgetExhausted++;
             discardedPlans++;
             if (route.isEmpty() || trimmed && result.expanded() < limit) {
