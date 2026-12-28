@@ -67,6 +67,37 @@ class OpeningObserverTest {
     }
 
     @Test
+    void unsupportedUseKeepsTheNativeRewardScreenAndDisarmsAnyPreviousMap() {
+        for (boolean pendingMap : List.of(false, true)) {
+            if (pendingMap) use("Weathered Treasure Map");
+            use("Uncatalogued Treasure Map");
+            assertFalse(observer.pending());
+            observer.opened(Component.literal("\uA77C"), 4, 27);
+            assertNull(observer.openingMap());
+            observer.slot(4, 54, ItemStack.EMPTY);
+            observer.slot(4, 8, item("Pet Kibble", 8));
+            observer.slot(4, 9, item("Lesser Pet Candy", 1));
+            advance(61);
+            assertTrue(results.isEmpty());
+        }
+    }
+
+    @Test
+    void distinguishesSecondaryOffhandCallbacksFromLaterUnknownUses() {
+        var unknown = item("Uncatalogued Cache", 1);
+        use("Weathered Treasure Map");
+        advance(1);
+        use("Weathered Treasure Map");
+        observer.begin(this, 40, unknown, index -> ItemStack.EMPTY);
+        assertTrue(observer.pending());
+        advance(1);
+        observer.begin(this, 40, unknown, index -> ItemStack.EMPTY);
+        assertFalse(observer.pending());
+        observer.opened(Component.literal("\uA77C"), 4, 27);
+        assertNull(observer.openingMap());
+    }
+
+    @Test
     void bagRequiresConsumptionAndIgnoresUnknownOffhand() {
         use("Medium Bag of Shards");
         observer.begin(this, 40, ItemStack.EMPTY, index -> ItemStack.EMPTY);
