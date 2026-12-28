@@ -32,8 +32,10 @@ public final class MerchantUse {
     }
 
     static Component hint(KeyMapping sneak, KeyMapping use) {
-        if (sneak.isUnbound() || use.isUnbound()) return Component.translatable("exiles_plus.merchant.unbound");
-        return Component.translatable("exiles_plus.merchant.hint",
+        if (sneak.isUnbound() || use.isUnbound()) return Component.translatableWithFallback("exiles_plus.merchant.unbound",
+                "Bind Sneak and Use Item in Controls to use the merchant");
+        return Component.translatableWithFallback("exiles_plus.merchant.hint",
+                "Hold %1$s and press %2$s to use the merchant",
                 sneak.getTranslatedKeyMessage(), use.getTranslatedKeyMessage());
     }
 
