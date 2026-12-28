@@ -17,6 +17,8 @@ import dev.jeremydevv.exilesplus.mines.MineEvent;
 import dev.jeremydevv.exilesplus.mines.MineLayout;
 import dev.jeremydevv.exilesplus.mines.MineTimers;
 import dev.jeremydevv.exilesplus.poi.PoiCatalog;
+import dev.jeremydevv.exilesplus.shop.StockPrices;
+import dev.jeremydevv.exilesplus.shop.StockLookup;
 import dev.jeremydevv.exilesplus.poi.MillenniumCache;
 import dev.jeremydevv.exilesplus.update.ModUpdates;
 import java.nio.file.Path;
@@ -236,6 +238,8 @@ public final class GuideSession implements AutoCloseable {
             observer.reset();
         }
         collectibles.player(current == null ? null : client.player.getUUID());
+        StockPrices.tick(minebounds ? client : null, repository.view().catalog());
+        StockLookup.tick(client, minebounds);
         if (!hudActive(client)) return;
         if (active() && warpWalk != null && warpWalk.via.distanceSquared(client.player.getX(), client.player.getY(), client.player.getZ()) <= 16 * 16) {
             var goal = warpWalk.goal;
