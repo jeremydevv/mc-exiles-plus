@@ -267,8 +267,8 @@ class ExilesMenuScreen extends MenuScreen {
 
     private String dismissEffect() {
         return styles.get().permanentTurboDismiss()
-                ? "Until you turn the warning on"
-                : "Until you mine again";
+                ? "Shift + right-click to turn off"
+                : "Right-click until you mine again";
     }
 
     private void navigation() {

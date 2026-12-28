@@ -16,7 +16,10 @@ public final class TurboCharge {
     private static final Pattern PERCENT = Pattern.compile("^([0-9]{1,3}(?:\\.[0-9]{1,2})?)%");
     private static final long ENTRANCE_MS = 240;
 
+    private static final long HUD_GAP_MS = 1_000;
+
     private Component source;
+    private long missingSince = -1;
     private int threshold;
     private String percentage = "";
     private float intensity;
@@ -47,13 +50,17 @@ public final class TurboCharge {
         // Re-evaluate a cached bar when the threshold changes, after the gameplay gate.
         if (threshold != style.turboThreshold()) {
             threshold = style.turboThreshold();
-            source = null;
+            reset();
         }
         for (Component message : messages) {
-            if (message == source) return;
+            if (message == source) {
+                missingSince = -1;
+                return;
+            }
             Optional<String> signal = chargePercent(message);
             if (signal.isEmpty()) continue;
             source = message;
+            missingSince = -1;
             double percent = Double.parseDouble(signal.get());
             if (percent < threshold || percent > 100) {
                 clearWarning();
@@ -63,6 +70,10 @@ public final class TurboCharge {
             percentage = signal.get() + "%";
             intensity = threshold == 100 ? 1f : (float) (0.65 + 0.35 * (percent - threshold) / (100 - threshold));
             return;
+        }
+        if (started >= 0) {
+            if (missingSince < 0) missingSince = nowMs;
+            if (nowMs - missingSince < HUD_GAP_MS) return;
         }
         reset();
     }
@@ -100,9 +111,9 @@ public final class TurboCharge {
 
     void shown() { shown = started >= 0; }
 
-    boolean dismiss(StylePreferences styles, long miningPress) {
+    boolean dismiss(StylePreferences styles, long miningPress, boolean shift) {
         var style = styles.get();
-        if (!shown || !style.showsTurbo()) return false;
+        if (!shown || !style.showsTurbo() || (style.permanentTurboDismiss() && !shift)) return false;
         leaveGameplay(miningPress);
         styles.change(style.dismissTurbo());
         return true;
@@ -119,6 +130,7 @@ public final class TurboCharge {
     }
 
     private void clearWarning() {
+        missingSince = -1;
         shown = false;
         percentage = "";
         intensity = 0;
