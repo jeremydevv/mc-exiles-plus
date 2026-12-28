@@ -41,7 +41,9 @@ class AuctionSpreadTest {
         var second = AuctionSpread.attach(page(2, 200, "Ore"), browse, 810);
         assertSame(browse, second);
         assertEquals(10, second.display().entries().size());
-        second.select(first.entries().get(4));
+        var preview = second.display().entries().get(4);
+        assertNull(preview.click());
+        second.select(preview, 820);
         assertTrue(second.resolveSelection().isEmpty());
         assertTrue(second.next(1600, false).isPresent());
         var fresh = page(1, 300, "Gem");
@@ -54,7 +56,7 @@ class AuctionSpreadTest {
         var first = page(1, 100, "Gem");
         var spread = AuctionSpread.attach(first, null, 0);
         spread.next(800, true);
-        spread.select(first.entries().getFirst());
+        spread.select(first.entries().getFirst(), 805);
         assertTrue(spread.resolveSelection().isEmpty());
         AuctionSpread.attach(page(2, 200, "Ore"), spread, 810);
         assertTrue(spread.next(1600, false).isPresent());
@@ -66,7 +68,7 @@ class AuctionSpreadTest {
     @Test void turnsThroughPairsAndKeepsOddLastPage() {
         var spread = AuctionSpread.attach(page(1, 100, "Gem"), null, 0);
         for (int i = 2; i <= 5; i++) {
-            if (i % 2 == 1) spread.turn(1);
+            if (i % 2 == 1) spread.turn(1, i * 900);
             assertTrue(spread.next(i * 900, true).isPresent());
             AuctionSpread.attach(page(i, 100 * i, "Gem"), spread, i * 900 + 10);
         }
@@ -74,6 +76,38 @@ class AuctionSpreadTest {
         assertEquals(5, spread.display().entries().size());
         assertTrue(spread.canTurn(-1));
         assertTrue(spread.next(9000, true).isEmpty());
+    }
+
+    @Test void cachedTurnsAreLocalAndRequireFreshListingBeforeOpening() {
+        var cache = new AuctionPageCache();
+        AuctionSpread.attach(page(3, 300, "Gem"), null, 0, cache);
+        AuctionSpread.attach(page(4, 400, "Ore"), null, 1, cache);
+        var spread = AuctionSpread.attach(page(1, 100, "Stone"), null, 2, cache);
+        assertTrue(spread.turn(1, 3));
+        assertEquals("3–4 / 5", spread.label());
+        assertTrue(spread.next(900, true).isEmpty());
+        var row = spread.display().entries().getFirst();
+        assertNull(row.click());
+        spread.select(row, 901);
+        assertTrue(spread.resolveSelection().isEmpty());
+        assertTrue(spread.next(902, false).isPresent());
+        AuctionSpread.attach(page(2, 200, "Wood"), spread, 920, cache);
+        assertTrue(spread.next(1600, false).isPresent());
+        AuctionSpread.attach(page(3, 500, "Sold"), spread, 1610, cache);
+        assertTrue(spread.resolveSelection().isEmpty());
+        assertFalse(spread.notice().isBlank());
+    }
+
+    @Test void expiredPreviewFallsBackToLivePage() {
+        var cache = new AuctionPageCache();
+        AuctionSpread.attach(page(3, 300, "Gem"), null, 0, cache);
+        var spread = AuctionSpread.attach(page(1, 100, "Stone"), null, 1, cache);
+        assertTrue(spread.turn(1, 2));
+        spread.select(spread.display().entries().getFirst(), AuctionPageCache.TTL_MS);
+        assertFalse(spread.busy());
+        assertTrue(spread.refresh(AuctionPageCache.TTL_MS));
+        assertEquals("1 / 5", spread.label());
+        assertTrue(spread.next(AuctionPageCache.TTL_MS, true).isEmpty());
     }
 
     @Test void stopsRequestsAfterTimeoutOrUnexpectedPage() {
