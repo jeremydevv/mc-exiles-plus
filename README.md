@@ -74,6 +74,10 @@ Press **M → Chat** to choose which new MineBounds messages appear. Each catego
 
 The pickaxe panel shows your held pickaxe, its skin and the enchantment names and levels the item reports. It follows the pickaxe in your inventory when you switch tools. The enchant icons match the [official wiki](https://minebounds.com/wiki/enchants) and load from the active MineBounds resource pack.
 
+Hold **Tab** to see upgrades for each equipped enchantment. Its first price is the next level. The line underneath shows how many consecutive levels your current shards could fund for that enchantment alone and their total cost. A rounded wallet balance can produce a range. When the balance is unavailable, the next price still appears. Release the key to collapse the panel. The hint follows your **List Players** key binding.
+
+Mutation rank changes the price. A label such as **Mut. 2** identifies a twice-mutated enchantment. Each new level on a mutated enchant also requires its mining quest. [Enchanting](https://minebounds.com/wiki/enchanting) · [Mutations](https://minebounds.com/wiki/mutations)
+
 Drag the panel in **M → Edit GUI**, then press **Done** or **Esc** to save. During play, **Esc** opens the pause menu with the HUD still visible behind it. **M → Misc → Pickaxe HUD** toggles the panel. When you have no pickaxe, the panel only appears in the editor.
 
 ### Map and contract counters

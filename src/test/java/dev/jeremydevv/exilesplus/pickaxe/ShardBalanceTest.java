@@ -1,0 +1,79 @@
+package dev.jeremydevv.exilesplus.pickaxe;
+
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.resources.Identifier;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ShardBalanceTest {
+    private final ShardBalance balance = new ShardBalance();
+    private final PickaxeReader.Enchantment blast = new PickaxeReader.Enchantment("Blast", 1);
+
+    @Test void zeroIsDistinctFromUnknownAndClearsOnWorldChange() {
+        assertNull(balance.display());
+        assertEquals(ShardBalance.Status.UNKNOWN, balance.upgrade(blast).status());
+        balance.observe(Component.literal("Shards: 0"));
+        assertEquals("0", balance.display());
+        assertTrue(balance.exact());
+        assertEquals(ShardBalance.Status.UNAVAILABLE, balance.upgrade(blast).status());
+        assertEquals(balance.upgrade(blast).cost(), balance.upgrade(blast).missing());
+        balance.reset();
+        assertNull(balance.display());
+        assertEquals(-1, balance.upgrade(blast).count());
+    }
+
+    @Test void exactBalanceQuotesConsecutiveLevelsWithoutSpendingBonusLevels() {
+        int cost = EnchantCosts.next("Blast", 1, 0) + EnchantCosts.next("Blast", 2, 0);
+        balance.observe(Component.literal("Your shards: " + cost));
+        var upgrade = balance.upgrade(new PickaxeReader.Enchantment("Blast", 1, 4));
+        assertEquals(2, upgrade.count());
+        assertEquals(cost, upgrade.total());
+        assertEquals(ShardBalance.Status.AVAILABLE, upgrade.status());
+        assertSame(upgrade, balance.upgrade(new PickaxeReader.Enchantment("Blast", 1, 4)));
+        assertEquals(ShardBalance.Status.MAX, balance.upgrade(new PickaxeReader.Enchantment("Blast", 100)).status());
+    }
+
+    @Test void readsMappedGlyphAndAvoidsFalsePrecision() {
+        var font = new FontDescription.Resource(Identifier.parse("minebounds:hud_text_plain_h8_am751500"));
+        balance.observe(Component.literal("\ue903").withStyle(style -> style.withFont(font)).append("1.2K"));
+        assertEquals("≈1.2K", balance.display());
+        assertFalse(balance.exact());
+        assertEquals(-1, balance.upgrade(blast).missing());
+        balance.observe(Component.literal("\ue903 4,000"));
+        assertNull(balance.display());
+    }
+
+    @Test void rejectsPricesAndRewardsAndMalformedValues() {
+        for (String text : new String[]{"Cost: 400 shards", "+3,000 shards", "Shards: +400",
+                "Shards: 1,00", "Reward: Shards: 20", "Shards: 3.5", "Shards: 999999999999999999T"}) {
+            balance.observe(Component.literal(text));
+            assertNull(balance.display(), text);
+        }
+    }
+
+    @Test void isolatesShardsInThreeCurrencyStrip() {
+        var font = new FontDescription.Resource(Identifier.parse("minebounds:hud_text_plain_h8_am751500"));
+        var strip = Component.literal("\ue904 750\ue101\ue903 12,345\ue102\ue905 99")
+                .withStyle(style -> style.withFont(font));
+        balance.observe(strip);
+        assertEquals("12,345", balance.display());
+        balance.observe(Component.literal("750\ue904 12,345\ue903 99\ue905").withStyle(style -> style.withFont(font)));
+        assertEquals("12,345", balance.display());
+        balance.observe(Component.literal("Turbo 73% ").append(strip).append("  Rank B"));
+        assertEquals("12,345", balance.display());
+        balance.observe(Component.literal("\ue904 750\ue903 12,345\ue905 99"));
+        assertNull(balance.display());
+    }
+
+    @Test void reportsBoundsForCompactBalances() {
+        balance.observe(Component.literal("Shards: 2K"));
+        var quote = balance.upgrade(blast);
+        assertEquals(EnchantCosts.quote("Blast", 1, 0, 1500).count(), quote.affordable());
+        assertEquals(EnchantCosts.quote("Blast", 1, 0, 2999).count(), quote.maxAffordable());
+        assertEquals(EnchantCosts.quote("Blast", 1, 0, 2999).total(), quote.maxTotal());
+        balance.observe(Component.literal("Shards: 1.234K"));
+        assertTrue(balance.exact());
+    }
+}

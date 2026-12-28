@@ -79,6 +79,8 @@ public final class GuideClient extends GuideRuntime implements ClientModInitiali
             module.tick(client);
         });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CROSSHAIR, id("waypoints"), g -> module.hud(g));
+        HudElementRegistry.attachElementAfter(VanillaHudElements.PLAYER_LIST, id("pickaxe_upgrades"),
+                g -> module.pickaxeUpgrades(g));
         LevelExtractionEvents.END_EXTRACTION.register(context -> module.extract(context.level(), context.levelState(), context.deltaTracker().getGameTimeDeltaPartialTick(false)));
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> module.submit(context.levelState(), context.poseStack(), context.submitNodeCollector()));
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> session.updates().start(

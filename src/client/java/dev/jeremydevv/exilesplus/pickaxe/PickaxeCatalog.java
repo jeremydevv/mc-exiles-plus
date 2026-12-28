@@ -48,8 +48,23 @@ public final class PickaxeCatalog {
     // The server pack contains the same artwork as the wiki's 61 enchantment tiles.
     private static final Map<String, Identifier> ICONS = new HashMap<>();
 
+    private static final Identifier SHARD_ICON = Identifier.fromNamespaceAndPath(
+            "minebounds", "textures/icons/scoreboard-shards.png");
+    private static Boolean shardAvailable;
+
+    public static boolean drawShard(GuiGraphicsExtractor g, int x, int y) {
+        if (g == null) return false;
+        if (shardAvailable == null) {
+            shardAvailable = Minecraft.getInstance().getResourceManager().getResource(SHARD_ICON).isPresent();
+        }
+        if (!shardAvailable) return false;
+        g.blit(GuiPipeline.TEXTURED, SHARD_ICON, x, y, 0, 0, 8, 8, 8, 8);
+        return true;
+    }
+
     public static void release() {
         ICONS.clear();
+        shardAvailable = null;
     }
 
     /** Returns false when the server pack is unavailable or the enchantment is unknown. */
