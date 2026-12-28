@@ -64,7 +64,24 @@ tasks.named('test') {
     systemProperty 'exiles.playerJar', playerArchive.get().asFile.absolutePath
 }
 
-tasks.named('jar', Jar) { from('LICENSE') }
+tasks.named('jar', Jar) {
+    from('LICENSE')
+
+    // Loom appends this list after packaging. Its file traversal order varies across builds.
+    doLast {
+        net.fabricmc.loom.util.ZipReprocessorUtil.transformZipEntry(
+                archiveFile.get().asFile.toPath(), 'META-INF/MANIFEST.MF') { byte[] data ->
+            def metadata = new java.util.jar.Manifest(new ByteArrayInputStream(data))
+            def key = 'Fabric-Loom-Client-Only-Entries'
+            def entries = metadata.mainAttributes.getValue(key)
+            if (!entries) throw new GradleException("Missing Loom client entries")
+            metadata.mainAttributes.putValue(key, entries.split(';', -1).sort().join(';'))
+            def output = new ByteArrayOutputStream()
+            metadata.write(output)
+            output.toByteArray()
+        }
+    }
+}
 
 apply from: 'gradle/public-release.gradle'
 
