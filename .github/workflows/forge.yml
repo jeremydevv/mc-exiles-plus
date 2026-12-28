@@ -1,0 +1,131 @@
+name: Forge
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.player.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            forge/build.gradle
+            forge/settings.gradle
+            gradle/wrapper/gradle-wrapper.properties
+      - run: ./tools/stage-public-release --forge --no-daemon --no-build-cache
+      - id: player
+        run: echo "digest=$(sha512sum forge/build/public-release/*.jar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: forge-player-${{ github.event.pull_request.head.sha || github.sha }}
+          path: forge/build/public-release/*.jar
+          if-no-files-found: error
+  smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ['26.4', '26.4.1']
+    name: Forge ${{ matrix.minecraft }} smoke
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: forge-player-${{ github.event.pull_request.head.sha || github.sha }}
+          path: forge/build/public-release
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/forge-launcher"
+          "$RUNNER_TEMP/forge-launcher/bin/pip" install minecraft-launcher-lib==8.0
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers
+          xvfb-run -a "$RUNNER_TEMP/forge-launcher/bin/python" tools/smoke-forge "$TARGET" forge/build/public-release/*.jar
+        env:
+          TARGET: ${{ matrix.minecraft }}
+          EXPECTED_SHA512: ${{ needs.build.outputs.digest }}
+
+  promotion:
+    needs: [build, smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.forced == false && github.event.deleted == false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release: ${{ steps.gate.outputs.release }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: forge-player-${{ github.sha }}
+          path: forge/build/public-release
+      - id: gate
+        run: python3 -B tools/forge_release.py gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA512: ${{ needs.build.outputs.digest }}
+          BEFORE: ${{ github.event.before }}
+  modrinth:
+    needs: [build, promotion]
+    if: needs.promotion.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    environment: modrinth
+    concurrency: forge-modrinth-publication
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: forge-player-${{ github.sha }}
+          path: forge/build/public-release
+      - run: python3 -B tools/forge_release.py publish
+        env:
+          EXPECTED_SHA512: ${{ needs.build.outputs.digest }}
+          MODRINTH_PROJECT_ID: nCnT51Bp
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_USER_AGENT: "ExilesPlus/1.0 (https://github.com/jeremydevv/mc-exiles-plus)"
+  curseforge:
+    needs: [build, promotion]
+    if: needs.promotion.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    environment: curseforge
+    concurrency: forge-curseforge-publication
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: forge-player-${{ github.sha }}
+          path: forge/build/public-release
+      - run: python3 -B tools/curseforge.py
+        env:
+          EXPECTED_SHA512: ${{ needs.build.outputs.digest }}
+          RELEASE_LOADER: forge
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}

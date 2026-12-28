@@ -6,6 +6,7 @@ import dev.jeremydevv.exilesplus.mines.MineLayout.Bounds;
 import dev.jeremydevv.exilesplus.counters.CounterKind;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.locale.Language;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import static dev.jeremydevv.exilesplus.guide.MenuArt.*;
@@ -20,9 +21,43 @@ public final class MineHud {
     record Label(String status, boolean compact, int width, long refreshAt, String name, String value,
                          int color, float scale, int valueX) {}
 
+    private static Bounds pendingUpgrades;
+    private static String bindingId, bindingLabel;
+    private static Language bindingLanguage;
+
     private MineHud() {}
 
+    private static String detailsKey(Minecraft client) {
+        var binding = client.options.keyPlayerList;
+        if (binding.isUnbound()) return null;
+        String id = binding.saveString();
+        var language = Language.getInstance();
+        if (!id.equals(bindingId) || language != bindingLanguage) {
+            bindingId = id;
+            bindingLanguage = language;
+            bindingLabel = binding.getTranslatedKeyMessage().getString();
+        }
+        return bindingLabel;
+    }
+
+    private static boolean detailsHeld(Minecraft client, GuideSession session) {
+        return session.active() && client.level == session.level() && client.player != null
+                && client.gui.screen() == null && client.gui.overlay() == null && client.isWindowActive()
+                && !client.gui.hud.isHidden() && client.options.keyPlayerList.isDown();
+    }
+
+    // The player list draws later than the other HUD widgets. Draw only the expanded panel over it.
+    static void renderUpgrades(GuiGraphicsExtractor graphics, GuideSession session) {
+        var bounds = pendingUpgrades;
+        pendingUpgrades = null;
+        if (bounds == null) return;
+        var client = Minecraft.getInstance();
+        if (detailsHeld(client, session) && session.pickaxe() != null && session.mineLayout().pickaxeVisible())
+            PickaxeHud.draw(graphics, session, bounds, false, true, detailsKey(client));
+    }
+
     static MenuLayout.Box[] render(GuiGraphicsExtractor g, GuideSession session, MenuLayout.Box map, int remainingSeconds) {
+        pendingUpgrades = null;
         RESERVED[HudPlacement.MAP] = map;
         if (session.mineLayout().enabled()) draw(g, session, null);
         else java.util.Arrays.fill(RESERVED, 0, EVENTS.length, null);
@@ -54,15 +89,20 @@ public final class MineHud {
         }
         int width = g.guiWidth(), height = g.guiHeight();
         var map = MinimapHud.settings().visible() ? MinimapHud.bounds(width, height) : null;
+        var client = Minecraft.getInstance();
+        var pickaxe = session.pickaxe();
+        boolean hasEnchants = pickaxe != null && !pickaxe.enchantments().isEmpty();
+        boolean showDetails = hasEnchants && !preview && detailsHeld(client, session);
         var b = HudPlacement.bounds(HudPlacement.PICKAXE, session.mineLayout(), width, height, map,
                 counterRows(session, CounterKind.MAP, preview), counterRows(session, CounterKind.CONTRACT, preview),
-                rows, combat);
+                rows, combat, showDetails);
         reserve(HudPlacement.PICKAXE, b);
-        PickaxeHud.draw(g, session, b, selected);
+        if (showDetails) pendingUpgrades = b;
+        else PickaxeHud.draw(g, session, b, selected, false, hasEnchants ? detailsKey(client) : null);
     }
 
     private static int counterRows(GuideSession session, CounterKind kind, boolean preview) {
-        return preview ? CounterHud.rows(session, kind) : session.counters().lines(kind).size();
+        return CounterHud.rows(session, kind, preview);
     }
 
     private static void drawCombat(GuiGraphicsExtractor g, GuideSession session, int seconds, boolean selected) {

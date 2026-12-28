@@ -72,6 +72,11 @@ final class StylePreferences {
                         throw new IOException("Invalid Turbo dismissal");
                     if (!root.has("turboSnoozed")) root.addProperty("turboSnoozed", false);
                     if (!root.getAsJsonPrimitive("turboSnoozed").isBoolean()) throw new IOException("Invalid Turbo snooze");
+                    if (!root.has("turboThreshold")) root.addProperty("turboThreshold", GuideStyle.DEFAULT_TURBO_THRESHOLD);
+                    var threshold = root.getAsJsonPrimitive("turboThreshold");
+                    if (!threshold.isNumber())
+                        throw new IOException("Invalid Turbo threshold");
+                    root.addProperty("turboThreshold", threshold.getAsBigDecimal().intValueExact());
                     GuideStyle next = JSON.fromJson(root, GuideStyle.class);
                     if (value.compareAndSet(current, next)) {
                         lastRead = data;

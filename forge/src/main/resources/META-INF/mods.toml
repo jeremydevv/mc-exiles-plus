@@ -1,0 +1,19 @@
+modLoader="javafml"
+loaderVersion="[67,69)"
+license="MIT"
+clientSideOnly=true
+issueTrackerURL="https://github.com/jeremydevv/mc-exiles-plus/issues"
+
+[[mods]]
+modId="exiles_plus"
+version="${version}"
+displayName="Exiles+"
+logoFile="assets/exiles_plus/icon.png"
+description="An independent client-side companion for MineBounds Exiles."
+
+[[dependencies.exiles_plus]]
+modId="minecraft"
+mandatory=true
+versionRange="[26.4,26.4.1]"
+ordering="NONE"
+side="CLIENT"

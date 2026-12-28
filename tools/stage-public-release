@@ -5,4 +5,8 @@ project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build_dir=$(mktemp -d "${TMPDIR:-/tmp}/exiles-release.XXXXXXXX")
 trap 'rm -rf -- "$build_dir"' EXIT
 cd "$project_dir"
+if [ "${1:-}" = --forge ]; then
+    shift
+    set -- -p forge "$@"
+fi
 ./gradlew "-PexilesBuildDir=$build_dir" stagePublicRelease "$@"

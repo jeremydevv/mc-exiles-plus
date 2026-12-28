@@ -41,6 +41,30 @@ class TurboChargeTest {
         assertEquals(0, charge.strength(700));
     }
 
+    @Test void changingThresholdRechecksCachedBarOnlyDuringGameplay() {
+        var bar = bar(72).append("80%");
+        poll(List.of(bar), 0);
+        styles.change(styles.get().withTurboThreshold(80));
+        poll(List.of(bar), 100);
+        assertEquals("", charge.percentage());
+        miningBlock = true;
+        poll(List.of(bar), 200);
+        assertEquals("80%", charge.percentage());
+        styles.change(styles.get().withTurboThreshold(100));
+        poll(List.of(bar), 300);
+        assertEquals("", charge.percentage());
+        poll(List.of(bar(90).append("100%")), 400);
+        assertEquals(1, charge.strength(640));
+        charge.shown();
+        assertTrue(charge.dismiss(styles, miningPress));
+        styles.change(styles.get().withTurboThreshold(1));
+        poll(List.of(bar), 700);
+        assertEquals("", charge.percentage());
+        miningPress++;
+        poll(List.of(bar), 800);
+        assertEquals("80%", charge.percentage());
+    }
+
     @Test void leavingGameplayClearsRenderedWarningAndSnapshotsPendingPress() {
         var full = bar(90).append("100%");
         miningPress++;
