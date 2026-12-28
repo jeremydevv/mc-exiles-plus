@@ -37,6 +37,7 @@ browser/MapWarp
 browser/MapWarpMenu
 browser/MapWarpPrices
 browser/MapWarpRefresh
+browser/MapWarpShortcut
 browser/WikiScreen
 chat/AdDetector
 chat/AdWeights

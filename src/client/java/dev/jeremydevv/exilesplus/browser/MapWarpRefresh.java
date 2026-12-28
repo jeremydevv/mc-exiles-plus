@@ -178,6 +178,7 @@ final class MapWarpRefresh {
                 return;
             }
             if (!view.getMenu().getCarried().isEmpty()) { finish(true); return; }
+            if (!map.acceptWarpClick(destination)) { finish(true); return; }
             clicked = true;
             MapBrowser.notify(MapBrowser.Event.WARP_ACTION);
             turnDeadline = now + 2_000_000_000L;

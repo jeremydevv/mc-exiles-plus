@@ -67,7 +67,7 @@ Choose a pin or POI row to start a trail. **Enter** completes an ambiguous selec
 
 ## Mine warps
 
-Opening the world map requests the server’s warp list in the background. Hover a supported mine to see its listed gem cost. Right-click **Warp** to travel. Exiles+ checks the destination and amount against a fresh server listing, then activates that slot once. If the price changes, the map shows the updated cost for another click. A left-click selects a walking route.
+Opening the world map requests the server’s warp list in the background. Hover a supported mine to see its listed gem cost. Right-click **Warp** to travel. Exiles+ checks the destination and amount against a fresh server listing, then activates that slot once. If the price changes, the map shows the updated cost for another click. A left-click selects a walking route. For long trips, the preview can suggest an unlocked mine that saves at least 64 blocks of walking. It shows the server’s gem price and the estimated walk from the mine. Hold **R** for 0.9 seconds to accept the displayed price. Release early to cancel the hold or press **Esc** to walk instead. After a warp the trail still leads to the destination you selected.
 
 The server applies discounts, recent warp charges and permanent unlocks when it lists the price. [MineBounds travel guide](https://minebounds.com/wiki/travel)
 

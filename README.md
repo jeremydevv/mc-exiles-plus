@@ -39,6 +39,7 @@ Tap **M** for the Exiles+ menu. Choose **Edit GUI** to drag the minimap, pickaxe
 - **Move widgets** opens the same editor from **Minimap**, **Misc → Mine timers** or **Misc → Map counters → Move**. Drag a minimap, timer or progress counter. **Tab** selects the next widget, the arrow keys nudge it and **R** resets its position. Choose **Done** or press **Esc** to save.
 - **Navigation → World map** and **Points of interest** share [autocomplete](docs/poi-guide.md#search-the-map-and-poi-list) for places, mobs, items and blocks. Try `k mine` or `mob: crystal elk`. Use **↑/↓** and **Tab** or click a suggestion.
 - **World map** makes small groups of results easier to hit. Left-click a pin to preview a route and return to play. Opening the map reads warp prices from the server in the background. Hover a mine to see its gem price, then right-click to warp. Exiles+ checks that same destination and price again before submitting one click to the server. A changed price needs a new click.
+- **Warp shortcuts** can appear in the walking preview for a long trip. Check the gem price and remaining walking distance. Hold **R** for 0.9 seconds to take the shortcut or press **Esc** to walk. The trail keeps your original destination.
 - **Navigation → Points of interest** lets you pick a place or hide individual pins and groups. In the world, aim at a visible waypoint and middle-click to follow it. Select the same destination again to stop.
 - **Waypoints** controls marker range, size and fade. **Trail guide** controls the ground arrows.
 
