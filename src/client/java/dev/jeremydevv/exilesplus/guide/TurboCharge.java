@@ -17,6 +17,7 @@ public final class TurboCharge {
     private static final long ENTRANCE_MS = 240;
 
     private Component source;
+    private int threshold;
     private String percentage = "";
     private float intensity;
     private long started = -1;
@@ -43,19 +44,24 @@ public final class TurboCharge {
             reset();
             return;
         }
+        // Re-evaluate a cached bar when the threshold changes, after the gameplay gate.
+        if (threshold != style.turboThreshold()) {
+            threshold = style.turboThreshold();
+            source = null;
+        }
         for (Component message : messages) {
             if (message == source) return;
             Optional<String> signal = chargePercent(message);
             if (signal.isEmpty()) continue;
             source = message;
             double percent = Double.parseDouble(signal.get());
-            if (percent < 98 || percent > 100) {
+            if (percent < threshold || percent > 100) {
                 clearWarning();
                 return;
             }
             if (started < 0) started = nowMs;
             percentage = signal.get() + "%";
-            intensity = (float) (0.65 + (percent - 98) * 0.175);
+            intensity = threshold == 100 ? 1f : (float) (0.65 + 0.35 * (percent - threshold) / (100 - threshold));
             return;
         }
         reset();
