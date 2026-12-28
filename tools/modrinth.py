@@ -109,12 +109,12 @@ def artifact(source, loader="fabric"):
                     and len(mod["mods"]) == 1 and mod["mods"][0]["modId"] == "exiles_plus"
                     and mod["mods"][0]["version"] == number and "fabric.mod.json" not in archive.namelist(),
                     "Unexpected Forge metadata")
-    metadata = dict(name=f"Exiles+ {number}", version_number=number, changelog=notes,
+    metadata = dict(name=f"Exiles+ {number} ({loader.title()})", version_number=number, changelog=notes,
                     game_versions=supported, loaders=[loader], version_type=channel,
                     status="listed", featured=False, dependencies=[dict(project_id="P7dR8mSH", dependency_type="required")],
                     file_parts=["jar"], primary_file="jar")
     if loader == "forge":
-        metadata.update(name=f"Exiles+ {number} (Forge)", dependencies=[])
+        metadata["dependencies"] = []
     return jar, metadata, hashlib.sha512(jar.read_bytes()).hexdigest()
 
 
@@ -205,7 +205,10 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["verify"]:
         jar, _, digest = artifact(source)
         confirm_accepted_jar(jar)
+        forge, _, forge_digest = artifact(source, "forge")
+        confirm_accepted_jar(forge, "forge")
         output("digest", digest)
+        output("forge_digest", forge_digest)
     elif sys.argv[1:] == ["publish"]:
         publish(*artifact(source))
     else:

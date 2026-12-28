@@ -1,4 +1,4 @@
-"""Publish a verified player JAR after the production workflow's approval checks."""
+"""Publish both verified player JARs after the production workflow's approval checks."""
 import hashlib
 import json
 import os
@@ -35,29 +35,53 @@ def check_order(tags, releases, tag):
                 "Conflicting or later GitHub version")
 
 
-def publish(jar, metadata, digest):
+def publish(fabric, forge):
     sha = os.environ["GITHUB_SHA"]
     require(re.fullmatch("[a-f0-9]{40}", sha), "Expected production commit")
-    data = jar.read_bytes()
-    require(digest == os.environ["EXPECTED_SHA512"] == hashlib.sha512(data).hexdigest(),
-            "Artifact digest mismatch")
-    expected = "sha256:" + hashlib.sha256(data).hexdigest()
-    tag = "v" + metadata["version_number"]
+    _, metadata, _ = fabric
+    number = metadata["version_number"]
+    tag = "v" + number
     stable = metadata["version_type"] == "release"
-    fields = dict(tag_name=tag, target_commitish=sha, name=metadata["name"],
-                  body=metadata["changelog"], prerelease=not stable)
+    expected = {}
+    for (jar, details, digest), loader, variable in (
+        (fabric, "fabric", "EXPECTED_SHA512"), (forge, "forge", "EXPECTED_FORGE_SHA512")
+    ):
+        require(details["loaders"] == [loader] and details["version_number"] == number
+                and details["version_type"] == metadata["version_type"]
+                and details["game_versions"] == metadata["game_versions"], "Mismatched release pair")
+        data = jar.read_bytes()
+        require(digest == os.environ[variable] == hashlib.sha512(data).hexdigest(), "Artifact digest mismatch")
+        expected[jar.name] = (jar, len(data), "sha256:" + hashlib.sha256(data).hexdigest())
+    require(len(expected) == 2, "Expected distinct Fabric and Forge files")
 
-    def verify_release(release, allow_empty=False):
-        require(all(release[key] == value for key, value in fields.items()),
-                "Conflicting GitHub release metadata")
-        assets = release["assets"]
-        if allow_empty and release["draft"] and not assets:
-            return
-        require(len(assets) == 1, "Expected exactly one GitHub asset")
-        asset = assets[0]
-        require(asset["name"] == jar.name and asset["state"] == "uploaded"
-                and asset["size"] == len(data) and asset["digest"] == expected,
-                "GitHub asset mismatch")
+    def player_notes(details, loader):
+        heading = f"## Exiles+ {number} for {loader}\n"
+        notes, section, installation = details["changelog"].partition("\n### Installation\n")
+        require(notes.startswith(heading) and section and installation.strip()
+                and notes[len(heading):].strip(), "Missing release notes or installation instructions")
+        return notes[len(heading):].strip()
+
+    body = player_notes(metadata, "Fabric")
+    require(body == player_notes(forge[1], "Minecraft Forge"), "Loader change lists differ")
+    body += ("\n\n### Installation\n\nChoose **one** client JAR for Minecraft Java 26.4 or 26.4.1. "
+             "Remove the previous Exiles+ JAR from your mods folder before updating.\n\n"
+             f"- **Fabric** · `{fabric[0].name}` requires Fabric Loader 0.20.1 or later and the matching Fabric API.\n"
+             f"- **Forge** · `{forge[0].name}` uses Forge 67.0.8 for 26.4 or 68.0.2 for 26.4.1.")
+    fields = dict(tag_name=tag, target_commitish=sha, name=f"Exiles+ {number}", body=body, prerelease=not stable)
+
+    def verify_release(release, allow_partial=False):
+        require(all(release[key] == value for key, value in fields.items()), "Conflicting GitHub release metadata")
+        seen = set()
+        for asset in release["assets"]:
+            name = asset["name"]
+            require(name in expected and name not in seen, "Unexpected or duplicate GitHub asset")
+            _, size, digest = expected[name]
+            require(asset["state"] == "uploaded" and asset["size"] == size and asset["digest"] == digest,
+                    "GitHub asset mismatch")
+            seen.add(name)
+        if not (allow_partial and release["draft"]):
+            require(seen == set(expected), "Incomplete GitHub release")
+        return seen
 
     def inspect():
         tags, releases = listing("tags"), listing("releases")
@@ -70,17 +94,19 @@ def publish(jar, metadata, digest):
 
     tagged, release = inspect()
     if release:
-        verify_release(release, allow_empty=True)
+        verify_release(release, allow_partial=True)
         require(tagged or release["draft"], "Published release missing tag")
     if not tagged:
         api("git/refs", dict(ref="refs/tags/" + tag, sha=sha))
     if not release:
         release = api("releases", dict(fields, draft=True))
-        verify_release(release, allow_empty=True)
+        verify_release(release, allow_partial=True)
         require(release["draft"], "Expected draft release")
     route = "releases/" + str(release["id"])
-    if not release["assets"]:
-        subprocess.run(["gh", "release", "upload", tag, str(jar),
+    uploaded = verify_release(release, allow_partial=True)
+    missing = [str(jar) for name, (jar, _, _) in expected.items() if name not in uploaded]
+    if missing:
+        subprocess.run(["gh", "release", "upload", tag, *missing,
                         "--repo", "github.com/" + os.environ["GITHUB_REPOSITORY"]], check=True)
     tagged, remote = inspect()
     require(tagged and remote and remote["id"] == release["id"], "GitHub release changed")
@@ -100,4 +126,5 @@ def publish(jar, metadata, digest):
 
 
 if __name__ == "__main__":
-    publish(*artifact(Path("gradle.properties").read_text()))
+    source = Path("gradle.properties").read_text()
+    publish(artifact(source), artifact(source, "forge"))

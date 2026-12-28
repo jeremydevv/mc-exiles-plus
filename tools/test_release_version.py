@@ -4,13 +4,23 @@ import subprocess
 import tempfile
 import unittest
 
-from release_version import changes, check, next_version, prepare
+from release_version import changes, check, next_version, notes, prepare
 
 
 class ReleaseVersionTest(unittest.TestCase):
     def test_precedence_and_resets(self):
         for kinds, expected in [(("patch",), "0.2.2"), (("patch", "minor"), "0.3.0"), (("major", "minor"), "1.0.0")]:
             self.assertEqual(next_version("mod_version=0.2.1", [(k, "note") for k in kinds]), expected)
+
+    def test_matching_player_notes_and_separate_installation(self):
+        files = notes("0.3.0", [("patch", "Restore map prices."), ("minor", "Show shard totals.")])
+        fabric, forge = files[Path("releases/0.3.0.md")], files[Path("releases/forge/0.3.0.md")]
+        for body in (fabric, forge):
+            self.assertLess(body.index("Show shard totals."), body.index("Restore map prices."))
+            self.assertEqual(body.count("### Installation"), 1)
+        self.assertIn("Fabric API", fabric)
+        self.assertNotIn("Fabric API", forge)
+        self.assertIn("Forge 68.0.2", forge)
 
     def test_reject_invalid_input(self):
         for invalid in ["01.2.1", "0.2.1-beta.1"]:

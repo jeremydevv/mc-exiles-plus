@@ -6,7 +6,7 @@ Issue: #
 
 ## Local verification
 
-<!-- Copy the staged metadata for the current head. Keep this PR in draft until both Fabric checks pass and the owner has the summary and private clip. -->
+<!-- Copy the staged metadata for the current head. Keep this PR in draft until the release version and all Fabric and Forge checks pass and the owner has the summary and private clip. -->
 Tested commit:
 Player JAR SHA-256:
 Forge JAR SHA-256:
