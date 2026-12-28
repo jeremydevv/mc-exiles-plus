@@ -30,3 +30,9 @@ Review changed player classes and resources before updating the release allowlis
 Each new version promoted to main also uploads the smoke-tested JAR to CurseForge project 1910773 using the main-only `curseforge` environment. CurseForge moderates uploads. If the upload job fails, check the project's Files tab for the file before rerunning the failed job. A manual Release dispatch skips CurseForge to avoid resubmitting an existing version.
 
 Run `./tools/stage-public-release --forge` with Java 25 to stage the Forge JAR in `forge/build/public-release/`. The Forge workflow starts isolated clients for both supported Minecraft versions using one staged JAR. Add its digest to the production PR on a separate line beginning with `Forge JAR SHA-256:`. A reviewed promotion introducing the Forge edition or increasing the mod version publishes it to Modrinth and CurseForge. Supply Forge release notes under `releases/forge/<version>.md`.
+
+### Automatic version preparation
+
+For a player-facing PR, add one sentence to `releases/changes/<issue>.<kind>.md`. Choose `patch` for a compatible fix, `minor` for a compatible feature or deprecation, and `major` for a breaking public change. We use those same categories during 0.x development. Documentation and CI-only changes can omit a note.
+
+After a merge to dev, the **Release version** workflow calculates one stable version using the highest pending change, resets lower components, and prepares both loaders’ release notes on a release branch. Open the native PR from the workflow summary. Review the newest candidate if more changes land before merging. GitHub tests the version and notes on the PR. The owner then promotes dev to main through the usual release review. A version preparation alone does not publish either JAR.
