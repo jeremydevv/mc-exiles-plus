@@ -3,6 +3,7 @@ package dev.jeremydevv.exilesplus.browser;
 import dev.jeremydevv.exilesplus.GuideSession;
 import dev.jeremydevv.exilesplus.navigation.SurveyCorridor;
 import dev.jeremydevv.exilesplus.poi.PoiRepository;
+import dev.jeremydevv.exilesplus.poi.WikiPoi;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -39,8 +40,19 @@ public final class MapBrowser {
     public static boolean hasMatch(Screen screen) { return screen instanceof WikiScreen map && map.hasMatch(); }
 
     public static void open(Screen parent, GuideSession session) {
+        open(parent, session, null);
+    }
+
+    public static boolean openMine(Screen parent, GuideSession session, String pointId) {
+        var point = session.repository().view().catalog().get(pointId);
+        if (point == null || !(point.layer().equals("mines") || point.layer().equals("special"))) return false;
+        open(parent, session, point);
+        return true;
+    }
+
+    private static void open(Screen parent, GuideSession session, WikiPoi point) {
         var client = Minecraft.getInstance();
-        var map = new WikiScreen(parent, session);
+        var map = new WikiScreen(parent, session, point);
         client.gui.setScreen(map);
         MapWarpRefresh.start(client, session, map, null, -1);
         notify(Event.OPEN);
