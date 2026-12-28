@@ -121,6 +121,7 @@ public final class RoutePlanner {
             return null;
         }
 
+        double tolerance() { return tolerance; }
         int nodeLimit() { return task == null ? limit : workerLimit; }
         long workerNanos() { return time.get(); }
         long captureNanos() { return captureNanos; }

@@ -29,6 +29,7 @@ public final class WalkingGuide {
     private Position searchOrigin, searchGoal, routeGoal;
     private RoutePolicy routePolicy, searchPolicy;
     private boolean reachedLeg;
+    private double routeTolerance;
     private Position target;
     private Search search;
     private List<Position> anchored = List.of();
@@ -291,6 +292,7 @@ public final class WalkingGuide {
 
     private void accept(RoutePlanner.Result result, double x, double y, double z, boolean grounded) {
         int limit = search.nodeLimit();
+        double tolerance = search.tolerance();
         planWorker = search.workerNanos();
         lastExpanded = result.expanded();
         lastReached = result.reached();
@@ -299,6 +301,14 @@ public final class WalkingGuide {
         var prefix = anchored;
         anchored = List.of();
         var candidate = result.positions();
+        // A detached snapshot may accept a broader arrival ring around an
+        // obstructed pin. Recheck that evidence even if every edge still exists.
+        if (result.reached() && !terrain.isGoal(candidate.getLast(), searchGoal, tolerance)) {
+            stale++;
+            discardedPlans++;
+            delay = 0;
+            return;
+        }
         if (probing && !result.reached()) {
             // A partial path toward a far bank offers no evidence of a crossing.
             // The next search resumes the original surveyed bridge approach.
@@ -361,6 +371,7 @@ public final class WalkingGuide {
         finalFailures = 0;
         routePolicy = searchPolicy;
         reachedLeg = result.reached();
+        routeTolerance = tolerance;
         routeGoal = searchGoal;
         full = reachedLeg && routeGoal.equals(target);
         if (reachedLeg) corridor.advanced();
@@ -533,6 +544,10 @@ public final class WalkingGuide {
     }
 
     private void validateCurrent() {
+        if (reachedLeg && !terrain.isGoal(route.getLast(), routeGoal, routeTolerance)) {
+            full = reachedLeg = false;
+            replan();
+        }
         // Always check rendered steps and the exit. Amortize the rest of a long route.
         int end = checks++ % 4 == 0 ? route.size() : Math.min(step + VISIBLE + 1, route.size());
         int invalid = firstInvalid(route, step, end);
