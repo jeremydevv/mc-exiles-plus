@@ -67,6 +67,35 @@ class ShardBalanceTest {
         assertNull(balance.display());
     }
 
+    private static Component hud(String font, String text) {
+        var resource = new FontDescription.Resource(Identifier.parse("minebounds:" + font));
+        return Component.literal(text).withStyle(style -> style.withFont(resource));
+    }
+
+    @Test void readsMiddleAmountFromTheActualBossHudCurrencyBar() {
+        String digits = "hud_text_plain_h6_am606500";
+        var bar = Component.empty()
+                .append(hud("hud_glyphs_6", "\uefcd"))
+                .append(hud("hud", "\uf066"))
+                .append(hud(digits, "345K"))
+                .append(hud("hud", "\ue010"))
+                .append(hud(digits, "12.3K"))
+                .append(hud("hud", "\ue017"))
+                .append(hud(digits, "17"))
+                .append(hud("hud", "\uf06e"))
+                .append(hud("hud_glyphs_7", "\udb81\ude1b"));
+        balance.observe(bar);
+        assertEquals("≈12.3K", balance.display());
+        assertFalse(balance.exact());
+        balance.observe(Component.empty().append(bar).append(bar));
+        assertNull(balance.display());
+        balance.observe(Component.empty().append(hud("hud_glyphs_6", "\uefcd"))
+                .append(hud(digits, "345K")).append(hud("hud", "\ue010")).append(hud(digits, "12.3K")));
+        assertNull(balance.display());
+        balance.observe(Component.empty().append(Component.literal("\uefcd")).append(hud(digits, "345K 12.3K 17")));
+        assertNull(balance.display());
+    }
+
     @Test void reportsBoundsForCompactBalances() {
         balance.observe(Component.literal("Shards: 2K"));
         var quote = balance.upgrade(blast);

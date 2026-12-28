@@ -32,6 +32,7 @@ public final class ShardBalance {
 
     private record Amount(String display, long low, long high) {}
     private static final String NUMBER = "((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,18})(?:\\.[0-9]{1,3})?[KMBT]?)";
+    private static final Pattern HUD_NUMBER = Pattern.compile(NUMBER, Pattern.CASE_INSENSITIVE);
     private static final Pattern LABEL = Pattern.compile(
             "^(?:(?:your |current )?shards(?: balance)?|balance \\(shards\\))\\s*[:=]?\\s*" + NUMBER + "$",
             Pattern.CASE_INSENSITIVE);
@@ -65,10 +66,6 @@ public final class ShardBalance {
     public void poll(Minecraft client) {
         if (client.player == null || client.level == null) {
             reset();
-            return;
-        }
-        if (!client.options.keyPlayerList.isDown() && !(client.gui.screen() instanceof AbstractContainerScreen<?>)) {
-            update(null);
             return;
         }
         var overlay = (BossHealthOverlayAccess) client.gui.hud.getBossOverlay();
@@ -147,7 +144,9 @@ public final class ShardBalance {
 
     private static Amount parse(Component line) {
         String raw = line.getString();
-        if (raw.length() > 4096 || raw.indexOf('@') >= 0 || raw.indexOf('#') >= 0 || raw.indexOf('~') >= 0
+        if (raw.length() > 4096) return null;
+        if (raw.indexOf('\uefcd') >= 0) return currencyBar(line);
+        if (raw.indexOf('@') >= 0 || raw.indexOf('#') >= 0 || raw.indexOf('~') >= 0
                 || !(raw.indexOf('\ue903') >= 0 || raw.indexOf('ꑝ') >= 0
                 || raw.toLowerCase(Locale.ROOT).contains("shards"))) return null;
         var normalized = new StringBuilder();
@@ -179,6 +178,37 @@ public final class ShardBalance {
         String second = reverse.find() ? reverse.group(2) : null;
         if (first != null && second != null && !first.equals(second)) return null;
         return first != null ? amount(first) : second != null ? amount(second) : null;
+    }
+
+    // The boss HUD draws all three icons in one texture. The following three
+    // numeric runs are gems, shards and Minebucks, separated by HUD advances.
+    private static Amount currencyBar(Component line) {
+        var row = new StringBuilder();
+        line.visitWithoutResult((style, span) -> {
+            if (style.getFont() instanceof FontDescription.Resource font
+                    && font.id().getNamespace().equals("minebounds")) {
+                switch (font.id().getPath()) {
+                    case "hud_glyphs_6" -> {
+                        if (span.indexOf('\uefcd') >= 0) row.append('@');
+                        else row.append('!');
+                    }
+                    case "hud" -> row.append(' ');
+                    case "hud_text_plain_h6_am606500" -> row.append(span);
+                    default -> row.append('!');
+                }
+            } else row.append('!');
+            return Optional.empty();
+        }, Style.EMPTY);
+        int start = row.indexOf("@");
+        if (start < 0 || row.lastIndexOf("@") != start) return null;
+        int end = row.indexOf("!", start);
+        String fields = row.substring(start + 1, end < 0 ? row.length() : end).strip();
+        String[] values = fields.split("\\s+");
+        if (values.length != 3) return null;
+        for (String value : values) {
+            if (!HUD_NUMBER.matcher(value).matches()) return null;
+        }
+        return amount(values[1]);
     }
 
     private static Amount amount(String value) {
