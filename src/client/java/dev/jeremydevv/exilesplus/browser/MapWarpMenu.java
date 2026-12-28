@@ -20,6 +20,8 @@ import net.minecraft.world.phys.Vec3;
 final class MapWarpMenu {
     private static final Identifier RANK_FONT = Identifier.fromNamespaceAndPath("minebounds", "letter_rank");
     private static final Identifier GLYPH_FONT = Identifier.fromNamespaceAndPath("nexo", "glyphs");
+    private static final Identifier GLYPH_TABLE = Identifier.fromNamespaceAndPath("nexo", "font/glyphs.json");
+    private MapWarpPrices.Glyphs glyphs = MapWarpPrices.Glyphs.EMPTY;
     private final Map<String, MapWarp.Offer> offers = new HashMap<>();
     private boolean complete;
     private ClientLevel level;
@@ -28,6 +30,7 @@ final class MapWarpMenu {
     private boolean namedMenu, confirmedPage, newVisit;
     private boolean refreshing;
     private int revision = -1;
+    private long changedAt;
     private ItemStack[] items = new ItemStack[0];
 
     MapWarp.Offer offer(String key) {
@@ -36,6 +39,22 @@ final class MapWarpMenu {
     }
 
     void completeVisit() { complete = true; }
+
+    void loadGlyphs(net.minecraft.server.packs.resources.ResourceManager resources) {
+        var next = MapWarpPrices.Glyphs.EMPTY;
+        for (var resource : resources.getResourceStack(GLYPH_TABLE)) {
+            try (var reader = resource.openAsReader()) {
+                next = next.overlay(MapWarpPrices.Glyphs.read(reader));
+            } catch (java.io.IOException | RuntimeException ignored) {
+                // Without a readable table only explicit text labels can identify a mine.
+                next = MapWarpPrices.Glyphs.EMPTY;
+            }
+        }
+        if (!next.equals(glyphs)) clear();
+        glyphs = next;
+    }
+
+    boolean namedMenu(String title) { return glyphs.namedMenu(title); }
 
     private void clearOffers() {
         offers.clear();
@@ -104,7 +123,7 @@ final class MapWarpMenu {
             newVisit = !refreshing && (screen == null || !confirmedPage);
             confirmedPage = false;
             screen = current;
-            namedMenu = MapWarpPrices.menu(current.getTitle().getString());
+            namedMenu = glyphs.menu(current.getTitle().getString());
             if (origin == null) origin = player.position();
             revision = -1;
             items = new ItemStack[current.getMenu().slots.size()];
@@ -122,6 +141,7 @@ final class MapWarpMenu {
             }
         }
         if (!changed && !force) return;
+        if (changed) changedAt = System.nanoTime();
         revision = menu.getStateId();
         if (!namedMenu && !hasRankIcon()) {
             confirmedPage = false;
@@ -135,16 +155,28 @@ final class MapWarpMenu {
             var stack = items[index];
             if (stack == null || stack.isEmpty()) continue;
             var lore = stack.get(DataComponents.LORE);
-            if (lore == null) continue;
+            if (lore == null) {
+                var name = stack.getHoverName();
+                if (rankLetter(name) != null || MapWarpPrices.key(name.getString(), java.util.List.of(), glyphs) != null)
+                    page.incomplete = true;
+                continue;
+            }
             var name = stack.getHoverName();
             var rank = rankLetter(name);
             var lines = lore.lines().stream().map(MapWarpMenu::currentText).toList();
-            var key = MapWarpPrices.key(name.getString(), lines);
+            var key = MapWarpPrices.key(name.getString(), lines, glyphs);
             if (rank != null) {
-                if (key != null && !rank.equals(key)) continue;
-                key = MapWarpPrices.key(rank + " Mine", lines);
+                if (key != null && !rank.equals(key)) {
+                    page.incomplete = true;
+                    continue;
+                }
+                key = MapWarpPrices.key(rank + " Mine", lines, glyphs);
             }
-            if (key == null) continue;
+            if (key == null) {
+                if (rank != null || MapWarpPrices.listedPrice(lines).isPresent()
+                        || MapWarpPrices.blocked(lines) != MapWarp.Status.UNKNOWN) page.incomplete = true;
+                continue;
+            }
             var price = MapWarpPrices.listedPrice(key, lines);
             if (rank != null && price.isPresent()) verifiedRankEntry = true;
             // Two different listings for the same destination cannot establish an exact price.
@@ -160,6 +192,11 @@ final class MapWarpMenu {
         offers.putAll(page.offers);
     }
 
+    boolean settled(long now) {
+        // A chest can receive the first listing and the remaining slots in separate packets.
+        return confirmedPage && now - changedAt >= 150_000_000L;
+    }
+
     java.util.Set<String> pageKeys() { return java.util.Set.copyOf(liveSlots.offers.keySet()); }
 
     private Listings liveSlots = new Listings();
@@ -167,6 +204,13 @@ final class MapWarpMenu {
     static final class Listings {
         private final Map<String, MapWarp.Offer> offers = new HashMap<>();
         private final Map<String, Integer> slots = new HashMap<>();
+
+        private boolean incomplete;
+
+        boolean complete(boolean first, int previous) {
+            if (incomplete || offers.isEmpty() || (first ? previous != -1 : previous < 0)) return false;
+            return offers.values().stream().noneMatch(offer -> offer.status() == MapWarp.Status.UNKNOWN);
+        }
 
         static boolean serverSlot(Object container, Object inventory) {
             return container != inventory;
@@ -202,6 +246,11 @@ final class MapWarpMenu {
         return confirmedPage ? liveSlots.exact(key, expected) : -1;
     }
 
+    boolean completePage(AbstractContainerScreen<?> view, boolean first) {
+        return confirmedPage && namedMenu(view.getTitle().getString())
+                && liveSlots.complete(first, page(view, false));
+    }
+
     int page(AbstractContainerScreen<?> view, boolean next) {
         if (view != screen || !confirmedPage) return -1;
         int result = -1;
@@ -227,11 +276,11 @@ final class MapWarpMenu {
         return false;
     }
 
-    private static String rankLetter(Component name) {
+    private String rankLetter(Component name) {
         return name.visit((style, text) -> {
             if (style.getFont() instanceof FontDescription.Resource font) {
                 if (font.id().equals(GLYPH_FONT) && text.length() == 1)
-                    return Optional.ofNullable(MapWarpPrices.glyphRank(text.charAt(0)));
+                    return Optional.ofNullable(glyphs.rank(text.charAt(0)));
                 if (!font.id().equals(RANK_FONT)) return Optional.empty();
                 String rank = text.strip().toLowerCase(java.util.Locale.ROOT);
                 if (rank.length() == 1 && rank.charAt(0) >= 'a' && rank.charAt(0) <= 'z') return Optional.of(rank);

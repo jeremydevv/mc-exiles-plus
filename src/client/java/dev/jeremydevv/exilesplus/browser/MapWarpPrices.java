@@ -1,6 +1,10 @@
 package dev.jeremydevv.exilesplus.browser;
 
+import com.google.gson.JsonParser;
+import java.io.Reader;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.OptionalLong;
 import java.util.regex.Pattern;
@@ -43,16 +47,71 @@ public final class MapWarpPrices {
 
     // The server composes the mine/special background and offset using several fonts.
     private static final String SPACING = "[\uE101-\uE10A\uE110\uE112-\uE119\uE120-\uE12A\uE153-\uE158\uE201\uAA92 ]*";
-    private static final Pattern WARP_BACKGROUND = Pattern.compile(SPACING + "[\uA991\uA992]" + SPACING);
+    record Glyphs(Map<Character, String> icons) {
+        static final Glyphs EMPTY = new Glyphs(Map.of());
 
-    static boolean namedMenu(String title) {
-        String label = clean(title);
-        return MENU.matcher(label).matches() || WARP_BACKGROUND.matcher(label).matches();
+        static Glyphs read(Reader source) {
+            var icons = new HashMap<Character, String>();
+            var providers = JsonParser.parseReader(source).getAsJsonObject().getAsJsonArray("providers");
+            for (var element : providers) {
+                var provider = element.getAsJsonObject();
+                if (!provider.has("chars")) continue;
+                var file = provider.has("file") ? provider.get("file").getAsString() : "";
+                var chars = new StringBuilder();
+                for (var row : provider.getAsJsonArray("chars")) chars.append(row.getAsString());
+                if (file.equals("minebounds:ranks/prison_ranks.png") && chars.length() == 26) {
+                    for (int i = 0; i < chars.length(); i++)
+                        add(icons, chars.charAt(i), String.valueOf((char) ('a' + i)));
+                } else if (chars.length() == 1) {
+                    String key = switch (file) {
+                        case "minebounds:gui/warps/mine_warps_gui.png" -> "mines";
+                        case "minebounds:gui/warps/special_warps_gui.png" -> "special";
+                        case "minebounds:gui/sprites/hud/locator_bar_dot/deadlands.png" -> "deadlands";
+                        case "minebounds:gui/sprites/hud/locator_bar_dot/delves.png" -> "delve";
+                        case "minebounds:gui/sprites/hud/locator_bar_dot/echo.png" -> "echo";
+                        case "minebounds:gui/sprites/hud/locator_bar_dot/spawn.png" -> "spawn";
+                        default -> null;
+                    };
+                    add(icons, chars.charAt(0), key == null ? "" : key);
+                } else {
+                    for (int i = 0; i < chars.length(); i++) add(icons, chars.charAt(i), "");
+                }
+            }
+            return new Glyphs(Map.copyOf(icons));
+        }
+
+        Glyphs overlay(Glyphs higher) {
+            var merged = new HashMap<>(icons);
+            merged.putAll(higher.icons);
+            return new Glyphs(Map.copyOf(merged));
+        }
+
+        private static void add(Map<Character, String> icons, char glyph, String key) {
+            // Minecraft uses the first provider within a pack and the highest-priority pack.
+            icons.putIfAbsent(glyph, key);
+        }
+
+        String rank(char glyph) {
+            String key = icons.get(glyph);
+            return key != null && key.length() == 1 ? key : null;
+        }
+
+        boolean namedMenu(String title) {
+            String label = clean(title);
+            if (MENU.matcher(label).matches()) return true;
+            String token = label.replaceAll(SPACING, "");
+            if (token.length() != 1) return false;
+            String key = icons.get(token.charAt(0));
+            return "mines".equals(key) || "special".equals(key);
+        }
+
+        boolean menu(String title) {
+            return namedMenu(title) || CUSTOM_TITLE.matcher(clean(title)).matches();
+        }
     }
 
     public static boolean menu(String title) {
-        String label = clean(title);
-        return namedMenu(title) || CUSTOM_TITLE.matcher(label).matches();
+        return Glyphs.EMPTY.menu(title);
     }
 
     static boolean navigation(String name, List<String> lore, boolean next) {
@@ -107,25 +166,16 @@ public final class MapWarpPrices {
     }
 
     // The pack's prison_ranks bitmap assigns consecutive glyphs to A through Z.
-    static String glyphRank(char glyph) {
-        return glyph >= '\uA8F2' && glyph <= '\uA90B'
-                ? String.valueOf((char) ('a' + glyph - '\uA8F2')) : null;
-    }
-
-    private static String destination(String line) {
-        if (line.length() > 1) {
-            String rank = glyphRank(line.charAt(0));
-            if (rank != null && line.substring(1).strip().equals("mine")) return rank;
+    private static String destination(String line, Glyphs glyphs) {
+        if (line.isEmpty()) return null;
+        String iconKey = glyphs.icons.get(line.charAt(0));
+        if ("".equals(iconKey)) iconKey = null;
+        if (iconKey != null) {
+            line = line.substring(1).strip();
+            if (iconKey.length() == 1 && line.equals("mine")) return iconKey;
         }
-        // Match the icon to its label so a conflicting name cannot select another warp.
-        if (line.equals("wardenfall") || line.equals("\uA91F wardenfall")) return "spawn";
-        String iconKey = line.isEmpty() ? null : switch (line.charAt(0)) {
-            case '\uA91C' -> "deadlands";
-            case '\uA91D' -> "delve";
-            case '\uA91E' -> "echo";
-            default -> null;
-        };
-        var match = DESTINATION.matcher(iconKey == null ? line : line.substring(1).strip());
+        if (line.equals("wardenfall")) return iconKey == null || iconKey.equals("spawn") ? "spawn" : null;
+        var match = DESTINATION.matcher(line);
         if (!match.matches()) return null;
         for (int i = 1; i <= match.groupCount(); i++) {
             String key = match.group(i);
@@ -135,11 +185,15 @@ public final class MapWarpPrices {
     }
 
     public static String key(String name, List<String> lore) {
-        String key = destination(clean(name));
+        return key(name, lore, Glyphs.EMPTY);
+    }
+
+    static String key(String name, List<String> lore, Glyphs glyphs) {
+        String key = destination(clean(name), glyphs);
         for (String line : lore) {
             String label = clean(line);
             if (label.length() == 1) continue;
-            String candidate = destination(label);
+            String candidate = destination(label, glyphs);
             if (candidate == null) continue;
             if (key != null && !key.equals(candidate)) return null;
             key = candidate;

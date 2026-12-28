@@ -33,6 +33,7 @@ final class MapWarpRefresh {
     private AbstractContainerScreen<?> view;
     private Set<String> turningFrom;
     private boolean abandoned, restoring, clicked;
+    private boolean complete = true;
     private Screen returnScreen;
     private long turnDeadline;
     // setScreen removes the map before installing the server screen. Cover that one transition.
@@ -126,7 +127,7 @@ final class MapWarpRefresh {
         var incoming = screen instanceof AbstractContainerScreen<?> container && player.containerMenu == container.getMenu()
                 ? container : null;
         if (abandoned) {
-            if (incoming != null && (MapWarpPrices.namedMenu(incoming.getTitle().getString()) || MapWarp.menu.inspect(client, incoming))) {
+            if (incoming != null && (MapWarp.menu.namedMenu(incoming.getTitle().getString()) || MapWarp.menu.inspect(client, incoming))) {
                 player.closeContainer();
                 if (client.gui.screen() == null && returnScreen != null) client.gui.setScreen(returnScreen);
                 drop();
@@ -142,7 +143,7 @@ final class MapWarpRefresh {
         if (incoming != null) {
             // This is the container that replaced our map while its own /warps request was outstanding.
             // Screen ownership is independent of the title font and of when the server fills the slots.
-            if (!(incoming.getMenu() instanceof ChestMenu) && !MapWarpPrices.namedMenu(incoming.getTitle().getString())
+            if (!(incoming.getMenu() instanceof ChestMenu) && !MapWarp.menu.namedMenu(incoming.getTitle().getString())
                     && !MapWarp.menu.inspect(client, incoming)) {
                 drop();
                 return;
@@ -167,7 +168,7 @@ final class MapWarpRefresh {
             finish(true);
             return;
         }
-        if (!MapWarp.menu.inspect(client, view)) return;
+        if (!MapWarp.menu.inspect(client, view) || !MapWarp.menu.settled(now)) return;
         var keys = MapWarp.menu.pageKeys();
         if (turningFrom != null && turningFrom.equals(keys)) {
             if (now >= turnDeadline) finish(true);
@@ -194,7 +195,8 @@ final class MapWarpRefresh {
             return;
         }
         int next = MapWarp.menu.page(view, true);
-        if (next == -1 && !keys.isEmpty() && view.getMenu().getCarried().isEmpty()) {
+        complete &= MapWarp.menu.completePage(view, pages.isEmpty());
+        if (next == -1 && complete && view.getMenu().getCarried().isEmpty()) {
             MapWarp.menu.completeVisit();
         }
         if (next < 0 || !view.getMenu().getCarried().isEmpty() || pages.size() >= 12 || !pages.add(keys)) {

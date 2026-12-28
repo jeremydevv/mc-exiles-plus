@@ -20,6 +20,10 @@ public final class MapBrowser {
         if (listener != null) listener.accept(event);
     }
 
+    public static void reloadWarps(net.minecraft.server.packs.resources.ResourceManager resources) {
+        MapWarp.menu.loadGlyphs(resources);
+    }
+
     public static void disconnect(Minecraft client) {
         MapWarpRefresh.disconnect();
         MapWarp.menu.clear();
