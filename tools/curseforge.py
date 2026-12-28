@@ -1,10 +1,13 @@
 """Submit one verified player JAR to the Exiles Plus CurseForge project."""
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
+import sys
 
-from modrinth import artifact, require
+from modrinth import artifact, github, require
 
 API = "https://minecraft.curseforge.com/api"
 PROJECT = 1910773
@@ -40,16 +43,53 @@ def request(token, route, *, jar=None, data=None):
         raise SystemExit(f"{failure} (invalid JSON, HTTP {status})") from None
 
 
+def positive(value):
+    return type(value) is int and value > 0
+
+
+def category(item):
+    value = item.get("gameVersionTypeID", item.get("gameVersionTypeId"))
+    return value if positive(value) else None
+
+
+def candidates(versions, name):
+    rows = [v for v in versions if isinstance(v, dict) and positive(v.get("id"))]
+    labels = {name}
+    if re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", name):
+        labels.add("Minecraft " + name)
+    return [v for v in rows if isinstance(v.get("name"), str) and v["name"].strip() in labels]
+
+
+def version_ids(versions, names):
+    # Both supported Java releases are in the 26.4 group. A label can also be
+    # present in an unrelated group, so never take the first match by position.
+    groups = [candidates(versions, name) for name in names]
+    if any(len({v["id"] for v in group}) != 1 for group in groups):
+        common = set.intersection(*[{category(v) for v in group} - {None} for group in groups])
+        if len(common) == 1 and all(category(v) for group in groups for v in group):
+            groups = [[v for v in group if category(v) in common] for group in groups]
+    result = []
+    for name, group in zip(names, groups):
+        ids = {v["id"] for v in group}
+        require(len(ids) == 1, f"Expected one CurseForge version ID for {name}, found {len(ids)}")
+        result.append(ids.pop())
+    return result
+
+
+def report_catalog(versions):
+    # Restrict diagnostics to known public labels and numeric identifiers.
+    for name in ("Client", "Fabric", "Forge", "26.4", "26.4.1"):
+        matches = candidates(versions, name)
+        values = [f"{row['id']} (group {category(row) or 'unknown'})" for row in matches[:10]]
+        print(f"CurseForge {name}: {len(matches)} matches", *values, flush=True)
+
+
 def metadata(release, versions):
     loader, = release["loaders"]
     require(loader in ("fabric", "forge"), "Unexpected loader")
     require(isinstance(versions, list), "Invalid CurseForge version catalog")
-    ids = []
-    for name in ["Client", loader.title(), *release["game_versions"]]:
-        found = {v.get("id") for v in versions if isinstance(v, dict)
-                 and v.get("name") == name and type(v.get("id")) is int and v["id"] > 0}
-        require(len(found) == 1, f"Expected one CurseForge version ID for {name}")
-        ids.append(found.pop())
+    ids = version_ids(versions, ["Client"]) + version_ids(versions, [loader.title()])
+    ids.extend(version_ids(versions, release["game_versions"]))
     require(len(ids) == len(set(ids)), "Overlapping CurseForge version IDs")
     result = {
         "displayName": f"Exiles+ {release['version_number']} ({loader.title()})",
@@ -63,13 +103,51 @@ def metadata(release, versions):
     return result
 
 
+def verify_recovery():
+    """A manual submission must reproduce the two public release assets."""
+    source = Path("gradle.properties").read_text()
+    builds = [artifact(source, loader) for loader in ("fabric", "forge")]
+    tag = "v" + builds[0][1]["version_number"]
+    release = github("releases/tags/" + tag)
+    target = github("git/ref/tags/" + tag)["object"]
+    require(not release["draft"] and not release["prerelease"] and release["tag_name"] == tag
+            and target["type"] == "commit" and target["sha"] == release["target_commitish"]
+            and re.fullmatch("[a-f0-9]{40}", target["sha"]), "Expected a published stable release")
+    subprocess.run(["git", "merge-base", "--is-ancestor", target["sha"], "HEAD"], check=True)
+    assets = release["assets"]
+    require(len(assets) == 2, "Expected two published JARs")
+    for jar, details, _ in builds:
+        data = jar.read_bytes()
+        require("v" + details["version_number"] == tag and details["version_type"] == "release"
+                and any(a["name"] == jar.name and a["state"] == "uploaded" and a["size"] == len(data)
+                        and a["digest"] == "sha256:" + hashlib.sha256(data).hexdigest() for a in assets),
+                "Reviewed build differs from its published GitHub asset")
+        folder = "forge/" if details["loaders"] == ["forge"] else ""
+        path = "releases/" + folder + details["version_number"] + ".md"
+        subprocess.run(["git", "diff", "--exit-code", "--quiet", target["sha"], "HEAD", "--", path], check=True)
+    print("Verified both public JARs and their tagged changelogs", tag)
+
+
 def main():
     jar, release, digest = artifact(Path("gradle.properties").read_text(), os.environ.get("RELEASE_LOADER", "fabric"))
     require(digest == os.environ["EXPECTED_SHA512"], "Release digest mismatch")
+    recovery = os.environ.get("CURSEFORGE_RECOVERY", "")
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        require(recovery in ("check", *release["loaders"]), "Expected an explicit CurseForge recovery mode")
+    else:
+        require(not recovery, "Unexpected CurseForge recovery mode")
     token = os.environ["CURSEFORGE_TOKEN"]
     require(token and token.isascii() and token.isprintable() and not any(c.isspace() for c in token),
             "Invalid upload credential")
     versions = request(token, "/game/versions")
+    require(isinstance(versions, list), "Invalid CurseForge version catalog")
+    report_catalog(versions)
+    if recovery == "check":
+        for loader in ("fabric", "forge"):
+            info = metadata(dict(release, loaders=[loader]), versions)
+            print(f"Verified {loader} tags", *info["gameVersions"])
+        print("Read-only check complete. No file submitted.")
+        return
     data = metadata(release, versions)
     print("Verified CurseForge version IDs:", *data["gameVersions"], flush=True)
     response = request(token, f"/projects/{PROJECT}/upload-file", jar=jar, data=data)
@@ -79,4 +157,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["verify-recovery"]:
+        verify_recovery()
+    elif not sys.argv[1:]:
+        main()
+    else:
+        raise SystemExit("Unexpected arguments")
