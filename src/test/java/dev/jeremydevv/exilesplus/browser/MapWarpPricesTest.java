@@ -49,6 +49,13 @@ class MapWarpPricesTest {
         assertNull(MapWarpPrices.key("\uA91D Echo Mines", List.of()));
     }
 
+    @Test void readsTheFinalGemPriceWithAnInlineFrequencyPenalty() {
+        var lore = List.of("ᴘʀɪᴄᴇ:\uE114\uA45B2,728 (ꜰʀᴇǫᴜᴇɴᴄʏ ᴘᴇɴᴀʟᴛʏ 2x)",
+                "ᴅɪꜱᴛᴀɴᴄᴇ:\uE114272 ʙʟᴏᴄᴋꜱ", "→\uE114ʟᴇꜰᴛ-ᴄʟɪᴄᴋ ᴛᴏ ᴡᴀʀᴘ");
+        assertEquals(OptionalLong.of(2728), MapWarpPrices.listedPrice("a", lore));
+        assertTrue(MapWarpPrices.cost(List.of("Frequency penalty 2x")).isEmpty());
+    }
+
     @Test void readsTheFreeWardenfallListingWithoutADistance() {
         var lore = List.of("Return to Wardenfall.", "ᴘʀɪᴄᴇ:\uE114Free", "→\uE114ʟᴇꜰᴛ-ᴄʟɪᴄᴋ ᴛᴏ ᴡᴀʀᴘ");
         var key = MapWarpPrices.key("\uA91F ᴡᴀʀᴅᴇɴꜰᴀʟʟ", lore);

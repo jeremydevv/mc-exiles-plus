@@ -14,13 +14,14 @@ public final class MapWarpPrices {
             "(?:(?:warp to|destination:|warp:|waystone:?) )?"
             + "(?:(?:mine:? )?([a-z])(?: mine)?|(echo|delve)(?: mines?)?|(deadlands))(?: waystone)?");
     private static final String NUMBER = "(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)";
+    private static final String PENALTY = "(?: +\\(frequency penalty [0-9]+(?:\\.[0-9]+)?x\\))?";
     private static final Pattern PRICE = Pattern.compile(
             "(?:(?:final|total|current) )?(?:warp (?:cost|price)|cost(?: to warp)?|price) *[:=-] *"
-            + "(?:free|(" + NUMBER + ") gems?)");
+            + "(?:free|(" + NUMBER + ") gems?)" + PENALTY);
     // MineBounds can render a single Unicode character as a custom gem or click icon.
     // The exact Price, Distance and warp-action fields identify these resource-pack listings.
     private static final Pattern ICON_PRICE = Pattern.compile(
-            "price: *(?:(?:[^\\p{ASCII}\\p{N}\\s]\\uFE0F?) *)?(" + NUMBER + ")");
+            "price: *(?:(?:[^\\p{ASCII}\\p{N}\\s]\\uFE0F?) *)?(" + NUMBER + ")" + PENALTY);
     private static final Pattern WARP_ACTION = Pattern.compile(
             "(?:[^\\p{ASCII}\\p{N}]|[> -])*left[- ‑]click to warp[.!]?");
     private static final Pattern FORMATTING = Pattern.compile("(?i)§[0-9a-fk-orx]");
