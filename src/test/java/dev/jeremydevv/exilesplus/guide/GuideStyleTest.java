@@ -98,6 +98,25 @@ class GuideStyleTest {
         assertEquals(prefs.get(), reopened.get());
     }
 
+    @Test void turboThresholdPersistsAndRejectsInvalidValues(@TempDir Path directory) throws Exception {
+        var prefs = new StylePreferences(directory);
+        prefs.sync();
+        assertEquals(98, prefs.get().turboThreshold());
+        prefs.change(prefs.get().withTurboThreshold(42).toggleArrow().toggleTurboDismiss().withFade(90));
+        prefs.sync();
+        var reopened = new StylePreferences(directory);
+        reopened.sync();
+        assertEquals(42, reopened.get().turboThreshold());
+        var file = directory.resolve("config/exiles-plus/appearance.json");
+        String valid = Files.readString(file);
+        for (String invalid : new String[]{"0", "101", "99.5", "\"50\"", "null"}) {
+            Files.writeString(file, valid.replace("\"turboThreshold\":42", "\"turboThreshold\":" + invalid));
+            reopened.sync();
+            assertTrue(reopened.problem());
+            assertEquals(42, reopened.get().turboThreshold());
+        }
+    }
+
     @Test void preferencesRoundTripAndKeepLastGoodSnapshot(@TempDir Path directory) throws Exception {
         var prefs = new StylePreferences(directory);
         var custom = new GuideStyle(66, 123, false);
