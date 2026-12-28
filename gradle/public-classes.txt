@@ -134,8 +134,10 @@ opening/OpeningCatalog
 opening/OpeningMotion
 opening/OpeningObserver
 opening/OpeningReel
+pickaxe/EnchantCosts
 pickaxe/PickaxeCatalog
 pickaxe/PickaxeReader
+pickaxe/ShardBalance
 poi/CollectibleJourney
 poi/CollectibleKind
 poi/CollectibleMatch

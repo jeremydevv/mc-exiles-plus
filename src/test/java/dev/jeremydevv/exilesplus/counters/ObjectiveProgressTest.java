@@ -17,8 +17,27 @@ class ObjectiveProgressTest {
         assertEquals("Weathered  640/1,280 · 50%", ObjectiveProgress.read(WEATHERED, List.of("Blocks: 640 / 1,280")));
         assertEquals("Weathered  0/1,550 · 0%", ObjectiveProgress.read(WEATHERED, List.of("0 / 1,550 blocks")));
         assertEquals("Scholar  2,310/2,310 · 100%", ObjectiveProgress.read(SCHOLAR, List.of("2,310 / 2,310")));
-        assertEquals("Elder  11,999/12,000 · 99.9%", ObjectiveProgress.read(ELDER, List.of("Mine 12,000 Andesite", "Progress: 11,999")));
+        assertEquals("Elder · Andesite  11,999/12,000 · 99.9%", ObjectiveProgress.read(ELDER, List.of("Mine 12,000 Andesite", "Progress: 11,999")));
         assertEquals("Jeweller  333/1,500 · 22.2%", ObjectiveProgress.read(JEWELLER, List.of("Mine 1,500 blocks", "1,167 blocks remaining")));
+    }
+
+    @Test void readsTheElderMaterialAcrossObjectiveFormatsAndStopsAtRewards() {
+        // Observed layout of a carried Elder map; counts here are synthetic.
+        assertEquals("Elder · Coal Ore  0/1,500 · 0%", ObjectiveProgress.read(ELDER, List.of(
+                "Treasure map and claim your rewards!", "Mine Coal Ore\ue1190%", "ꥭ", "0\ue1191,500",
+                "Common  Uncommon  Rare  Ultra Rare", "Medium Shard Bag (1/5)")));
+        assertEquals("Elder · Lapis Lazuli Ore  125/500 · 25%", ObjectiveProgress.read(ELDER, List.of(
+                "Mine Lapis Lazuli Ore\ue11925%", "\ue101", "125\ue119500", "Rewards", "Gold Ore")));
+        assertEquals("Elder · Block of Raw Gold  50%", ObjectiveProgress.read(ELDER,
+                List.of("Block of Raw Gold\ue11950%")));
+        assertEquals("Elder · Coal Ore  Ready to claim", ObjectiveProgress.read(ELDER,
+                List.of("Target Block: §3Coal Ore", "Ready to claim", "Rare rewards", "Iron Ore")));
+        assertEquals("Elder · End Stone  0/100 · 0%", ObjectiveProgress.read(ELDER,
+                List.of("Mine Blocks\ue1190%", "0\ue119100", "Block Type: End Stone", "Rewards", "Gold Ore")));
+        assertEquals("Elder  45%", ObjectiveProgress.read(ELDER,
+                List.of("Mine Blocks: 45%", "Rewards", "Mine Diamond Ore: 50%", "50 / 100")));
+        assertEquals("Standard  45%", ObjectiveProgress.read(STANDARD,
+                List.of("Mine Blocks: 45%", "Target Block: Andesite")));
     }
 
     @Test void readsLiveMapColumnsUnderThePercentageAndIgnoresRewardInventory() {

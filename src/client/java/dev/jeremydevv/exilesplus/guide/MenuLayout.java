@@ -26,7 +26,11 @@ record MenuLayout(Box panel) {
     }
 
     static MenuLayout misc(int width, int height) {
-        return centered(width, height, 284, HEADER + 6 * 36 + 7 * GAP, BACK_GUTTER, 0);
+        return centered(width, height, 284, HEADER + 5 * 36 + 6 * GAP, BACK_GUTTER, 0);
+    }
+
+    static MenuLayout turbo(int width, int height) {
+        return centered(width, height, 284, HEADER + 3 * 36 + 4 * GAP, BACK_GUTTER, 0);
     }
 
     static MenuLayout navigation(int width, int height) {
