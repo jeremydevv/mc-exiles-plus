@@ -174,18 +174,25 @@ final class MapWarpRefresh {
             int slot = MapWarp.menu.slot(client, view, destination, expected);
             if (slot < 0) {
                 MapWarp.changed(MapWarp.key(destination));
+                var offer = MapWarp.offer(destination);
+                if (!offer.direct()) client.gui.hud.setOverlayMessage(
+                        net.minecraft.network.chat.Component.literal(offer.warning()), false);
                 finish(true);
                 return;
             }
             if (!view.getMenu().getCarried().isEmpty()) { finish(true); return; }
-            if (!map.acceptWarpClick(destination)) { finish(true); return; }
-            clicked = true;
-            MapBrowser.notify(MapBrowser.Event.WARP_ACTION);
-            turnDeadline = now + 2_000_000_000L;
-            click(slot);
+            if (!dispatch(slot, () -> map.acceptWarpClick(destination), index -> {
+                clicked = true;
+                MapBrowser.notify(MapBrowser.Event.WARP_ACTION);
+                turnDeadline = now + 2_000_000_000L;
+                click(index);
+            })) finish(true);
             return;
         }
         int next = MapWarp.menu.page(view, true);
+        if (next == -1 && !keys.isEmpty() && view.getMenu().getCarried().isEmpty()) {
+            MapWarp.menu.completeVisit();
+        }
         if (next < 0 || !view.getMenu().getCarried().isEmpty() || pages.size() >= 12 || !pages.add(keys)) {
             finish(true);
             return;
@@ -193,6 +200,12 @@ final class MapWarpRefresh {
         turningFrom = keys;
         turnDeadline = now + 1_200_000_000L;
         click(next);
+    }
+
+    static boolean dispatch(int slot, java.util.function.BooleanSupplier accepted, java.util.function.IntConsumer click) {
+        if (slot < 0 || !accepted.getAsBoolean()) return false;
+        click.accept(slot);
+        return true;
     }
 
     private void click(int slot) {

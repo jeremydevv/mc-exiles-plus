@@ -27,7 +27,7 @@ final class MapWarpShortcut {
     static Suggestion choose(MapGround map, List<Candidate> offers, WikiPoi goal, double x, double z) {
         double walk = Math.hypot(x - goal.x(), z - goal.z());
         if (walk < 96) return null;
-        var ordered = offers.stream().filter(c -> c.offer.direct())
+        var ordered = offers.stream().filter(c -> c.offer.direct() && MapWarp.permits(goal, c.mine))
                 .sorted(Comparator.comparingDouble(c -> c.mine.distanceSquared(goal.x(), goal.y(), goal.z())))
                 .toList();
         Suggestion best = null;
