@@ -11,12 +11,16 @@ GuideSession
 MineObservations
 auction/AuctionBoard
 auction/AuctionBody
+auction/AuctionBrowse
 auction/AuctionButton
 auction/AuctionCanvas
 auction/AuctionDeepPanel
 auction/AuctionDeepSearch
+auction/AuctionLayout
+auction/AuctionSale
 auction/AuctionScreen
 auction/AuctionSearch
+auction/AuctionSpread
 auction/AuctionSuggestions
 auction/AuctionText
 auction/AuctionView
@@ -37,6 +41,7 @@ browser/MapWarp
 browser/MapWarpMenu
 browser/MapWarpPrices
 browser/MapWarpRefresh
+browser/MapWarpShortcut
 browser/WikiScreen
 chat/AdDetector
 chat/AdWeights
@@ -109,6 +114,7 @@ mines/MineEvent
 mines/MineLayout
 mines/MineTimers
 mixin/AuctionDialogMixin
+mixin/AuctionPacketMixin
 mixin/BossHealthOverlayAccess
 mixin/CombatDamageMixin
 mixin/ExilesLogoMixin
@@ -134,10 +140,12 @@ opening/OpeningCatalog
 opening/OpeningMotion
 opening/OpeningObserver
 opening/OpeningReel
+pickaxe/EnchantCosts
 pickaxe/EnchantLoadout
 pickaxe/EquippedUpgradeScreen
 pickaxe/PickaxeCatalog
 pickaxe/PickaxeReader
+pickaxe/ShardBalance
 pickaxe/UpgradeHint
 pickaxe/UpgradeRequest
 poi/CollectibleJourney

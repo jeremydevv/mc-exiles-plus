@@ -21,15 +21,53 @@ final class MapGround implements SurveyCorridor.Source {
     private java.util.List<MapLimits.Region> regions;
     java.util.List<MapLimits.Region> regions() { return regions; }
 
+    /** A buried wiki pin may share a map column with an unrelated roof or hillside.
+     * Approach from its associated public stop, then leave the descent to loaded blocks. */
+    @Override public Position surveyGoal(Position start, Position destination, WikiPoi approach) {
+        int here = index(start.x() + .5, start.z() + .5);
+        double remaining = Math.hypot(start.x() - destination.x(), start.z() - destination.z());
+        // One surface per column cannot explain how to travel between stacked floors.
+        if (remaining < CELL && Math.abs(start.surfaceY() - destination.surfaceY()) > 2) return null;
+        int cell = index(destination.x() + .5, destination.z() + .5);
+        boolean swimming = swimsTo(start) || swimsTo(destination);
+        if (here >= 0 && departureCell(here, start.x() + .5, start.z() + .5, start.surfaceY(), swimming) < 0)
+            return null;
+        if (cell < 0 || height(cell) + 1 - destination.surfaceY() <= 7)
+            return destination;
+        if (here >= 0 && remaining <= 80 && height(here) + 1 - start.surfaceY() > 7) return null;
+        // The pin may straddle a sample boundary. A good landing right beside it
+        // takes precedence over a farther association from the wiki.
+        for (int dz = -4; dz <= 4; dz += CELL) for (int dx = -4; dx <= 4; dx += CELL) {
+            int nearby = index(destination.x() + .5 + dx, destination.z() + .5 + dz);
+            if (nearby >= 0 && cost(nearby) > 0 && Math.abs(height(nearby) + 1 - destination.surfaceY()) <= 3)
+                return destination;
+        }
+        if (remaining <= 32) return null;
+        if (approach == null) return destination;
+        int stop = index(approach.x(), approach.z());
+        if (stop < 0 || cost(stop) == 0 || Math.abs(height(stop) + 1 - approach.y()) > 7)
+            return destination;
+        double lastLeg = Math.hypot(approach.x() - destination.x(), approach.z() - destination.z());
+        if (lastLeg > 96) return destination;
+        if (approach.distanceSquared(start.x() + .5, start.surfaceY(), start.z() + .5) <= 12 * 12
+                || remaining <= lastLeg && remaining <= 80) return null;
+        return new Position((int) Math.floor(approach.x()), (int) Math.floor(approach.y()), (int) Math.floor(approach.z()));
+    }
+
+    boolean uncertainLowerFloor(int cell, double y) {
+        return cell >= 0 && lowerCells.get(cell) && Math.abs(height(cell) + 1 - y) >= 1;
+    }
+
     @Override public boolean swimsTo(Position goal) {
-        return waterDestination(index(goal.x() + .5, goal.z() + .5));
+        int cell = index(goal.x() + .5, goal.z() + .5);
+        return waterDestination(cell) && Math.abs(height(cell) - goal.surfaceY()) <= 7;
     }
 
     @Override public List<Position> plan(Position start, Position goal, WikiPoi spawn, List<Position> avoid) {
         var turns = MapRoute.estimate(this, new MapRoute.Point(start.x() + .5, start.z() + .5),
                 new MapRoute.Point(goal.x() + .5, goal.z() + .5),
                 spawn == null ? null : new MapRoute.Point(spawn.x(), spawn.z()),
-                avoid.stream().map(p -> new MapRoute.Point(p.x(), p.z())).toList(), swimsTo(goal), goal.surfaceY(), start.surfaceY());
+                avoid.stream().map(p -> new MapRoute.Point(p.x(), p.z())).toList(), swimsTo(start) || swimsTo(goal), goal.surfaceY(), start.surfaceY());
         var cells = new ArrayList<Position>();
         int previous = -1;
         for (var turn : turns) {
@@ -47,6 +85,17 @@ final class MapGround implements SurveyCorridor.Source {
             }
             previous = end;
         }
+        if (!cells.isEmpty()) {
+            Position first = cells.getFirst();
+            if (index(first.x(), first.z()) == index(start.x(), start.z())
+                    && Math.abs(first.surfaceY() - start.surfaceY()) <= 1)
+                cells.set(0, start);
+            Position last = cells.getLast();
+            if (index(last.x(), last.z()) == index(goal.x(), goal.z()) && last.surfaceY() == goal.surfaceY()) {
+                if (cells.size() == 1 && last.equals(start) && !last.equals(goal)) cells.add(goal);
+                else cells.set(cells.size() - 1, goal);
+            }
+        }
         return List.copyOf(cells);
     }
 
@@ -56,6 +105,7 @@ final class MapGround implements SurveyCorridor.Source {
 
     private final short[] surface;
     private final byte[] travel;
+    private final BitSet lowerCells = new BitSet();
     private final BitSet waterCells = new BitSet();
     final java.util.concurrent.locks.ReentrantLock routeLock = new java.util.concurrent.locks.ReentrantLock();
     MapRoute.Tree spawnTree;
@@ -89,6 +139,28 @@ final class MapGround implements SurveyCorridor.Source {
         return cost(cell) != 0 || (swimming && waterDestination(cell));
     }
 
+    // The same X/Z can mean a cave floor, bridge deck or rooftop. A displaced
+    // departure is a waypoint for the live guide to join, never an inferred edge.
+    int departureCell(int first, double x, double z, double y, boolean swimming) {
+        if (!Double.isFinite(y)) return first;
+        if (passable(first, swimming) && Math.abs(waypoint(first).surfaceY() - y) <= 7) return first;
+        int best = -1;
+        double bestDistance = 12 * 12;
+        for (int dz = -6; dz <= 6; dz++) for (int dx = -6; dx <= 6; dx++) {
+            int cell = index(x + dx * CELL, z + dz * CELL);
+            if (cell < 0 || !passable(cell, swimming)) continue;
+            double dy = waypoint(cell).surfaceY() - y;
+            if (Math.abs(dy) > 3) continue;
+            double sx = x(cell) - x, sz = z(cell) - z;
+            double distance = sx * sx + sz * sz + dy * dy;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = cell;
+            }
+        }
+        return best;
+    }
+
     /** Adjacent cells only. Both sides of a diagonal must also admit the two cardinal steps. */
     int stepCost(int cell, int next) {
         return stepCost(cell, next, false);
@@ -109,7 +181,15 @@ final class MapGround implements SurveyCorridor.Source {
         if (diagonal && (!clearSide(cell, cell + dx, next, swimming)
                 || !clearSide(cell, cell + dz * width, next, swimming))) return 0;
         if (wet) return (diagonal ? 63 : 45) + 6 * rise * rise;
-        return (diagonal ? 14 : 10) + cost(next) + 6 * rise * rise;
+        // Two adjoining road cells are better evidence than one decorative paved block.
+        boolean road = cost(cell) == 1 && cost(next) == 1;
+        int surface = road ? 0 : Math.max(4, cost(next)) + 2;
+        int slope = road && rise <= 2 ? 3 : 6;
+        // A contour steeper than one block per horizontal block can conceal a wall.
+        // Budget a 56-block road detour (28 cardinal survey steps) before taking
+        // an unconfirmed ledge. Keep it available when it is the only approach.
+        int ledge = rise > CELL ? 28 * 10 : 0;
+        return (diagonal ? 14 : 10) + surface + slope * rise * rise + ledge;
     }
 
     private boolean clearSide(int from, int side, int to, boolean swimming) {
@@ -175,6 +255,7 @@ final class MapGround implements SurveyCorridor.Source {
                     } else floor = lower;
                 }
             }
+            if (floor < altitude && !submerged) lowerCells.set(i);
             surface[i] = (short) (floor - 64);
             // This coarse surface is advisory. Live player-sized clearance is checked separately.
             travel[i] = (byte) (lava || water || submerged ? 0 : woods ? 9 : (flags & 128) != 0 ? 1 : overhang ? 7 : 4);
@@ -212,6 +293,7 @@ final class MapGround implements SurveyCorridor.Source {
                 seen.set(cell);
                 int top = elevation(data, 3 * cell) - 64;
                 surface[cell] = (short) top;
+                lowerCells.clear(cell);
                 for (int delta : neighbors) {
                     int next = cell + delta;
                     if (next < 0 || next >= surface.length || seen.get(next) || cost(next) == 0) continue;

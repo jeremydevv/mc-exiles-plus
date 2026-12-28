@@ -15,6 +15,7 @@ public interface GuideModule {
     Screen screen(Screen parent);
     void tick(Minecraft client);
     void hud(GuiGraphicsExtractor graphics);
+    default void pickaxeUpgrades(GuiGraphicsExtractor graphics) {}
     boolean dismissTurbo(Minecraft client);
     void extract(ClientLevel level, LevelRenderState state, float partialTick);
     void submit(LevelRenderState state, PoseStack stack, SubmitNodeCollector collector);

@@ -2,6 +2,8 @@ package dev.jeremydevv.exilesplus.pickaxe;
 
 import org.junit.jupiter.api.Test;
 import net.minecraft.resources.Identifier;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,6 +48,31 @@ class PickaxeReaderTest {
         assertEquals(List.of(new PickaxeReader.Enchantment("Black Hole", 23),
                 new PickaxeReader.Enchantment("Blast", 4), new PickaxeReader.Enchantment("Arc", 0)),
                 List.copyOf(entries.values()));
+    }
+
+    @Test
+    void readsMutationRankFromItsFontOnly() {
+        for (int rank = 1; rank <= 5; rank++) {
+            var font = new FontDescription.Resource(Identifier.parse("nexo:gifs/mutation_level_" + rank));
+            var marker = Component.literal("\uE005\uE006").withStyle(style -> style.withFont(font));
+            var line = Component.literal("Fortune 42 (+2)").append(marker);
+            assertEquals(new PickaxeReader.Enchantment("Fortune", 42, 2, rank),
+                    PickaxeReader.parseComponents(List.of(line)).get("fortune"));
+            var spacing = Component.literal("\uE006").withStyle(style -> style.withFont(font));
+            assertEquals(0, PickaxeReader.parseComponents(List.of(Component.literal("Arc 100").append(spacing)))
+                    .get("arc").mutation());
+        }
+        assertEquals(0, PickaxeReader.parseComponents(List.of(Component.literal("Arc 100\uE000")))
+                .get("arc").mutation());
+    }
+
+    @Test
+    void explicitMutationMarkerPreservesLevelAndBonusWithoutInferringEffects() {
+        var parsed = PickaxeReader.parseLore(List.of("Fortune 42 (+2) [Mutation 2]", "Arc 100 (+5)",
+                "Mut. 3 Blast IV", "Blast IV", "Fortune 42", "Scavenging 1", "Mutation 4"));
+        assertEquals(List.of(new PickaxeReader.Enchantment("Fortune", 42, 2, 2),
+                new PickaxeReader.Enchantment("Arc", 100, 5),
+                new PickaxeReader.Enchantment("Blast", 4, 0, 3)), List.copyOf(parsed.values()));
     }
 
     @Test

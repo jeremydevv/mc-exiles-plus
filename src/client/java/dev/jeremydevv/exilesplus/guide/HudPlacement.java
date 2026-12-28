@@ -35,16 +35,28 @@ final class HudPlacement {
 
     static MineLayout.Bounds bounds(int id, MineLayout layout, int w, int h, Box map, int mapRows, int contractRows,
                                     int pickaxeRows, boolean combat) {
+        return bounds(id, layout, w, h, map, mapRows, contractRows, pickaxeRows, combat, false);
+    }
+
+    static MineLayout.Bounds bounds(int id, MineLayout layout, int w, int h, Box map, int mapRows, int contractRows,
+                                    int pickaxeRows, boolean combat, boolean expanded) {
         if (id == COMBAT) return layout.combatBounds(w, h);
         if (id > MAP) {
             if (placement == null || !placement.matches(layout, w, h, map, mapRows, contractRows, pickaxeRows, combat)) {
                 placement = new CounterPlacement(layout, w, h, map, mapRows, contractRows, pickaxeRows, combat);
             }
-            if (id == PICKAXE) return placement.pickaxe;
+            if (id == PICKAXE) return expanded ? placement.details : placement.pickaxe;
             return placement.bounds[counter(id).ordinal()];
         }
         if (id == MAP) return new MineLayout.Bounds(map.x(), map.y(), map.w(), map.h());
         return timerBounds(layout, MineHud.EVENTS[id], w, h, map);
+    }
+
+    static MineLayout.Bounds expandedPickaxe(MineLayout.Bounds compact, int width, int height, int rows) {
+        int w = Math.min(250, width);
+        int h = Math.min(height, 31 + 26 * Math.clamp(rows, 1, 8));
+        return new MineLayout.Bounds(Math.clamp(compact.x(), 0, width - w),
+                Math.clamp(compact.y(), 0, height - h), w, h);
     }
 
     private static CounterPlacement placement;
@@ -53,7 +65,7 @@ final class HudPlacement {
     private static final class CounterPlacement {
         final MineLayout layout;
         final int width, height, mapRows, contractRows, pickaxeRows, revision;
-        final MineLayout.Bounds pickaxe;
+        final MineLayout.Bounds pickaxe, details;
         final Box map;
         final boolean combat;
         final MineLayout.Bounds[] bounds = new MineLayout.Bounds[COUNTERS.length];
@@ -104,6 +116,7 @@ final class HudPlacement {
             }
             boolean blocked = overlaps(obstacles, tool.x(), tool.y(), tool.width(), tool.height());
             pickaxe = showPickaxe && !layout.pickaxePositioned() && blocked ? find(tool, obstacles) : tool;
+            details = expandedPickaxe(pickaxe, w, h, pickaxes);
         }
 
         private int rows(CounterKind kind) {

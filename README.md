@@ -39,6 +39,7 @@ Tap **M** for the Exiles+ menu. Choose **Edit GUI** to drag the minimap, pickaxe
 - **Move widgets** opens the same editor from **Minimap**, **Misc → Mine timers** or **Misc → Map counters → Move**. Drag a minimap, timer or progress counter. **Tab** selects the next widget, the arrow keys nudge it and **R** resets its position. Choose **Done** or press **Esc** to save.
 - **Navigation → World map** and **Points of interest** share [autocomplete](docs/poi-guide.md#search-the-map-and-poi-list) for places, mobs, items and blocks. Try `k mine` or `mob: crystal elk`. Use **↑/↓** and **Tab** or click a suggestion.
 - **World map** makes small groups of results easier to hit. Left-click a pin to preview a route and return to play. Opening the map reads warp prices from the server in the background. Hover a mine to see its gem price, then right-click to warp. Exiles+ checks that same destination and price again before submitting one click to the server. A changed price needs a new click.
+- **Warp shortcuts** can appear in the walking preview for a long trip. Check the gem price and remaining walking distance. Hold **R** for 0.9 seconds to take the shortcut or press **Esc** to walk. The trail keeps your original destination.
 - **Navigation → Points of interest** lets you pick a place or hide individual pins and groups. In the world, aim at a visible waypoint and middle-click to follow it. Select the same destination again to stop.
 - **Waypoints** controls marker range, size and fade. **Trail guide** controls the ground arrows.
 
@@ -48,9 +49,9 @@ The [official Exiles wiki](https://www.minebounds.com/wiki) is the reference for
 
 ### Auction house
 
-Type **/ah** on MineBounds to open the Exiles+ auction house. Browse shows each listing’s item, seller, age and total gem price. Type an item or seller to update the results. Use **↑/↓** and **Tab** to choose a suggestion from listings you have seen. **Filters** opens the server’s weapon type and level options. The sort control cycles through the server’s price and recency orders. Scroll to turn pages, or use the pager. The view button switches between rows and cards. **Deep search** scans pages for an item, seller or price. You can stop the scan and return to the live page for a match.
+Type **/ah** on MineBounds to open the Exiles+ auction house. Browse shows each listing’s item, seller, age and total gem price. Type an item or seller to update the results. Suggestions show item images or a seller icon. Use **↑/↓** and **Tab** to choose one. Press **Enter** or click outside the field to dismiss suggestions and keep searching with the text you typed. **Filters** opens the server’s weapon type and level options. Browse opens with the cheapest listings and can show two adjacent server pages together. Hover over the sort icon to see the current order. Scroll to turn pages, or use the pager. The view button switches between rows and cards. **Deep search** scans pages for an item, seller or price. You can stop the scan and return to the live page for a match.
 
-Select a listing to review the item, price and remaining balance before choosing **Buy**. Use **Sell** to choose an inventory item and **My listings** to manage your offers. [Auction house guide](https://minebounds.com/wiki/auction-house)
+Select a listing to review the item, price and remaining balance before choosing **Buy**. Use the **Sell** slot grid to choose a sellable stack from your inventory and **My listings** to manage your offers. [Auction house guide](https://minebounds.com/wiki/auction-house)
 
 ### Collectibles
 
@@ -72,11 +73,15 @@ Press **M → Chat** to choose which new MineBounds messages appear. Each catego
 
 ### Equipped enchantments
 
-In **/enchants**, hover over an equipped socket to see its price and right-mouse shortcut. Right-click for one level, or hold until the gold bar fills to buy as many levels as the server allows. Move off the socket before the bar fills to cancel. Left-click opens the usual enchant options.
+In **/enchants**, hover over an equipped socket to see its price and right-mouse shortcut. Right-click for one level, or hold for 0.65 seconds until the gold bar fills to buy as many levels as the server allows. Move off the socket before the bar fills to cancel. Left-click opens the usual enchant options.
 
 ### Pickaxe HUD
 
 The pickaxe panel shows your held pickaxe, its skin and the enchantment names and levels the item reports. It follows the pickaxe in your inventory when you switch tools. The enchant icons match the [official wiki](https://minebounds.com/wiki/enchants) and load from the active MineBounds resource pack.
+
+Hold **Tab** to see upgrades for each equipped enchantment. Its first price is the next level. The line underneath shows how many consecutive levels your current shards could fund for that enchantment alone and their total cost. A rounded wallet balance can produce a range. When the balance is unavailable, the next price still appears. Release the key to collapse the panel. The hint follows your **List Players** key binding.
+
+Mutation rank changes the price. A label such as **Mut. 2** identifies a twice-mutated enchantment. Each new level on a mutated enchant also requires its mining quest. [Enchanting](https://minebounds.com/wiki/enchanting) · [Mutations](https://minebounds.com/wiki/mutations)
 
 Drag the panel in **M → Edit GUI**, then press **Done** or **Esc** to save. During play, **Esc** opens the pause menu with the HUD still visible behind it. **M → Misc → Pickaxe HUD** toggles the panel. When you have no pickaxe, the panel only appears in the editor.
 
@@ -92,9 +97,9 @@ Press **Esc** to jump to the result or dismiss it. **M → Misc → Loot opening
 
 ### Turbo warning
 
-**M → Misc → Turbo warning** shows a purple side glow and “Turbo imminent” when you mine at 98% charge or higher. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
+**M → Misc → Turbo → Turbo warning** shows a purple side glow and “Turbo imminent” when you mine at or above the charge you choose. Type a percentage from 1 to 100 in the **Warn at** field and press Enter, or drag the slider. With the slider focused, the left and right arrows adjust it by one point. Your choice saves automatically and defaults to 98%. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
 
-Right-click the warning to dismiss it. Under **M → Misc → Turbo dismiss**, **Temporary** (the default) hides the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. **Permanent** turns off future warnings until you switch **Turbo warning** back on.
+Right-click the warning to dismiss it. Under **M → Misc → Turbo → Turbo dismiss**, **Temporary** (the default) hides the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. **Permanent** turns off future warnings until you switch **Turbo warning** back on.
 
 ### Mine countdowns
 

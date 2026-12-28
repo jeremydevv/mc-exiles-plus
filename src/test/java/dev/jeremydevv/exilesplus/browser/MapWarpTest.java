@@ -17,6 +17,7 @@ class MapWarpTest {
             assertTrue(MapWarp.offer(m).gems().isEmpty());
             assertFalse(MapWarp.offer(m).direct());
         }
+        assertEquals("spawn", MapWarp.key(mine("warp:spawn", "spawn", "spawn")));
         for (String key : new String[]{"echo","delve","deadlands"}) {
             assertEquals(key, MapWarp.key(mine("waystone:" + key, "special", "special-mine")));
         }

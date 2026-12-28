@@ -1,16 +1,17 @@
 package dev.jeremydevv.exilesplus.auction;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Pattern;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import dev.jeremydevv.exilesplus.guide.MenuArt;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiPipeline;
-import net.minecraft.resources.Identifier;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.layouts.FrameLayout;
@@ -18,6 +19,7 @@ import net.minecraft.client.gui.layouts.GridLayout;
 import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.dialog.CommonButtonData;
 import net.minecraft.world.item.ItemStack;
 
@@ -31,62 +33,22 @@ final class AuctionBoard {
     static void add(AuctionScreen screen, LinearLayout body, AuctionCanvas canvas, int width) {
         var font = screen.getFont();
         var gems = new Gems();
-        var controls = canvas.controls().stream().filter(entry -> !close(entry)).toList();
-        var field = screen.searchField();
+        if (AuctionSale.add(screen, body, canvas, width, gems)) return;
+        toolbar(screen, body, canvas, width);
         boolean reviewMode = canvas.review().isPresent();
-        boolean inlineBack = reviewMode && !canvas.tabs().isEmpty() && controls.size() == 1 && width >= 244;
-        if (inlineBack) {
-            var bar = LinearLayout.horizontal().spacing(3);
-            int backWidth = 43;
-            addControls(screen, bar, canvas.tabs(), width - backWidth - 3, AuctionButton.Kind.TAB, 3);
-            bar.addChild(control(screen, controls.getFirst(), backWidth, AuctionButton.Kind.TAB));
-            body.addChild(bar);
-        } else {
-            strip(screen, body, canvas.tabs(), width, AuctionButton.Kind.TAB);
-        }
-        if (field.isPresent() && controls.stream().anyMatch(AuctionBoard::search)) {
-            var toolbar = LinearLayout.horizontal().spacing(4);
-            int fieldWidth = width / 2;
-            var search = field.get();
-            search.setWidth(fieldWidth);
-            toolbar.addChild(search);
-            var filters = controls.stream().filter(AuctionBoard::search).findFirst().orElseThrow();
-            var buttons = controls.stream().filter(entry -> !search(entry) || entry == filters).toList();
-            if (width >= 250 && buttons.size() == 2) {
-                int available = width - fieldWidth - 8;
-                int first = Math.clamp(font.width(controlLabel(buttons.getFirst())) + 14, 48, available - 48);
-                toolbar.addChild(control(screen, buttons.getFirst(), first, AuctionButton.Kind.CONTROL));
-                toolbar.addChild(control(screen, buttons.getLast(), available - first, AuctionButton.Kind.CONTROL));
-                body.addChild(toolbar);
-            } else {
-                search.setWidth(width);
-                body.addChild(toolbar);
-                strip(screen, body, buttons, width, AuctionButton.Kind.CONTROL);
-            }
-        } else if (!inlineBack) {
-            strip(screen, body, controls, width, AuctionButton.Kind.CONTROL);
-        }
         String heading = AuctionText.display(canvas.heading());
         if (!heading.isBlank() && (canvas.review().isPresent() || canvas.entries().isEmpty()))
             body.addChild(new StringWidget(Component.literal(heading).withColor(MenuArt.GOLD), font));
-        boolean compact = screen.height <= 245 && (canvas.entries().size() >= 5 || reviewMode);
-        if (!canvas.entries().isEmpty()) {
-            if (AuctionView.grid(canvas)) {
-                int columns = Math.clamp((width + 4) / 120, 1, 3);
-                int cell = (width - 4 * (columns - 1)) / columns;
-                var cards = new GridLayout().columnSpacing(4).rowSpacing(compact ? 2 : 4);
-                for (int i = 0; i < canvas.entries().size(); i++) {
-                    var listing = new Listing(screen, canvas.entries().get(i), cell, false, compact, true, gems);
-                    cards.addChild(listing, i / columns, i % columns);
-                }
-                body.addChild(cards);
-            } else {
-                var rows = LinearLayout.vertical().spacing(compact ? 1 : 2);
-                for (var entry : canvas.entries()) {
-                    rows.addChild(new Listing(screen, entry, width, reviewMode, compact, false, gems));
-                }
-                body.addChild(rows);
+        if (AuctionView.eligible(canvas)) {
+            addListings(screen, body, canvas, width, screen.height - 120, gems);
+        } else if (!canvas.entries().isEmpty()) {
+            var rows = LinearLayout.vertical().spacing(1);
+            for (var entry : canvas.entries()) {
+                int height = entry.detail().getString().isBlank() && !(entry.hover() instanceof HoverEvent.ShowItem)
+                        ? 19 : screen.height <= 245 && reviewMode ? 23 : 26;
+                rows.addChild(new Listing(screen, entry, width, height, reviewMode, false, false, gems));
             }
+            body.addChild(rows);
         }
         canvas.review().ifPresent(review -> {
             var amounts = LinearLayout.vertical();
@@ -104,6 +66,100 @@ final class AuctionBoard {
         strip(screen, body, canvas.actions(), width, AuctionButton.Kind.PRIMARY);
     }
 
+    static void toolbar(AuctionScreen screen, LinearLayout body, AuctionCanvas canvas, int width) {
+        var controls = canvas.controls().stream().filter(entry -> !close(entry)).toList();
+        boolean inlineBack = canvas.review().isPresent() && !canvas.tabs().isEmpty() && controls.size() == 1 && width >= 244;
+        if (inlineBack) {
+            var bar = LinearLayout.horizontal().spacing(3);
+            int backWidth = 43;
+            addControls(screen, bar, canvas.tabs(), width - backWidth - 3, AuctionButton.Kind.TAB, 3);
+            bar.addChild(control(screen, controls.getFirst(), backWidth, AuctionButton.Kind.TAB));
+            body.addChild(bar);
+            return;
+        }
+        strip(screen, body, canvas.tabs(), width, AuctionButton.Kind.TAB);
+        var field = screen.searchField();
+        if (field.isEmpty() || controls.stream().noneMatch(AuctionBoard::search)) {
+            strip(screen, body, controls, width, AuctionButton.Kind.CONTROL);
+            return;
+        }
+        var filters = controls.stream().filter(AuctionBoard::search).findFirst().orElseThrow();
+        var buttons = new ArrayList<AuctionCanvas.Entry>();
+        for (var entry : controls) {
+            if (search(entry)) continue;
+            if (controlLabel(entry).getString().equals("Clear")) buttons.addFirst(entry);
+            else buttons.add(entry);
+        }
+        buttons.add(filters);
+        var bar = LinearLayout.horizontal().spacing(4);
+        int total = 0;
+        for (var entry : buttons) total += toolbarWidth(screen.getFont(), entry) + 4;
+        if (width - total < 100) {
+            bar.addChild(searchBox(field.get(), width));
+            body.addChild(bar);
+            strip(screen, body, buttons, width, AuctionButton.Kind.CONTROL);
+            return;
+        }
+        bar.addChild(searchBox(field.get(), width - total));
+        for (var entry : buttons)
+            bar.addChild(control(screen, entry, toolbarWidth(screen.getFont(), entry), AuctionButton.Kind.CONTROL));
+        body.addChild(bar);
+    }
+
+    private static int toolbarWidth(Font font, AuctionCanvas.Entry entry) {
+        String name = controlLabel(entry).getString();
+        if (sort(name) || name.equals("Clear")) return 22;
+        return Math.max(49, font.width(name) + 16);
+    }
+
+    private static boolean sort(String name) {
+        return name.endsWith(" first") || name.startsWith("Sort:");
+    }
+
+    private static FrameLayout searchBox(EditBox field, int width) {
+        var frame = new FrameLayout(width, 20);
+        field.setBordered(false);
+        field.setWidth(width - 25);
+        field.setHeight(14);
+        field.setTextColor(MenuArt.WHITE);
+        frame.addChild(new StringWidget(0, 0, width, 20, Component.empty(), Minecraft.getInstance().font) {
+            @Override public int getWidth() { return width; }
+            @Override public boolean isMouseOver(double x, double y) { return false; }
+            @Override public void extractWidgetRenderState(GuiGraphicsExtractor g) {
+                int x = getX(), y = getY();
+                int color = field.isFocused() ? MenuArt.GOLD : MenuArt.MUTED;
+                g.fill(x, y, x + width, y + 20, MenuArt.DARK);
+                g.outline(x, y, width, 20, field.isFocused() ? color : MenuArt.EDGE);
+                g.outline(x + 6, y + 5, 7, 7, color);
+                for (int i = 0; i < 4; i++) g.fill(x + 12 + i, y + 11 + i, x + 14 + i, y + 13 + i, color);
+            }
+        });
+        frame.addChild(field, settings -> settings.alignHorizontallyLeft().alignVerticallyTop()
+                .paddingLeft(20).paddingTop(6));
+        return frame;
+    }
+
+    static void addListings(AuctionScreen screen, LinearLayout body, AuctionCanvas canvas, int width, int availableHeight) {
+        addListings(screen, body, canvas, width, availableHeight, new Gems());
+    }
+
+    private static void addListings(AuctionScreen screen, LinearLayout body, AuctionCanvas canvas, int width,
+                                    int availableHeight, Gems gems) {
+        if (canvas.entries().isEmpty()) return;
+        boolean grid = AuctionView.grid(canvas);
+        int count = canvas.entries().size();
+        if (canvas.tabs().stream().anyMatch(tab -> tab.active() && AuctionText.display(tab.title()).equalsIgnoreCase("Browse")))
+            count = AuctionLayout.browseCapacity(count, AuctionText.display(canvas.page()));
+        var size = AuctionLayout.fit(width, availableHeight, count, grid);
+        var results = new GridLayout().columnSpacing(AuctionLayout.COLUMN_GAP).rowSpacing(size.gap());
+        for (int i = 0; i < canvas.entries().size(); i++) {
+            var listing = new Listing(screen, canvas.entries().get(i), size.cellWidth(), size.cellHeight(),
+                    false, grid, true, gems);
+            results.addChild(listing, i / size.columns(), i % size.columns());
+        }
+        body.addChild(results);
+    }
+
     private static void balance(LinearLayout body, Font font, int width, Component label, Component amount,
                                 Gems gems, int color) {
         var row = new FrameLayout(width, 12);
@@ -118,7 +174,7 @@ final class AuctionBoard {
         body.addChild(row);
     }
 
-    private static void strip(AuctionScreen screen, LinearLayout body, List<AuctionCanvas.Entry> entries,
+    static void strip(AuctionScreen screen, LinearLayout body, List<AuctionCanvas.Entry> entries,
                               int width, AuctionButton.Kind kind) {
         if (entries.isEmpty()) return;
         int columns = Math.max(1, width / 65);
@@ -166,7 +222,9 @@ final class AuctionBoard {
             return Component.literal("My listings" + count);
         }
         if (search(entry)) return Component.literal("Filters");
-        if (lower.equals("x") && entry.hover() instanceof HoverEvent.ShowText) return Component.literal("Clear");
+        if ((lower.equals("x") || lower.startsWith("clear ")) && entry.hover() instanceof HoverEvent.ShowText)
+            return Component.literal("Clear");
+        if (lower.startsWith("sort: ")) lower = lower.substring("sort: ".length());
         if (List.of("cheapest", "priciest", "newest", "oldest", "most expensive").contains(lower))
             lower += " first";
         if (lower.isEmpty()) return Component.empty();
@@ -178,6 +236,8 @@ final class AuctionBoard {
         var tip = entry.hover() instanceof HoverEvent.ShowText text ? Optional.of(text.value()) : Optional.<Component>empty();
         var b = new AuctionButton(screen.getFont(), new CommonButtonData(label, tip, width), width, kind,
                 () -> { if (entry.click() != null) screen.runAction(Optional.of(entry.click())); });
+        if (kind == AuctionButton.Kind.CONTROL && sort(label.getString())) b.sortIcon();
+        if (kind == AuctionButton.Kind.CONTROL && label.getString().equals("Clear")) b.clearIcon();
         b.select(entry.active());
         b.active = entry.click() != null;
         return b;
@@ -190,12 +250,13 @@ final class AuctionBoard {
         private final boolean card;
         private final Gems gems;
 
-        Listing(AuctionScreen screen, AuctionCanvas.Entry entry, int width, boolean review, boolean compact, boolean card, Gems gems) {
-            super(0, 0, width, card ? (compact ? 39 : 54) : entry.detail().getString().isBlank() && !(entry.hover() instanceof HoverEvent.ShowItem)
-                            ? 19 : compact ? 23 : 26,
+        Listing(AuctionScreen screen, AuctionCanvas.Entry entry, int width, int height, boolean review,
+                boolean card, boolean browse, Gems gems) {
+            super(0, 0, width, height,
                     Component.literal(String.join(" ", entry.title().getString(), entry.detail().getString(),
                             entry.price().getString()).strip()), b -> {
-                        if (entry.click() != null) screen.runAction(Optional.of(entry.click()));
+                        if (browse) screen.selectListing(entry);
+                        else if (entry.click() != null) screen.runAction(Optional.of(entry.click()));
                     }, DEFAULT_NARRATION);
             this.font = screen.getFont();
             this.card = card;
@@ -235,7 +296,7 @@ final class AuctionBoard {
         }
 
         private void extractCard(GuiGraphicsExtractor g, int x, int y, int width) {
-            if (getHeight() == 39) {
+            if (getHeight() < 49) {
                 if (!stack.isEmpty()) icon(g, x, y + 4);
                 int textX = stack.isEmpty() ? x + 7 : x + 31;
                 g.text(font, fit(name, x + width - 7 - textX), textX, y + 4, MenuArt.WHITE, true);
@@ -243,10 +304,11 @@ final class AuctionBoard {
                 g.text(font, fit(detail, width - 14), x + 7, y + 27, MenuArt.MUTED, false);
                 return;
             }
-            if (!stack.isEmpty()) icon(g, x, y + 6);
-            if (!price.isEmpty()) price(g, x + width - 7, y + 14);
-            g.text(font, fit(name, width - 14), x + 7, y + 29, MenuArt.WHITE, true);
-            g.text(font, fit(detail, width - 14), x + 7, y + 40, MenuArt.MUTED, false);
+            int top = y + (getHeight() - 50) / 2;
+            if (!stack.isEmpty()) icon(g, x, top + 4);
+            if (!price.isEmpty()) price(g, x + width - 7, top + 12);
+            g.text(font, fit(name, width - 14), x + 7, top + 27, MenuArt.WHITE, true);
+            g.text(font, fit(detail, width - 14), x + 7, top + 38, MenuArt.MUTED, false);
         }
 
         private void icon(GuiGraphicsExtractor g, int x, int y) {

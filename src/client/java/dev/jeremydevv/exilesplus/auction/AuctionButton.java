@@ -15,6 +15,21 @@ final class AuctionButton extends Button {
     private final Font font;
     private final Kind kind;
     private boolean selected;
+    private enum Icon { SORT, CLEAR }
+    private Icon icon;
+
+    void sortIcon() {
+        icon = Icon.SORT;
+        Component label = Component.literal("Sort: " + getMessage().getString());
+        setMessage(label);
+        setTooltip(Tooltip.create(label));
+    }
+
+    void clearIcon() {
+        icon = Icon.CLEAR;
+        setMessage(Component.literal("Clear search"));
+        setTooltip(Tooltip.create(getMessage()));
+    }
 
     void select(boolean value) { selected = value; }
 
@@ -44,6 +59,10 @@ final class AuctionButton extends Button {
         g.fill(x, y, x + w, y + h, background);
         if (tab && selected) g.fill(x, y + h - 2, x + w, y + h, accent);
         if (hot) g.outline(x, y, w, h, accent);
+        if (icon != null) {
+            drawIcon(g, x + w / 2, y + h / 2, active ? MenuArt.GOLD : MenuArt.MUTED);
+            return;
+        }
         String label = getMessage().getString();
         if (tab && label.startsWith("My listings ") && font.width(label) > w - 8)
             label = "My listings";
@@ -58,5 +77,19 @@ final class AuctionButton extends Button {
         if (kind == Kind.PRIMARY) color = MenuArt.BASE;
         if (!active) color = MenuArt.MUTED;
         g.text(font, label, start, y + (h - font.lineHeight) / 2 + 1, color, false);
+    }
+
+    private void drawIcon(GuiGraphicsExtractor g, int x, int y, int ink) {
+        if (icon == Icon.CLEAR) {
+            for (int i = -4; i <= 4; i++) {
+                g.fill(x + i, y + i, x + i + 1, y + i + 1, ink);
+                g.fill(x + i, y - i, x + i + 1, y - i + 1, ink);
+            }
+            return;
+        }
+        for (int i = 0; i < 3; i++) {
+            int top = y - 5 + i * 4;
+            g.fill(x - 5, top, x + 5 - i * 3, top + 2, ink);
+        }
     }
 }

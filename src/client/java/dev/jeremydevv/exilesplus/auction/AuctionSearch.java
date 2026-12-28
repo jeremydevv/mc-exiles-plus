@@ -105,7 +105,7 @@ public final class AuctionSearch {
                 @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
                     boolean complete = event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_RIGHT
                             || event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_TAB;
-                    if (complete && event.modifiers() == 0 && getCursorPosition() == getValue().length()
+                    if (complete && screen.permitsCompletion(getValue()) && event.modifiers() == 0 && getCursorPosition() == getValue().length()
                             && getHighlighted().isEmpty()) {
                         String suggestion = AuctionSuggestions.completion(getValue(), 32);
                         if (!suggestion.isBlank()) {
@@ -150,7 +150,7 @@ public final class AuctionSearch {
         var state = current;
         if (state == null || state.screen != screen || !state.active()) return;
         String value = state.field.getValue();
-        String suggestion = state.field.isFocused() && state.field.getCursorPosition() == value.length()
+        String suggestion = state.field.isFocused() && screen.permitsCompletion(value) && state.field.getCursorPosition() == value.length()
                 ? AuctionSuggestions.completion(value, 32) : "";
         state.field.setSuggestion(suggestion.length() > value.length() ? suggestion.substring(value.length()) : null);
         if (state.query.phase != Query.Phase.IDLE && clock() - state.query.requested > 6000) {
@@ -162,7 +162,7 @@ public final class AuctionSearch {
             state.field.setEditable(false);
             return;
         }
-        if (state.open == null) return;
+        if (state.open == null || AuctionBrowse.busy(screen)) return;
         if (state.query.request(clock())) {
             var callback = state.open;
             state.open = null;
@@ -170,29 +170,29 @@ public final class AuctionSearch {
         }
     }
 
-    public static Optional<AuctionScreen> receive(Dialog dialog, DialogConnectionAccess connection) {
+    /** Consume only an expected intermediate form before vanilla resets the GUI. */
+    public static boolean interceptForm(Dialog dialog, DialogConnectionAccess connection) {
         var state = current;
-        if (state == null) return Optional.empty();
-        if (state.active()) {
+        if (state == null || !state.active() || state.query.phase != Query.Phase.FORM) return false;
+        var action = search(dialog, state.query.typed);
+        if (action.isEmpty()) return false;
+        state.query.submit();
+        state.query.requested = clock();
+        var callback = action.get();
+        connection.sendCustomAction(callback.id(), callback.payload());
+        return true;
+    }
+
+    public static void receive(Dialog dialog) {
+        var state = current;
+        if (state == null) return;
+        if (state.active() && state.query.phase == Query.Phase.RESULTS && browse(dialog).isPresent()) {
             state.focus = state.field.isFocused();
             state.cursor = state.field.getCursorPosition();
-            if (state.query.phase == Query.Phase.FORM) {
-                var action = search(dialog, state.query.typed);
-                if (action.isPresent()) {
-                    state.query.submit();
-                    var callback = action.get();
-                    connection.sendCustomAction(callback.id(), callback.payload());
-                    return Optional.of(state.screen);
-                }
-            } else if (state.query.phase == Query.Phase.RESULTS && browse(dialog).isPresent()) {
-                state.query.result();
-                state.screen = null;
-                state.field = null;
-                return Optional.empty();
-            }
-        }
-        current = null;
-        return Optional.empty();
+            state.query.result();
+            state.screen = null;
+            state.field = null;
+        } else current = null;
     }
 
     static Optional<ClickEvent.Custom> browse(Dialog dialog) {

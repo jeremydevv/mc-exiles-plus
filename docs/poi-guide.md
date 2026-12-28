@@ -38,9 +38,11 @@ The countdown starts at 15 seconds and refreshes when Exiles+ detects another hi
 
 From Wardenfall, the guide uses the full map to find crossings and entrances even when the first leg heads away from the pin. It builds a shortest-path tree for the current survey on a background thread and shares it across destinations. Land routes favor gentle slopes and respect bridge decks. A destination marked as water can use a separate swimming route. Both use the existing [official terrain survey](https://minebounds.com/worldmap).
 
+For longer trips the guide can search from both ends and favor connected roads. When a mine lies below the surveyed surface, the guide may route you toward a nearby flight stop first. You can walk to that stop. The original pin stays selected while the guide checks the blocks around the entrance for a way down.
+
 The survey measures a surface every two blocks. A pin can be inside a shop, under a roof or deep in a cave. The map preview ends at the best surveyed approach it can find. As you walk, the client checks loaded blocks for support, headroom, jumps, climbs and water depth. A failed crossing can trigger a different approach. A nearby destination with a hidden entrance gets a wider local search. **Partial path** means the arrows currently reach only a checked stretch. More of the trail can appear as chunks load.
 
-On level ground, the arrows and minimap share a continuous line that can cross blocks at any angle. Corners round off where the full width of the player fits on the same surface. Jumps retain their takeoff and landing points. **Swim along trail** marks an in-water leg. You control all movement, and selecting a walking route spends no gems.
+On level ground, the arrows and minimap share a continuous line that can cross blocks at any angle. Corners round off where the full width of the player fits on the same surface. When a gap interrupts the trail, the guide compares bridge routes with jumps. It checks the space above the jump and the landing area. A sprint prompt means the jump needs a running start. If the terrain changes, the trail can choose a different crossing. **Swim along trail** marks an in-water leg. You control all movement, and selecting a walking route spends no gems.
 
 The reusable spawn index is based on single-source shortest paths. Separating the long route from nearby block checks follows the global and local planning approach used in hierarchical game navigation. The fractional line uses a bounded visibility pass over the next 16 steps. [Dijkstra’s shortest paths](https://www.boost.org/doc/libs/master/libs/graph/doc/html/graph/algorithms/shortest_paths/dijkstra_shortest_paths.html) · [Hierarchical pathfinding](https://webdocs.cs.ualberta.ca/~jonathan/PREVIOUS/Grad/Papers/jogd.pdf) · [Any-angle path planning](https://ocs.aaai.org/Library/JAIR/Vol39/jair39-012.php)
 
@@ -65,7 +67,7 @@ Choose a pin or POI row to start a trail. **Enter** completes an ambiguous selec
 
 ## Mine warps
 
-Opening the world map requests the server’s warp list in the background. Hover a supported mine to see its listed gem cost. Right-click **Warp** to travel. Exiles+ checks the destination and amount against a fresh server listing, then activates that slot once. If the price changes, the map shows the updated cost for another click. A left-click selects a walking route.
+Opening the world map requests the server’s warp list in the background. Hover a supported mine to see its listed gem cost. Right-click **Warp** to travel. Exiles+ checks the destination and amount against a fresh server listing, then activates that slot once. If the price changes, the map shows the updated cost for another click. A left-click selects a walking route. For long trips, the preview can suggest an unlocked mine that saves at least 64 blocks of walking. It shows the server’s gem price and the estimated walk from the mine. Hold **R** for 0.9 seconds to accept the displayed price. Release early to cancel the hold or press **Esc** to walk instead. After a warp the trail still leads to the destination you selected.
 
 The server applies discounts, recent warp charges and permanent unlocks when it lists the price. [MineBounds travel guide](https://minebounds.com/wiki/travel)
 
