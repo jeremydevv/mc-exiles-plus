@@ -177,7 +177,7 @@ public final class GuideSession implements AutoCloseable {
         var p = client.player;
         var result = journey.advance(skip, p.getX(), p.getY(), p.getZ());
         String message = switch (result) {
-            case FINISHED -> "All mapped stops found";
+            case FINISHED -> "Journey ended · " + collectibles.count(Region.ALL) + "/" + Region.ALL.total + " found";
             case SKIPPED_ALL -> "Journey ended · Skipped stops are still missing";
             case NEXT -> (skip ? "Skipped" : "Found") + " · Next up  " + journey.target().name();
             default -> claim == null ? null : "Found · " + claim;
