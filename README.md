@@ -71,7 +71,7 @@ For older finds, **Sync** opens `/collectibles`. Open a region there to sync its
 
 ### Mob attack warning
 
-When an attack marks the ground under your feet, a red vignette appears around the screen edges. It follows the shape and lifetime of the server’s ground indicator, including circles, cones and lanes. It starts on. Use **M → Misc → Attack warning** to toggle it.
+When an attack marks the ground under your feet, a red vignette appears around the screen edges. It follows the shape and lifetime of the server’s ground indicator, including circles, cones and lanes. It starts on. Use **M → Misc → Screen warnings → Attack warning** to toggle it.
 
 ### Chat
 
@@ -109,13 +109,13 @@ Open a completed treasure map, signed contract, Millennium Trove, card pack, cur
 
 Items without a known reward pool use the normal server screen, even if you just opened a treasure map.
 
-Press **Esc** to jump to the result or dismiss it. **M → Misc → Loot openings** cycles through **Reel**, **Summary** and **Off**. Setting Minecraft’s distortion effects to zero also selects the still reveal. [Reward pools and opening design](docs/opening-pools.md)
+Press **Esc** to jump to the result or dismiss it. **M → Misc → Tweaks → Loot openings** cycles through **Reel**, **Summary** and **Off**. Setting Minecraft’s distortion effects to zero also selects the still reveal. [Reward pools and opening design](docs/opening-pools.md)
 
 ### Turbo warning
 
-**M → Misc → Turbo → Turbo warning** shows a purple side glow and “Turbo imminent” when you mine at or above the charge you choose. Type a percentage from 1 to 100 in the **Warn at** field and press Enter, or drag the slider. With the slider focused, the left and right arrows adjust it by one point. Your choice saves automatically and defaults to 98%. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
+**M → Misc → Screen warnings → Turbo → Turbo warning** shows a purple side glow and “Turbo imminent” when you mine at or above the charge you choose. Type a percentage from 1 to 100 in the **Warn at** field and press Enter, or drag the slider. With the slider focused, the left and right arrows adjust it by one point. Your choice saves automatically and defaults to 98%. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
 
-Right-click the warning to dismiss it. Under **M → Misc → Turbo → Turbo dismiss**, **Temporary** (the default) hides the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. **Permanent** turns off future warnings until you switch **Turbo warning** back on.
+Right-click the warning to dismiss it. Under **M → Misc → Screen warnings → Turbo → Turbo dismiss**, **Temporary** (the default) hides the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. **Permanent** turns off future warnings until you switch **Turbo warning** back on.
 
 ### Mine countdowns
 
