@@ -34,6 +34,7 @@ public final class PoiTooltip {
         WarpPanel(String price, String action) { this(price, action, null); }
         static WarpPanel from(MapWarp.Offer offer, boolean checking) {
             if (offer == null) return null;
+            if (offer.status() == MapWarp.Status.SPAWN_COMMAND) return new WarpPanel("/spawn", "Go to spawn");
             if (offer.status() == MapWarp.Status.LOCKED)
                 return new WarpPanel("Warp locked", null, !checking && offer.key().length() == 1 ? "R · Check nearby" : null);
             if (!offer.direct()) return new WarpPanel(checking ? "Checking…" : offer.blockedReason(), null);
@@ -246,6 +247,11 @@ public final class PoiTooltip {
         // Group the input with its action and the currency icon with its amount.
         drawRightMouse(art, left, cy);
         int labelX = left + 19;
+        if (panel.price.equals("/spawn")) {
+            art.text(art.fit(panel.action, priceX - labelX - 6), labelX, cy, WHITE);
+            art.text(panel.price, priceX, cy, MINT);
+            return;
+        }
         int gemX = priceX - 9;
         art.text(art.fit(panel.action, gemX - 4 - 8 - labelX), labelX, cy, WHITE);
         MenuIcon.GEM.draw(art, gemX, cy, 1, MINT);

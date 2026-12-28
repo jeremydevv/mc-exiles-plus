@@ -1,12 +1,13 @@
 package dev.jeremydevv.exilesplus.browser;
 
 import dev.jeremydevv.exilesplus.GuideSession;
+import dev.jeremydevv.exilesplus.GuideRuntime;
 import dev.jeremydevv.exilesplus.poi.WikiPoi;
 import java.util.OptionalLong;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
 
-/** Only a deliberate map-pin click submits a destination from the server's priced inventory. */
+/** A deliberate map-pin click can request a priced warp or the fixed Wardenfall command. */
 public final class MapWarp {
     private static final Pattern LETTER = Pattern.compile("waystone:[a-z]");
     static final MapWarpMenu menu = new MapWarpMenu();
@@ -15,7 +16,7 @@ public final class MapWarp {
 
     private MapWarp() { }
 
-    public enum Status { PRICED, LOCKED, UNAVAILABLE, NOT_LISTED, UNKNOWN }
+    public enum Status { PRICED, LOCKED, UNAVAILABLE, NOT_LISTED, UNKNOWN, SPAWN_COMMAND }
 
     public record Offer(OptionalLong gems, String key, Status status) {
         public Offer(OptionalLong gems, String key) {
@@ -30,7 +31,7 @@ public final class MapWarp {
                 case UNAVAILABLE -> "Unavailable";
                 case NOT_LISTED -> "Not listed";
                 case UNKNOWN -> "Unverified";
-                case PRICED -> "";
+                case PRICED, SPAWN_COMMAND -> "";
             };
         }
 
@@ -50,7 +51,7 @@ public final class MapWarp {
         if (point == null) return null;
         if ("mines".equals(point.layer()) && LETTER.matcher(point.id()).matches()
                 && point.icon().equals(point.id().substring(9))) return point.icon();
-        if ("spawn".equals(point.layer()) && "warp:spawn".equals(point.id())) return "spawn";
+        if ("warp:spawn".equals(point.id()) && "spawn".equals(point.layer()) && "spawn".equals(point.icon())) return "spawn";
         if (!"special".equals(point.layer())) return null;
         return switch (point.id()) {
             case "waystone:delve" -> "delve";
@@ -62,6 +63,7 @@ public final class MapWarp {
 
     static Offer offer(WikiPoi point) {
         String key = key(point);
+        if ("spawn".equals(key)) return new Offer(OptionalLong.empty(), key, Status.SPAWN_COMMAND);
         return key == null ? null : menu.offer(key);
     }
 
@@ -86,6 +88,13 @@ public final class MapWarp {
                 || !session.active() || client.player == null || client.level != session.level()
                 || !point.equals(session.repository().view().catalog().get(point.id()))
                 || !(client.gui.screen() instanceof WikiScreen map)) return false;
+        if (pressed.status() == Status.SPAWN_COMMAND) {
+            if (confirmed != null || !GuideRuntime.onMineBounds() || client.getConnection() != client.player.connection
+                    || client.player.level() != client.level || !client.player.isAlive() || client.player.isSpectator()
+                    || client.gui.overlay() != null) return false;
+            map.goToSpawn();
+            return true;
+        }
         if (!pressed.direct()) {
             client.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal(pressed.warning()), false);
             return false;

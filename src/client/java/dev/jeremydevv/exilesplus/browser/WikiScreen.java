@@ -22,6 +22,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 
 /** Full-screen north-up map. Screen coordinates, selection and preview share the same viewport. */
@@ -39,7 +40,8 @@ final class WikiScreen extends Screen {
     private WikiPoi destination, held, chosen;
     private Object facts;
     private MapTrace trace;
-    private MapWarp.Offer rightPress;
+    private record RightPress(MapWarp.Offer offer, ClientPacketListener connection) {}
+    private RightPress rightPress;
     private MapWarpShortcut shortcut;
     private long choiceStarted, offeredAt;
     private boolean submitted, nearbyRequested;
@@ -324,7 +326,7 @@ final class WikiScreen extends Screen {
             if (pin == null || pressed || doubled) return false;
             var offer = offer(pin.point());
             if (offer == null) return tooltip.toggleDrops(pin.point());
-            rightPress = offer;
+            rightPress = new RightPress(offer, minecraft.getConnection());
             held = pin.point();
             startX = (int) Math.round(e.x());
             startY = (int) Math.round(e.y());
@@ -372,9 +374,10 @@ final class WikiScreen extends Screen {
             rightPress = null;
             held = null;
             var pin = selection.pick(e.x(), e.y());
-            if (pin != null && pin.point().equals(target) && !controls(e.x(), e.y())
+            if (requested.connection() == minecraft.getConnection() && pin != null && pin.point().equals(target)
+                    && !controls(e.x(), e.y())
                     && !MapSelection.dragged(e.x(), e.y(), startX, startY))
-                MapWarp.send(minecraft, session, target, requested);
+                MapWarp.send(minecraft, session, target, requested.offer());
             return true;
         }
         if (!pressed || !e.isLeftMouse()) return super.mouseReleased(e);
@@ -449,6 +452,13 @@ final class WikiScreen extends Screen {
     }
 
     @Override public void onClose() { leaveTo(trace == null ? parent : null); }
+
+    void goToSpawn() {
+        // Retire the map's price lookup before sending a command outside the warp inventory.
+        var connection = minecraft.player.connection;
+        leaveTo(null);
+        if (minecraft.getConnection() == connection) connection.sendCommand("spawn");
+    }
 
     private void leaveTo(Screen next) {
         if (shortcut != null) shortcut.cancel();
