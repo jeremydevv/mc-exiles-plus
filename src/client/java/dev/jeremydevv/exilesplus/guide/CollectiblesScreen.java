@@ -130,9 +130,7 @@ final class CollectiblesScreen extends MenuScreen {
                 p == null ? 0 : p.x, p == null ? 0 : p.y, p == null ? 0 : p.z);
         summary = problem ? "Progress file error" : !connected ? "Join MineBounds" : !data.ready()
                 ? "Loading progress" : result.progress() + "/" + filter.total() + " found";
-        empty = result.mapped() == 0 ? "No pins mapped in this selection"
-                : filter.state() == State.FOUND ? "No confirmed pins here yet"
-                : result.progress() == filter.total() ? "Collection complete" : "All mapped pins found";
+        empty = problem || !connected || !data.ready() ? summary : result.emptyMessage(filter);
         boolean running = currentJourney();
         for (var f : Field.values()) {
             String name = f.title + " · " + label(f, Integer.MAX_VALUE);
