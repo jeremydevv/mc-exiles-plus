@@ -78,7 +78,7 @@ final class WaypointScreen extends MenuScreen {
 
     private void choose(int index) {
         closePicker();
-        change(s -> new GuideSettings(s.markers(), s.trail(), RANGES.get(index), s.hiddenLayers(), s.hiddenPoints(), s.openings()));
+        change(s -> new GuideSettings(s.markers(), s.trail(), RANGES.get(index), s.hiddenLayers(), s.hiddenPoints(), s.openings(), s.ghostCursorFix()));
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {

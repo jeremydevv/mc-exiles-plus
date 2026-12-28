@@ -110,6 +110,7 @@ guide/WaypointScreen
 guide/WikiTables
 guide/combat/AreaIndicator
 guide/combat/AttackWarning
+inventory/CursorPickup
 mines/MineEvent
 mines/MineLayout
 mines/MineTimers
@@ -117,6 +118,9 @@ mixin/AuctionDialogMixin
 mixin/AuctionPacketMixin
 mixin/BossHealthOverlayAccess
 mixin/CombatDamageMixin
+mixin/CursorMenuMixin
+mixin/CursorPacketMixin
+mixin/CursorPickupMixin
 mixin/ExilesLogoMixin
 mixin/ExilesLogoTextureMixin
 mixin/OpeningHudMixin

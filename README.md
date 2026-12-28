@@ -89,6 +89,10 @@ Drag the panel in **M → Edit GUI**, then press **Done** or **Esc** to save. Du
 
 Open **M → Misc → Map counters** to show, hide or move **Map progress** and **Contract progress** independently. Each widget lists the [treasure maps and signed mining contracts](https://minebounds.com/wiki/treasure) in your hotbar and inventory. When an item supplies both block counts, its row shows mined blocks, required blocks and the completion percentage. Both widgets update while you mine and disappear when their last tracked item leaves your inventory.
 
+### Inventory pickups
+
+**M → Misc → Tweaks → Ghost cursor fix** waits for MineBounds to confirm eligible inventory pickups. When the server rejects a pickup, the item stays in its slot and the cursor stays empty. The fix starts on and leaves creative mode and other servers alone.
+
 ### Loot openings
 
 Open a completed treasure map, signed contract, Millennium Trove, card pack, currency bag, Assorted Fruits or Explosive Materials Bundle on MineBounds. A single reward gets one full-width reel. Multiple rewards get two stacked reels that stop a beat apart, followed by the complete bundle and its quantities. Exiles+ covers the map’s reward chest as soon as its screen opens. The chest, hotbar and chat return after the reveal.

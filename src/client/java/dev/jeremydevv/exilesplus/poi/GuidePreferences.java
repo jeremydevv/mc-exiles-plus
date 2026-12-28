@@ -62,6 +62,11 @@ public final class GuidePreferences {
             int radius = root.get("radius").getAsBigDecimal().intValueExact();
             boolean migrate = radius > GuideSettings.MAX_RADIUS && radius <= 4096;
             if (migrate) root.addProperty("radius", GuideSettings.MAX_RADIUS);
+            if (!root.has("ghostCursorFix")) {
+                root.addProperty("ghostCursorFix", GuideSettings.DEFAULT.ghostCursorFix());
+                migrate = true;
+            }
+            if (!root.getAsJsonPrimitive("ghostCursorFix").isBoolean()) throw new IllegalArgumentException();
             GuideSettings loaded = JSON.fromJson(root, GuideSettings.class);
             // A menu click while the file was being read takes precedence.
             if (current.compareAndSet(previous, loaded)) {
