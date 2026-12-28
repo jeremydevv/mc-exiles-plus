@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 # macOS Gradle workers must inherit the sandbox. Start a fresh, disposable daemon.
@@ -40,7 +41,9 @@ def main():
             command = ["/usr/bin/sandbox-exec", "-p", MAC_SANDBOX, *command]
         os.nice(10)
         # Inheriting the lock keeps it held if this wrapper is interrupted first.
-        return subprocess.call(command, cwd=ROOT, env=env, pass_fds=(lock.fileno(),))
+        with tempfile.TemporaryDirectory(prefix="exiles-headless-") as output:
+            command.append(f"-PexilesBuildDir={output}")
+            return subprocess.call(command, cwd=ROOT, env=env, pass_fds=(lock.fileno(),))
 
 
 if __name__ == "__main__":
