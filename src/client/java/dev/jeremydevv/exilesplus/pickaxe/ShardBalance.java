@@ -30,11 +30,12 @@ public final class ShardBalance {
         public int count() { return affordable; }
     }
 
-    private record Amount(String display, long low, long high) {}
+    record Amount(String display, long low, long high) {}
     private static final String NUMBER = "((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,18})(?:\\.[0-9]{1,3})?[KMBT]?)";
+    private static final Pattern CURRENCY_FONT = Pattern.compile("hud_text_plain_h6_am[0-9]+");
     private static final Pattern HUD_NUMBER = Pattern.compile(NUMBER, Pattern.CASE_INSENSITIVE);
     private static final Pattern LABEL = Pattern.compile(
-            "^(?:(?:your |current )?shards(?: balance)?|balance \\(shards\\))\\s*[:=]?\\s*" + NUMBER + "$",
+            "^(?:(?:your |current )?shards(?: balance)?|shard balance|balance \\(shards\\))\\s*[:=]?\\s*" + NUMBER + "$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern GLYPH = Pattern.compile(
             "^(?:@\\s*" + NUMBER + "|" + NUMBER + "\\s*@)$", Pattern.CASE_INSENSITIVE);
@@ -101,12 +102,30 @@ public final class ShardBalance {
         }
         if (found != null) {
             lastMenu = null;
-        } else if (client.gui.screen() instanceof AbstractContainerScreen<?> screen
+            update(found);
+            return;
+        }
+        if (client.gui.screen() instanceof AbstractContainerScreen<?> screen
                 && screen.getMenu() != client.player.inventoryMenu) {
-            lastMenu = menuBalance(screen, client);
-            observedAt = System.nanoTime();
-            found = lastMenu;
-        } else if (lastMenu != null && System.nanoTime() - observedAt < 30_000_000_000L) {
+            observeMenu(menuBalance(screen, client), System.nanoTime());
+        } else {
+            useLastMenu(System.nanoTime());
+        }
+    }
+
+    void observeMenu(Amount found, long now) {
+        if (found != null) {
+            lastMenu = found;
+            observedAt = now;
+            update(found);
+        } else {
+            useLastMenu(now);
+        }
+    }
+
+    private void useLastMenu(long now) {
+        Amount found = null;
+        if (lastMenu != null && now - observedAt < 30_000_000_000L) {
             found = new Amount("Last: " + lastMenu.display(), lastMenu.low(), lastMenu.high());
         } else {
             lastMenu = null;
@@ -114,7 +133,7 @@ public final class ShardBalance {
         update(found);
     }
 
-    private static Amount menuBalance(AbstractContainerScreen<?> screen, Minecraft client) {
+    private Amount menuBalance(AbstractContainerScreen<?> screen, Minecraft client) {
         Amount found = null;
         for (var slot : screen.getMenu().slots) {
             if (slot.container == client.player.getInventory() || !slot.hasItem()) continue;
@@ -124,10 +143,13 @@ public final class ShardBalance {
                 String text = line.getString();
                 String label = DECORATION.matcher(text).replaceAll("").strip().toLowerCase(Locale.ROOT);
                 if (!label.startsWith("your shards") && !label.startsWith("current shards")
-                        && !label.startsWith("shards balance") && !label.startsWith("balance (shards)")) continue;
+                        && !label.startsWith("shard balance") && !label.startsWith("shards balance") && !label.startsWith("balance (shards)")) continue;
                 Amount next = parse(line);
                 if (next == null) continue;
-                if (found != null && !found.equals(next)) return null;
+                if (found != null && !found.equals(next)) {
+                    reset();
+                    return null;
+                }
                 found = next;
             }
         }
@@ -142,13 +164,13 @@ public final class ShardBalance {
 
     void observe(Component line) { update(parse(line)); }
 
-    private static Amount parse(Component line) {
+    static Amount parse(Component line) {
         String raw = line.getString();
         if (raw.length() > 4096) return null;
         if (raw.indexOf('\uefcd') >= 0) return currencyBar(line);
         if (raw.indexOf('@') >= 0 || raw.indexOf('#') >= 0 || raw.indexOf('~') >= 0
                 || !(raw.indexOf('\ue903') >= 0 || raw.indexOf('ꑝ') >= 0
-                || raw.toLowerCase(Locale.ROOT).contains("shards"))) return null;
+                || raw.toLowerCase(Locale.ROOT).contains("shard"))) return null;
         var normalized = new StringBuilder();
         line.visitWithoutResult((style, span) -> {
             if (style.getFont() instanceof FontDescription.Resource font) {
@@ -193,8 +215,10 @@ public final class ShardBalance {
                         else row.append('!');
                     }
                     case "hud" -> row.append(' ');
-                    case "hud_text_plain_h6_am606500" -> row.append(span);
-                    default -> row.append('!');
+                    default -> {
+                        if (CURRENCY_FONT.matcher(font.id().getPath()).matches()) row.append(span);
+                        else row.append('!');
+                    }
                 }
             } else row.append('!');
             return Optional.empty();
@@ -202,7 +226,8 @@ public final class ShardBalance {
         int start = row.indexOf("@");
         if (start < 0 || row.lastIndexOf("@") != start) return null;
         int end = row.indexOf("!", start);
-        String fields = row.substring(start + 1, end < 0 ? row.length() : end).strip();
+        String fields = DECORATION.matcher(row.substring(start + 1, end < 0 ? row.length() : end))
+                .replaceAll("").strip();
         String[] values = fields.split("\\s+");
         if (values.length != 3) return null;
         for (String value : values) {
