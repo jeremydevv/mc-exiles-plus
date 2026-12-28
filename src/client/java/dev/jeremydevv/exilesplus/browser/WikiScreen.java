@@ -206,7 +206,7 @@ final class WikiScreen extends Screen {
         var player = minecraft.player;
         var spawn = SurveyCorridor.spawn(catalog);
         trace = new MapTrace(ground, new Point(player.getX(), player.getZ()), new Point(point.x(), point.z()),
-                spawn == null ? null : new Point(spawn.x(), spawn.z()), point.y(), player.getY());
+                spawn == null ? null : new Point(spawn.x(), spawn.z()), point.y(), player.getY(), SurveyCorridor.walkingApproach(catalog, point));
         trace.project(view);
         tooltip.clear();
         clearWidgets();

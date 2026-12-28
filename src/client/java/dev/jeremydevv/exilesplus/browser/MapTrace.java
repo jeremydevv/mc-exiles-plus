@@ -1,6 +1,8 @@
 package dev.jeremydevv.exilesplus.browser;
 
 import dev.jeremydevv.exilesplus.browser.MapRoute.Point;
+import dev.jeremydevv.exilesplus.navigation.RoutePlanner.Position;
+import dev.jeremydevv.exilesplus.poi.WikiPoi;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Future;
@@ -20,27 +22,38 @@ final class MapTrace {
     private long began;
     private List<Point> path = List.of();
 
-    MapTrace(MapGround ground, Point from, Point to, Point spawn, double goalY, double startY) {
+    MapTrace(MapGround ground, Point from, Point to, Point spawn, double goalY, double startY, WikiPoi approach) {
         this.origin = from;
         this.goal = to;
         this.start = System.nanoTime();
         int target = ground == null ? -1 : ground.index(to.x(), to.z());
-        boolean swimming = target >= 0 && ground.waterDestination(target);
+        boolean swimming = target >= 0 && ground.swimsTo(position(to, goalY));
         matchingHeight = target >= 0 && Math.abs(ground.height(target) + 1 - goalY) <= 7;
-        worker = new FutureTask<>(() -> ground == null ? List.of()
-                : MapRoute.preview(ground, from, to, spawn, swimming, goalY, startY));
+        worker = new FutureTask<>(() -> {
+            if (ground == null) return List.of();
+            Position end = position(to, goalY);
+            Position leg = ground.surveyGoal(position(from, startY), end, approach);
+            if (leg == null) return List.of();
+            if (leg.equals(end)) return MapRoute.preview(ground, from, to, spawn, swimming, goalY, startY);
+            return MapRoute.preview(ground, from, new Point(leg.x() + .5, leg.z() + .5), spawn,
+                    false, leg.surfaceY(), startY);
+        });
         Thread.ofVirtual().name("Exiles+ map route").start(worker);
+    }
+
+    private static Position position(Point p, double y) {
+        return new Position((int) Math.floor(p.x()), (int) Math.floor(y), (int) Math.floor(p.z()));
     }
 
     void cancel() { worker.cancel(true); }
     boolean finished(long now) {
         // Leave enough time to see the first cold route without holding the screen open on a failed worker.
-        return now - start >= 2_500_000_000L || ready && now - start >= DURATION && now - began >= 400_000_000L;
+        return now - start >= 10_000_000_000L || ready && now - start >= DURATION && now - began >= 400_000_000L;
     }
     double phase(long now) {
         return ready ? Math.clamp((now - began) / 510_000_000.0, 0, 1) : 0;
     }
-    String caption() { return !ready || dots.isEmpty() ? "Starting path" : complete ? "Path estimate" : "Partial estimate"; }
+    String caption() { return !ready ? "Planning route" : dots.isEmpty() ? "Checking nearby terrain" : complete ? "Path estimate" : "Partial estimate"; }
     List<Dot> dots() { return dots; }
     MapViewport.Marker source() { return source; }
     MapViewport.Marker destination() { return destination; }

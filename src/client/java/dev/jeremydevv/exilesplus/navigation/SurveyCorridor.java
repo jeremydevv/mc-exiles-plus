@@ -12,6 +12,7 @@ import java.util.concurrent.FutureTask;
 public final class SurveyCorridor {
     @FunctionalInterface
     public interface Source {
+        default Position surveyGoal(Position start, Position destination, WikiPoi approach) { return destination; }
         default boolean swimsTo(Position goal) { return false; }
         List<Position> plan(Position start, Position goal, WikiPoi spawn, List<Position> avoid);
     }
@@ -20,14 +21,33 @@ public final class SurveyCorridor {
         return catalog.points().stream().filter(p -> p.layer().equals("spawn")).findFirst().orElse(null);
     }
 
+    /** The wiki places flight stops at the mines. Match published IDs (some stops serve
+     * several mines), never a nearby unrelated pin or a flight line. */
+    public static WikiPoi walkingApproach(PoiCatalog catalog, WikiPoi goal) {
+        if (goal == null || !(goal.layer().equals("mines") || goal.layer().equals("special"))) return null;
+        String id = goal.id();
+        String stop;
+        if (id.startsWith("waystone:")) stop = id.substring("waystone:".length());
+        else if (id.startsWith("elder:prestige-")) stop = "elder_" + id.substring("elder:prestige-".length());
+        else return null;
+        var direct = catalog.get("flight:" + stop);
+        if (direct != null && direct.layer().equals("flight")) return direct;
+        for (var point : catalog.points()) {
+            if (point.layer().equals("flight") && point.id().startsWith("flight:")
+                    && List.of(point.id().substring(7).split("\\+")).contains(stop)) return point;
+        }
+        return null;
+    }
+
     private Source source;
     private FutureTask<List<Position>> pending;
     private Position requestedFrom;
+    private long planningSince;
     private List<Position> path = List.of();
     private final List<Position> avoid = new ArrayList<>(3);
     private int cursor, failures;
     private Position handoff, departure;
-    private boolean guided;
+    private boolean guided, localApproach;
 
     boolean source(Source updated) {
         if (source == updated) return false;
@@ -43,6 +63,7 @@ public final class SurveyCorridor {
 
     private void resetPath() {
         handoff = departure = null;
+        localApproach = false;
         guided = false;
         if (pending != null) pending.cancel(true);
         pending = null;
@@ -51,7 +72,15 @@ public final class SurveyCorridor {
         cursor = failures = 0;
     }
 
+    boolean localApproach() { return localApproach; }
+
+    boolean pending() { return pending != null; }
+
     boolean update(double x, double y, double z, Position goal, WikiPoi spawn) {
+        return update(x, y, z, goal, spawn, null);
+    }
+
+    boolean update(double x, double y, double z, Position goal, WikiPoi spawn, WikiPoi approach) {
         if (source == null) return false;
         if (pending == null && path.isEmpty() && requestedFrom != null
                 && Math.hypot(x - requestedFrom.x(), z - requestedFrom.z()) > 24) resetPath();
@@ -60,10 +89,21 @@ public final class SurveyCorridor {
             requestedFrom = from;
             Source map = source;
             var exclusions = List.copyOf(avoid);
-            pending = new FutureTask<>(() -> map.plan(from, goal, spawn, exclusions));
+            Position surface = map.surveyGoal(from, goal, approach);
+            localApproach = surface == null;
+            if (localApproach) return false;
+            planningSince = System.nanoTime();
+            pending = new FutureTask<>(() -> map.plan(from, surface, spawn, exclusions));
             Thread.ofVirtual().name("Exiles+ survey corridor").start(pending);
         }
-        if (pending == null || !pending.isDone()) return false;
+        if (pending == null) return false;
+        if (!pending.isDone()) {
+            if (System.nanoTime() - planningSince >= 8_000_000_000L) {
+                pending.cancel(true);
+                pending = null;
+            }
+            return false;
+        }
         path = pending.state() == Future.State.SUCCESS ? pending.resultNow() : List.of();
         pending = null;
         if (!path.isEmpty() && horizontalSquared(requestedFrom, path.getFirst()) > 2.25)

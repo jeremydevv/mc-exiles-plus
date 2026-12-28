@@ -21,8 +21,36 @@ final class MapGround implements SurveyCorridor.Source {
     private java.util.List<MapLimits.Region> regions;
     java.util.List<MapLimits.Region> regions() { return regions; }
 
+    /** A buried wiki pin may share a map column with an unrelated roof or hillside.
+     * Approach from its associated public stop, then leave the descent to loaded blocks. */
+    @Override public Position surveyGoal(Position start, Position destination, WikiPoi approach) {
+        int cell = index(destination.x() + .5, destination.z() + .5);
+        if (cell < 0 || height(cell) + 1 - destination.surfaceY() <= 7)
+            return destination;
+        int here = index(start.x() + .5, start.z() + .5);
+        double remaining = Math.hypot(start.x() - destination.x(), start.z() - destination.z());
+        if (here >= 0 && remaining <= 80 && height(here) + 1 - start.surfaceY() > 7) return null;
+        if (approach == null) return destination;
+        // The pin may straddle a sample boundary. A good landing right beside it
+        // takes precedence over a farther association from the wiki.
+        for (int dz = -4; dz <= 4; dz += CELL) for (int dx = -4; dx <= 4; dx += CELL) {
+            int nearby = index(destination.x() + .5 + dx, destination.z() + .5 + dz);
+            if (nearby >= 0 && cost(nearby) > 0 && Math.abs(height(nearby) + 1 - destination.surfaceY()) <= 3)
+                return destination;
+        }
+        int stop = index(approach.x(), approach.z());
+        if (stop < 0 || cost(stop) == 0 || Math.abs(height(stop) + 1 - approach.y()) > 7)
+            return destination;
+        double lastLeg = Math.hypot(approach.x() - destination.x(), approach.z() - destination.z());
+        if (lastLeg > 96) return destination;
+        if (approach.distanceSquared(start.x() + .5, start.surfaceY(), start.z() + .5) <= 12 * 12
+                || remaining <= lastLeg && remaining <= 80) return null;
+        return new Position((int) Math.floor(approach.x()), (int) Math.floor(approach.y()), (int) Math.floor(approach.z()));
+    }
+
     @Override public boolean swimsTo(Position goal) {
-        return waterDestination(index(goal.x() + .5, goal.z() + .5));
+        int cell = index(goal.x() + .5, goal.z() + .5);
+        return waterDestination(cell) && Math.abs(height(cell) - goal.surfaceY()) <= 7;
     }
 
     @Override public List<Position> plan(Position start, Position goal, WikiPoi spawn, List<Position> avoid) {
@@ -109,7 +137,11 @@ final class MapGround implements SurveyCorridor.Source {
         if (diagonal && (!clearSide(cell, cell + dx, next, swimming)
                 || !clearSide(cell, cell + dz * width, next, swimming))) return 0;
         if (wet) return (diagonal ? 63 : 45) + 6 * rise * rise;
-        return (diagonal ? 14 : 10) + cost(next) + 6 * rise * rise;
+        // Two adjoining road cells are better evidence than one decorative paved block.
+        boolean road = cost(cell) == 1 && cost(next) == 1;
+        int surface = road ? 0 : Math.max(4, cost(next)) + 2;
+        int slope = road && rise <= 2 ? 3 : 6;
+        return (diagonal ? 14 : 10) + surface + slope * rise * rise;
     }
 
     private boolean clearSide(int from, int side, int to, boolean swimming) {
