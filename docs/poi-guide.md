@@ -38,6 +38,8 @@ The countdown starts at 15 seconds and refreshes when Exiles+ detects another hi
 
 From Wardenfall, the guide uses the full map to find crossings and entrances even when the first leg heads away from the pin. It builds a shortest-path tree for the current survey on a background thread and shares it across destinations. Land routes favor gentle slopes and respect bridge decks. A destination marked as water can use a separate swimming route. Both use the existing [official terrain survey](https://minebounds.com/worldmap).
 
+For longer trips the guide can search from both ends and favor connected roads. When a mine lies below the surveyed surface, the guide may route you toward a nearby flight stop first. You can walk to that stop. The original pin stays selected while the guide checks the blocks around the entrance for a way down.
+
 The survey measures a surface every two blocks. A pin can be inside a shop, under a roof or deep in a cave. The map preview ends at the best surveyed approach it can find. As you walk, the client checks loaded blocks for support, headroom, jumps, climbs and water depth. A failed crossing can trigger a different approach. A nearby destination with a hidden entrance gets a wider local search. **Partial path** means the arrows currently reach only a checked stretch. More of the trail can appear as chunks load.
 
 On level ground, the arrows and minimap share a continuous line that can cross blocks at any angle. Corners round off where the full width of the player fits on the same surface. Jumps retain their takeoff and landing points. **Swim along trail** marks an in-water leg. You control all movement, and selecting a walking route spends no gems.
