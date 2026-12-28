@@ -43,9 +43,9 @@ The [official Exiles wiki](https://www.minebounds.com/wiki) is the reference for
 
 ### Auction house
 
-Type **/ah** on MineBounds to open the Exiles+ auction house. Browse shows each listing’s item, seller, age and total gem price. Type an item or seller to update the results. Use **↑/↓** and **Tab** to choose a suggestion from listings you have seen. **Filters** opens the server’s weapon type and level options. The sort control cycles through the server’s price and recency orders. Scroll to turn pages, or use the pager. The view button switches between rows and cards. **Deep search** scans pages for an item, seller or price. You can stop the scan and return to the live page for a match.
+Type **/ah** on MineBounds to open the Exiles+ auction house. Browse shows each listing’s item, seller, age and total gem price. Type an item or seller to update the results. Suggestions show item images or a seller icon. Use **↑/↓** and **Tab** to choose one. Press **Enter** or click outside the field to dismiss suggestions and keep searching with the text you typed. **Filters** opens the server’s weapon type and level options. Browse opens with the cheapest listings and can show two adjacent server pages together. Hover over the sort icon to see the current order. Scroll to turn pages, or use the pager. The view button switches between rows and cards. **Deep search** scans pages for an item, seller or price. You can stop the scan and return to the live page for a match.
 
-Select a listing to review the item, price and remaining balance before choosing **Buy**. Use **Sell** to choose an inventory item and **My listings** to manage your offers. [Auction house guide](https://minebounds.com/wiki/auction-house)
+Select a listing to review the item, price and remaining balance before choosing **Buy**. Use the **Sell** slot grid to choose a sellable stack from your inventory and **My listings** to manage your offers. [Auction house guide](https://minebounds.com/wiki/auction-house)
 
 ### Collectibles
 

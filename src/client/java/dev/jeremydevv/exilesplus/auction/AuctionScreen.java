@@ -33,6 +33,7 @@ import net.minecraft.server.dialog.SimpleDialog;
 import net.minecraft.server.dialog.body.DialogBody;
 import net.minecraft.server.dialog.body.PlainMessage;
 import net.minecraft.server.dialog.action.StaticAction;
+import net.minecraft.server.dialog.input.TextInput;
 
 /** A view of one server-supplied dialog. The next server response creates a new view. */
 public final class AuctionScreen extends DialogScreen<NoticeDialog> {
@@ -54,13 +55,27 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
     private DialogControlSet controls;
     private final DialogConnectionAccess transport;
     private Optional<EditBox> search = Optional.empty();
+    private EditBox filterQuery;
+    private int filterLimit;
     private final AuctionSuggestions.Popup suggestions = new AuctionSuggestions.Popup();
-    private int usedWidth;
+    private AuctionSpread spread;
+    private final net.minecraft.client.multiplayer.ClientPacketListener server =
+            net.minecraft.client.Minecraft.getInstance().getConnection();
+    private LinearLayout toolbar;
+    private LinearLayout header;
+    private boolean initialized;
+    private int usedWidth, usedHeight;
+    private long lastWheel;
+    private long actionTime;
+    private int savedCursor;
+    private String savedQuery;
+    private boolean savedFocus;
     private int headerHeight, footerHeight;
 
     public AuctionScreen(Screen previous, Dialog source, DialogConnectionAccess connection) {
         super(previous, frame(source), connection);
         this.source = source;
+        Screen predecessor = net.minecraft.client.Minecraft.getInstance().gui.screen();
         transport = connection;
         var remaining = new ArrayList<DialogBody>();
         for (var part : source.common().body()) {
@@ -74,6 +89,20 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
             } else remaining.add(part);
         }
         if (!remaining.isEmpty()) sections.add(new Section(null, List.copyOf(remaining)));
+        AuctionScreen old = predecessor instanceof AuctionScreen other ? other : null;
+        // Transport adapters are created per packet. The listener identifies the game connection.
+        AuctionSpread prior = old != null && old.server == server ? old.spread : null;
+        spread = AuctionSpread.attach(board, prior, now());
+        if (spread != null && prior != null)
+            suggestions.inheritDismissal(old.suggestions);
+        if (spread != null && spread == prior) {
+            lastWheel = old.lastWheel;
+            old.search.ifPresent(field -> {
+                savedQuery = field.getValue();
+                savedCursor = field.getCursorPosition();
+                savedFocus = field.isFocused();
+            });
+        }
         if (source instanceof MultiActionDialog multi) {
             multi.actions().forEach(this::group);
             multi.exitAction().ifPresent(footer::add);
@@ -113,28 +142,73 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         else actions.add(action);
     }
 
-    private int contentWidth() { return Math.clamp(width - 52, 80, 402); }
+    private static long now() { return System.nanoTime() / 1_000_000; }
+    private int contentWidth() { return Math.clamp(width - 36, 80, spread != null ? 510 : 402); }
+    private int browseMargin() { return Math.max(6, (height - 416) / 2); }
+    private int resultsHeight() { return Math.max(40, height - 2 * browseMargin() - 62 - toolbar.getHeight()); }
 
     @Override protected LayoutElement createTitleWithWarningButton() {
-        masthead = new FrameLayout(contentWidth(), 24);
-        // Keep the native information button, which opens Minecraft's server dialog information.
+        initialized = false;
+        masthead = new FrameLayout(contentWidth(), 23);
         super.createTitleWithWarningButton().visitWidgets(widget -> {
-            if (widget instanceof Button) masthead.addChild(widget, s -> s.alignHorizontallyRight().alignVerticallyMiddle());
+            if (widget instanceof Button) masthead.addChild(widget,
+                    s -> s.alignHorizontallyRight().alignVerticallyMiddle().paddingRight(24));
         });
-        sections.stream().map(Section::canvas).filter(java.util.Objects::nonNull)
-                .flatMap(canvas -> canvas.controls().stream()).filter(AuctionBoard::close).findFirst()
-                .ifPresent(entry -> masthead.addChild(AuctionBoard.control(this, entry, 42, AuctionButton.Kind.CONTROL),
-                        settings -> settings.alignHorizontallyRight().alignVerticallyMiddle().paddingRight(25)));
-        return masthead;
+        var close = sections.stream().map(Section::canvas).filter(java.util.Objects::nonNull)
+                .flatMap(canvas -> canvas.controls().stream()).filter(AuctionBoard::close).findFirst();
+        if (close.isPresent() || source.common().canCloseWithEscape()) {
+            var label = Component.literal("Close");
+            var button = new Button(0, 0, 18, 18, label, ignored -> {
+                if (close.isPresent() && close.get().click() != null)
+                    super.runAction(Optional.of(close.get().click()));
+                else onClose();
+            }, java.util.function.Supplier::get) {
+                @Override protected void extractContents(GuiGraphicsExtractor g) {
+                    int x = getX(), y = getY();
+                    if (isHighlighted()) g.fill(x, y, x + 18, y + 18, MenuArt.HOT);
+                    int ink = isHighlighted() ? MenuArt.WHITE : MenuArt.SILVER;
+                    for (int i = 0; i < 7; i++) {
+                        g.fill(x + 6 + i, y + 6 + i, x + 7 + i, y + 7 + i, ink);
+                        g.fill(x + 12 - i, y + 6 + i, x + 13 - i, y + 7 + i, ink);
+                    }
+                }
+            };
+            button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(label));
+            masthead.addChild(button, s -> s.alignHorizontallyRight().alignVerticallyMiddle());
+        }
+        toolbar = LinearLayout.vertical().spacing(4);
+        header = LinearLayout.vertical().spacing(3);
+        header.addChild(masthead);
+        header.addChild(toolbar);
+        return header;
     }
 
     @Override protected void populateBodyElements(LinearLayout column, DialogControlSet bindings, NoticeDialog unused,
                                                   DialogConnectionAccess connection) {
         body = column;
         controls = bindings;
+        inputs.clear();
+        AuctionBrowse.attach(this, source, board, transport);
         if (board != null) AuctionDeepSearch.attach(this, board, transport);
         search = AuctionSearch.attach(this, source, transport, font, contentWidth());
-        for (var input : source.common().inputs()) controls.addInput(input, inputs::add);
+        if (savedQuery != null && search.isPresent()) {
+            search.get().setValue(savedQuery);
+            search.get().setCursorPosition(savedCursor);
+        }
+        filterQuery = null;
+        for (var input : source.common().inputs()) {
+            controls.addInput(input, widget -> {
+                inputs.add(widget);
+                if (input.control() instanceof TextInput text && AuctionSuggestions.searchField(input, text)) {
+                    widget.visitWidgets(child -> {
+                        if (child instanceof EditBox field) {
+                            filterQuery = field;
+                            filterLimit = text.maxLength();
+                        }
+                    });
+                }
+            });
+        }
         reflow();
     }
 
@@ -146,7 +220,12 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
     }
 
     Optional<EditBox> searchField() { return search; }
-    private EditBox focusedSearch() { return deep.open() ? deep.field().orElse(null) : search.orElse(null); }
+    private EditBox focusedSearch() {
+        if (deep.open()) return deep.field().orElse(null);
+        return search.orElse(filterQuery);
+    }
+
+    boolean permitsCompletion(String value) { return suggestions.permits(value); }
 
     void refreshView() {
         boolean hadFocus = focusedSearch() != null && focusedSearch().isFocused();
@@ -157,18 +236,36 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
 
     @Override public void tick() {
         super.tick();
-        deep.tick();
-        if (!deep.open() && !AuctionDeepSearch.busy(this) && !AuctionDeepSearch.pending(this)) AuctionSearch.tick(this);
+        if (actionTime != 0) return;
+        AuctionBrowse.tick(this);
+        boolean sorting = AuctionBrowse.busy(this);
+        if (!AuctionSearch.expired(this)) search.ifPresent(field -> field.setEditable(!sorting));
+        if (!sorting) deep.tick();
+        boolean deepBusy = deep.open() || AuctionDeepSearch.busy(this) || AuctionDeepSearch.pending(this);
+        if (spread != null && !sorting && !deepBusy) {
+            spread.resolveSelection().ifPresent(click -> runAction(Optional.of(click)));
+            if (actionTime == 0 && (!AuctionSearch.busy(this) || spread.waiting())) {
+                var field = search.orElse(null);
+                spread.next(now(), field == null || !field.isFocused())
+                        .ifPresent(click -> transport.sendCustomAction(click.id(), click.payload()));
+            }
+        }
+        if (!sorting && !deepBusy && (spread == null || !spread.waiting())) AuctionSearch.tick(this);
         if (deepToggle != null) {
             boolean open = deep.open();
             String label = open ? "Browse" : "Deep search";
             if (!deepToggle.getMessage().getString().equals(label)) deepToggle.setMessage(Component.literal(label));
-            deepToggle.active = !AuctionSearch.busy(this);
+            deepToggle.active = !sorting && (spread == null || !spread.busy()) && !AuctionSearch.busy(this);
+        }
+        if (spread != null && rangeLabel != null) {
+            if (backPage != null) backPage.active = !spread.busy() && spread.canTurn(-1) && !deepBusy && !sorting && !AuctionSearch.busy(this);
+            if (nextPage != null) nextPage.active = !spread.busy() && spread.canTurn(1) && !deepBusy && !sorting && !AuctionSearch.busy(this);
         }
         if (viewToggle != null) viewToggle.active = !deep.open();
     }
 
     @Override public void removed() {
+        AuctionBrowse.removed(this);
         AuctionDeepSearch.removed(this);
         super.removed();
     }
@@ -179,11 +276,26 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         super.onClose();
     }
 
+    void selectListing(AuctionCanvas.Entry entry) {
+        if (spread == null) {
+            if (entry.click() != null) runAction(Optional.of(entry.click()));
+        } else if (!AuctionSearch.busy(this) && !AuctionBrowse.busy(this) && !deep.open()
+                && (!spread.busy() || spread.waiting())) {
+            spread.select(entry);
+            spread.resolveSelection().ifPresent(click -> runAction(Optional.of(click)));
+        }
+    }
+
     @Override public void runAction(Optional<ClickEvent> event) {
-        if (AuctionSearch.busy(this) || AuctionDeepSearch.pending(this) || AuctionDeepSearch.busy(this)) return;
+        if (actionTime != 0 || AuctionBrowse.busy(this) || spread != null && (spread.waiting() || spread.expired()) || AuctionSearch.busy(this) || AuctionDeepSearch.pending(this) || AuctionDeepSearch.busy(this)) return;
         AuctionDeepSearch.cancel(this);
         AuctionSearch.cancel(this);
-        super.runAction(event);
+        AuctionBrowse.manual(this, event);
+        if (source.common().afterAction() == net.minecraft.server.dialog.DialogAction.NONE
+                && event.orElse(null) instanceof ClickEvent.Custom callback) {
+            actionTime = now();
+            transport.sendCustomAction(callback.id(), callback.payload());
+        } else super.runAction(event);
     }
 
     void focusField(EditBox field) { focusInside(this, field); }
@@ -199,9 +311,15 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
     }
 
     private void reflow() {
+        if (initialized) toolbar.visitWidgets(this::removeWidget);
         usedWidth = contentWidth();
+        usedHeight = height;
+        toolbar.removeChildren();
+        if (spread != null && !deep.open()) AuctionBoard.toolbar(this, toolbar, board, usedWidth);
+        toolbar.arrangeElements();
+        if (initialized) toolbar.visitWidgets(this::addRenderableWidget);
         body.removeChildren();
-        body.spacing(5);
+        body.spacing(4);
         body.defaultCellSetting().alignHorizontallyLeft();
         if (!tabs.isEmpty()) addButtons(body, tabs, Math.min(4, tabs.size()), AuctionButton.Kind.TAB);
         for (int index = 0; index < inputs.size(); index++) {
@@ -211,7 +329,7 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
                     widget.setWidth(usedWidth - 12);
             });
             body.addChild(input);
-            AuctionSuggestions.attach(body, source.common().inputs().get(index), input, usedWidth);
+
         }
         if (!filters.isEmpty()) addButtons(body, filters, Math.min(3, filters.size()), AuctionButton.Kind.CONTROL);
         if (deep.open()) deep.add(body, usedWidth, font);
@@ -221,13 +339,19 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
             if (!navigation.isBlank()) body.addChild(new StringWidget(Component.literal(navigation).withColor(MenuArt.MUTED), font));
         }
         if (!actions.isEmpty()) addButtons(body, actions, 1, AuctionButton.Kind.ROW);
-        body.addChild(SpacerElement.width(usedWidth));
+        if (spread == null || deep.open()) body.addChild(SpacerElement.width(usedWidth));
         masthead.setMinWidth(usedWidth);
     }
 
     private void addSections() {
         for (var section : sections) {
-            if (section.canvas() != null) AuctionBoard.add(this, body, section.canvas(), usedWidth);
+            if (spread != null && section.canvas() == board) {
+                AuctionBoard.addListings(this, body, spread.display(), usedWidth, resultsHeight());
+                if (board.entries().isEmpty()) {
+                    String message = AuctionText.display(board.note());
+                    body.addChild(new StringWidget(Component.literal(message.isEmpty() ? "No matching listings" : message).withColor(MenuArt.MUTED), font));
+                }
+            } else if (section.canvas() != null) AuctionBoard.add(this, body, section.canvas(), usedWidth);
             else AuctionBody.add(this, body, section.content(), usedWidth);
         }
     }
@@ -257,12 +381,21 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         } else if (board != null && (AuctionView.eligible(board) || !board.pagination().isEmpty())) {
             footerRow = LinearLayout.horizontal().spacing(5);
             footerRow.defaultCellSetting().alignVerticallyMiddle();
-            for (var entry : board.pagination())
-                if (previous(entry)) footerRow.addChild(pageButton(entry, "‹"));
-            if (!board.page().getString().isBlank())
-                footerRow.addChild(new StringWidget(Component.literal(board.page().getString()).withColor(MenuArt.SILVER), font));
-            for (var entry : board.pagination())
-                if (!previous(entry)) footerRow.addChild(pageButton(entry, "›"));
+            if (spread != null) {
+                backPage = spreadButton(-1);
+                nextPage = spreadButton(1);
+                footerRow.addChild(backPage);
+                rangeLabel = new StringWidget(Component.literal(spread.label()).withColor(MenuArt.SILVER), font);
+                footerRow.addChild(rangeLabel);
+                footerRow.addChild(nextPage);
+            } else {
+                for (var entry : board.pagination())
+                    if (previous(entry)) footerRow.addChild(pageButton(entry, "‹"));
+                if (!board.page().getString().isBlank())
+                    footerRow.addChild(new StringWidget(Component.literal(board.page().getString()).withColor(MenuArt.SILVER), font));
+                for (var entry : board.pagination())
+                    if (!previous(entry)) footerRow.addChild(pageButton(entry, "›"));
+            }
             if (AuctionView.eligible(board)) {
                 viewToggle = AuctionView.toggle(this, board);
                 footerRow.addChild(viewToggle);
@@ -274,6 +407,16 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
             }
             layout.addToFooter(footerRow);
         }
+    }
+
+    private StringWidget rangeLabel;
+    private AuctionButton backPage, nextPage;
+    private AuctionButton spreadButton(int direction) {
+        var b = new AuctionButton(font, new CommonButtonData(Component.literal(direction < 0 ? "‹" : "›"),
+                Optional.of(Component.literal(direction < 0 ? "Previous listings" : "Next listings")), 22), 22,
+                AuctionButton.Kind.CONTROL, () -> spread.turn(direction));
+        b.active = spread.canTurn(direction);
+        return b;
     }
 
     private boolean previous(AuctionCanvas.Entry entry) {
@@ -288,35 +431,57 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
-        if (board == null || deep.open() || AuctionSearch.busy(this) || AuctionDeepSearch.busy(this)
+        if (board == null || AuctionBrowse.busy(this) || deep.open() || AuctionSearch.busy(this) || AuctionDeepSearch.busy(this)
                 || AuctionDeepSearch.pending(this)) return super.mouseScrolled(x, y, horizontal, vertical);
         for (var child : children()) {
-            if (child instanceof net.minecraft.client.gui.components.AbstractScrollArea area && area.isMouseOver(x, y)
+            if (child instanceof net.minecraft.client.gui.components.AbstractScrollArea area
                     && (vertical < 0 && area.scrollAmount() < area.maxScrollAmount() - 0.5
                         || vertical > 0 && area.scrollAmount() > 0.5))
-                return super.mouseScrolled(x, y, horizontal, vertical);
+                return area.mouseScrolled(area.getX() + 1, area.getY() + 1, horizontal, vertical);
+        }
+        if (spread != null && vertical != 0) {
+            long current = now();
+            if (current - lastWheel > 220 && !spread.busy()) spread.turn(vertical < 0 ? 1 : -1);
+            lastWheel = current;
+            return true;
         }
         return AuctionView.wheel(this, board, vertical) || super.mouseScrolled(x, y, horizontal, vertical);
     }
 
     @Override protected void repositionElements() {
-        if (usedWidth != contentWidth()) reflow();
+        if (usedWidth != contentWidth() || usedHeight != height) reflow();
         body.arrangeElements();
         int margin = Math.max(5, (height - Math.min(370, 34 + body.getHeight() + (footerRow == null ? 12 : 32))) / 2);
-        headerHeight = margin + 32;
+        if (spread != null) margin = browseMargin();
+        headerHeight = margin + (spread != null && !deep.open() ? 32 + toolbar.getHeight() : 27);
         footerHeight = margin + (footerRow == null ? 7 : 28);
         layout.setHeaderHeight(headerHeight);
         layout.setFooterHeight(footerHeight);
         super.repositionElements();
         // Pin controls inside the panel even on an ultrawide or very tall window.
-        masthead.setY(headerHeight - 27);
+        header.setY(margin + 2);
+        if (savedFocus && search.isPresent()) {
+            focusField(search.get());
+            savedFocus = false;
+        }
+        initialized = true;
         if (footerRow != null) footerRow.setY(height - footerHeight + 4);
         AuctionSearch.restoreFocus(this);
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor graphics) {
-        super.extractRenderState(graphics);
-        suggestions.render(graphics, focusedSearch());
+        var field = focusedSearch();
+        suggestions.maxLength(deep.open() ? 64 : filterQuery != null ? filterLimit : 32);
+        if (field != null && (deep.open() || field == filterQuery) && (field.getY() < headerHeight || field.getBottom() > height - footerHeight)) {
+            field = null;
+        }
+        // Suppress deferred item tooltips behind the dropdown, without losing its own pointer.
+        if (suggestions.covers(graphics, field)) {
+            graphics.extractWithoutMouse(() -> super.extractRenderState(graphics));
+        } else {
+            super.extractRenderState(graphics);
+        }
+        suggestions.render(graphics, field);
     }
 
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
@@ -324,7 +489,29 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
     }
 
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        return suggestions.mouseClicked(focusedSearch(), event) || super.mouseClicked(event, doubleClick);
+        EditBox field = focusedSearch();
+        if (suggestions.mouseClicked(field, event)) return true;
+        if (field != null && field.active) {
+            boolean inside = field.isMouseOver(event.x(), event.y());
+            // The borderless Browse edit box sits inside a larger search control with a magnifier.
+            boolean inFrame = !field.isBordered() && field == search.orElse(null)
+                    && event.x() >= field.getX() - 20 && event.x() < field.getRight() + 5
+                    && event.y() >= field.getY() - 6 && event.y() < field.getY() + 14;
+            if (inside || inFrame) {
+                if (event.isLeftMouse()) {
+                    suggestions.reopen();
+                    if (!inside) {
+                        focusField(field);
+                        return true;
+                    }
+                }
+            } else if (field.isFocused()) {
+                suggestions.dismiss(field.getValue());
+                field.setSuggestion(null);
+                clearFocus();
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override public void extractBackground(GuiGraphicsExtractor g) {
@@ -332,13 +519,15 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         g.fill(0, 0, width, height, 0x24101516);
         minecraft.gui.hud.extractDeferredSubtitles();
         int left = (width - usedWidth) / 2 - 10, right = width - left;
-        int top = headerHeight - 32, bottom = height - footerHeight + (footerRow == null ? 7 : 28);
-        g.fill(left, top, right, bottom, MenuArt.BASE);
+        int top = header.getY() - 2, bottom = height - footerHeight + (footerRow == null ? 7 : 28);
+        g.fill(left, top, right, bottom, 0xf5171b1c);
         g.fill(left, headerHeight - 1, right, headerHeight, MenuArt.EDGE);
         String heading = getTitle().getString();
-        if (AuctionSearch.expired(this) || AuctionDeepSearch.expired(this)) heading = "Reopen /ah";
-        else if (AuctionSearch.busy(this)) heading = "Searching…";
-        MenuArt.sectionHeader(font, g, left, top + 16, heading, right - 79);
+        if (AuctionSearch.expired(this) || AuctionDeepSearch.expired(this) || spread != null && spread.expired()
+                || actionTime != 0 && now() - actionTime > 6000) heading = "Reopen /ah";
+        else if (spread != null && !spread.notice().isEmpty()) heading = spread.notice();
+
+        MenuArt.sectionHeader(font, g, left, top + 14, heading, right - 58);
         if (footerRow != null) g.fill(left, height - footerHeight, right, height - footerHeight + 1, MenuArt.EDGE);
     }
 }

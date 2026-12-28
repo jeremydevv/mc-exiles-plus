@@ -10,12 +10,16 @@ GuideSession
 MineObservations
 auction/AuctionBoard
 auction/AuctionBody
+auction/AuctionBrowse
 auction/AuctionButton
 auction/AuctionCanvas
 auction/AuctionDeepPanel
 auction/AuctionDeepSearch
+auction/AuctionLayout
+auction/AuctionSale
 auction/AuctionScreen
 auction/AuctionSearch
+auction/AuctionSpread
 auction/AuctionSuggestions
 auction/AuctionText
 auction/AuctionView
@@ -108,6 +112,7 @@ mines/MineEvent
 mines/MineLayout
 mines/MineTimers
 mixin/AuctionDialogMixin
+mixin/AuctionPacketMixin
 mixin/BossHealthOverlayAccess
 mixin/CombatDamageMixin
 mixin/ExilesLogoMixin
