@@ -14,6 +14,7 @@
     "CursorPickupMixin",
     "ExilesLogoMixin",
     "ExilesLogoTextureMixin",
+    "InventoryGuideMixin",
     "OpeningHudMixin",
     "OpeningInventoryMixin",
     "OpeningKeysMixin",

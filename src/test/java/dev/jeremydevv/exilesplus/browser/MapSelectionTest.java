@@ -1,6 +1,7 @@
 package dev.jeremydevv.exilesplus.browser;
 
 import dev.jeremydevv.exilesplus.browser.MapRoute.Point;
+import dev.jeremydevv.exilesplus.guide.PoiSearch;
 import dev.jeremydevv.exilesplus.poi.GuideSettings;
 import dev.jeremydevv.exilesplus.poi.PoiCatalog;
 import dev.jeremydevv.exilesplus.poi.WikiPoi;
@@ -13,6 +14,22 @@ class MapSelectionTest {
     private final WikiPoi b = new WikiPoi("camp:b","Meadow","safe","camp-safe",105,88,22,"Camp","");
     private final WikiPoi shop = new WikiPoi("shop:id","Sawyer","npc","npc-buy",21,77,20,"Shop","Furnisher");
     private final PoiCatalog catalog = new PoiCatalog(List.of(a,b,shop));
+
+    @Test void linkedMineFocusesOnlyTheVerifiedPointEvenWithDuplicateLabels() {
+        var mine = new WikiPoi("waystone:a", "Mine A", "mines", "a", 100, 65, 200, "Mine", "");
+        var duplicate = new WikiPoi("camp:other", "Mine A", "safe", "camp-safe", 800, 65, 700, "Mine", "");
+        var catalog = new PoiCatalog(List.of(duplicate, mine));
+        var results = PoiSearch.find(catalog, mine.name(), null, PoiSearch.Key.exact(mine));
+        var selection = new MapSelection(catalog, GuideSettings.DEFAULT, null, results);
+        var view = new MapViewport(480, 360);
+        selection.focus(view);
+        selection.layout(view, 480, 360);
+        assertEquals(List.of(mine), selection.matches);
+        assertEquals(2.5, view.scale());
+        assertEquals(240, view.screenX(mine.x()));
+        assertEquals(180, view.screenY(mine.z()));
+        assertEquals(mine, selection.pick(240, 180).point());
+    }
 
     @Test void pickFollowsZoomPanAndDuplicateNames() {
         var view = new MapViewport(480,360);
