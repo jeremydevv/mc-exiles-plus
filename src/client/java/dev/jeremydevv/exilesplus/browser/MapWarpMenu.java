@@ -50,7 +50,9 @@ final class MapWarpMenu {
             clear();
             level = client.level;
         }
-        if (origin != null && !origin.equals(player.position())) {
+        // Keep the quoted price visible while the map is open, even if the player is settling.
+        // A warp click requests a fresh listing and checks the exact amount before spending.
+        if (!(client.gui.screen() instanceof WikiScreen) && origin != null && !origin.equals(player.position())) {
             prices.clear();
             origin = null;
             confirmedPage = false;
@@ -81,7 +83,7 @@ final class MapWarpMenu {
 
     private void observe(Minecraft client, AbstractContainerScreen<?> current, boolean force) {
         var player = client.player;
-        if (origin != null && !origin.equals(player.position())) {
+        if (!refreshing && origin != null && !origin.equals(player.position())) {
             prices.clear();
             origin = null;
             confirmedPage = false;
