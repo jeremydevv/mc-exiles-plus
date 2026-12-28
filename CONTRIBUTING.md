@@ -26,3 +26,5 @@ Only @jeremydevv accepts changes by reviewing **Files changed** and the clip, th
 ## Releases
 
 Review changed player classes and resources before updating the release allowlists. Document the purpose and destination of new network requests. Each new version promoted from dev to main runs the Release workflow. It verifies the production merge and JAR digest, tests the same JAR on both Minecraft versions and attaches it to GitHub Releases. Modrinth receives those bytes when the main-only environment has its publishing token and the repository variable `MODRINTH_PUBLISH_ENABLED` is `true`. To publish the initial snapshot version or retry a reviewed promotion, dispatch Release on main with the version and full production merge SHA.
+
+Each new version promoted to main also uploads the smoke-tested JAR to CurseForge project 1910773 using the main-only `curseforge` environment. CurseForge moderates uploads. If the upload job fails, check the project's Files tab for the file before rerunning the failed job. A manual Release dispatch skips CurseForge to avoid resubmitting an existing version.
