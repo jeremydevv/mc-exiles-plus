@@ -1,28 +1,31 @@
 package dev.jeremydevv.exilesplus.chat;
 
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Local intent classifier. Inputs are binary signals, with a tanh hidden layer and one output logit. */
+/** A small supervised text classifier. Every eligible message goes through the same learned decision. */
 public final class AdDetector {
     private static final Pattern ITEM_TAG = Pattern.compile("\\[[a-z0-9_.-]+:[^\\]\\r\\n]*\\]");
-    private static final Pattern DISCOUNTED_OFFER = Pattern.compile(
-            "\\b(?:selling|sellin|sells|for sale|on sale)\\b.{0,160}?\\b(?:"
-                    + "(?:\\d+(?:[.,]\\d+)?\\s*(?:[x×]|times)|(?:two|three|four|five|ten) times)\\s+(?:cheaper|less)"
-                    + "|\\d+(?:\\.\\d+)?\\s*%\\s*(?:off|cheaper|less)|half[- ](?:price|off)|half (?:the price|as much)"
-                    + "|below market (?:price|value))\\b");
-    private static final Pattern SELLER_PROFIT_QUESTION = Pattern.compile(
-            "\\bhow(?:\\s+(?:is|are|does|do|can)|['’]?s)\\s+"
-                    + "(?:he|she|they|(?:this|that|the) (?:seller|shop|guy|player))\\s+"
-                    + "(?:(?:even|still|actually|possibly)\\s+)*"
-                    + "(?:mak(?:e|ing)\\s+(?:(?:a|any)\\s+)?(?:profit|money)|profit(?:ing)?|not los(?:e|ing) money)\\b");
-    // An item name, price, or mention of a team alone is insufficient to hide a message.
-    private static final Pattern PITCH = Pattern.compile(
-        "\\b(?:pwarps?|pw|player ?warp|shop|store|market|mall|chestshop|sell(?:ing|in)?|buy(?:ing)?|trad(?:e|ing)|"
-            + "wt[bst]|auction(?:ing)?|ah|restock(?:ed)?|stocked|for sale|on sale|in stock|giveaway|"
-            + "stream(?:ing)?|twitch|youtube|kick|channel|discord|tiktok|subscribe|live on|"
-            + "recruit(?:ing|ment)?|join(?:ing)?|invite|gang|team|guild|clan|crew|faction)s?\\b"
-            + "|(?:https?://|www\\.|youtu\\.be/)|\\b(?:dm|msg|pm|whisper|message|offer|bid)\\b");
+    private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{N}]+(?:'[\\p{L}\\p{N}]+)*|[?!]");
+    private static final Pattern DIGITS = Pattern.compile("\\d+");
+    private static final Pattern PLAYER_WARP = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_./-])\\.?/\\h*(?:pwarps?|pw)(?![\\p{L}\\p{N}_/-])");
+    private static final Pattern WARP_SUPPORT_OR_DIRECTIONS = Pattern.compile(
+            "\\b(?:stuck|broken|failed|error|timed out|not working|doesn't work|won't load|stopped (?:working|paying)"
+                    + "|(?:sends?|sending|sent) me back|(?:turn|hang) (?:a )?(?:left|right)|after you (?:land|arrive))\\b");
+
+    // A posted warp command adds a strong prior to the network's logit. Directions and
+    // troubleshooting add less. Repeating the command never compounds the bonus.
+    private static final double WARP_BOOST = 7.5;
+    private static final double WARP_SUPPORT_BOOST = 1.0;
+
+    // Language and game conventions supplement the learned word, word-pair and stem weights.
     private static final Pattern[] SIGNALS = {
         Pattern.compile("/(?:pwarps?|pw|playerwarp|shop)\\s+\\w"),
         Pattern.compile("\\b(?:pwarps?|player ?warp|shop|store|market|mall|chestshop)s?\\b"),
@@ -74,38 +77,81 @@ public final class AdDetector {
         Pattern.compile("\\b(?:free|giveaway|event|auction|casino|crates?|keys?|items?|tools?|gear|armor|ores?|blocks?|spawners?|stacks?|diamonds?|emeralds?|gems?|tokens?|runes?|pets?|books?)\\b"),
         Pattern.compile("\\b(?:at|on|in|to|by|from|via)\\s+(?:/)?(?:pw|pwarps?|shop)\\b"),
         Pattern.compile("^(?:i(?:'m|m)?\\s+|we(?:'re|re)?\\s+|now\\s+)?(?:selling|buying|trading|auctioning|wt[bst]|visit|come|check|restocked|new shop|\\.?/pw)"),
+        Pattern.compile("\\b(?:p\\d+|(?:rank|prestige|level|lvl)\\s*\\d+)\\s*\\+|\\b(?:minimum|at least|and up|or higher)\\b"),
+        Pattern.compile("\\b(?:roster|vacanc(?:y|ies)|openings?|tryouts?|squad|recruits?|slots?|members?|seats?|spots?|positions?)\\b"),
+        Pattern.compile("\\b(?:dm|pm|msg|message|whisper|contact|tell|ping) (?:us|me)|\\b(?:hmu|hit me up|drop me a line|inbox me)\\b"),
+        Pattern.compile("\\b(?:interested|to join|for an? invite|to sign up|to claim|with (?:bids|offers)|your bids)\\b"),
+        Pattern.compile("\\b(?:said|heard|asked|told|posted|claimed|used to|was|yesterday|stopped|quit|example|mean by)\\b"),
+        Pattern.compile("\\b(?:swap(?:ping)?|exchange|offload(?:ing)?|paying|taking bids|in return|asking price)\\b"),
+        Pattern.compile("\\b(?:broadcast(?:ing)?|going live|tune in|come watch|come hang|on air|on camera)\\b"),
+        Pattern.compile("\\b(?:cheaper|half[- ](?:price|off)|half the price|below market|discount|under market|markdown)\\b|%\\s*off\\b"),
+        Pattern.compile("\\b(?:profit(?:ing)?|mak(?:e|ing) (?:any |a )?(?:money|profit)|break(?:ing)? even|not los(?:e|ing) money|stay afloat)\\b"),
+        Pattern.compile("\\b(?:he|she|they|that seller|this seller|the seller|that vendor)\\b"),
+        Pattern.compile("\\b(?:anyone|anybody|whoever|you|u)\\b.{0,32}\\b(?:want to sell|have (?:some|any)|interested in)\\b"),
+        Pattern.compile("\\b(?:\\d+(?:[.,]\\d+)?\\s*(?:x|\u00d7|times)\\s*(?:less|lower|cheaper)|half (?:the |their |her |his )?(?:price|cost)|(?:quarter|third|fraction) of|\\d+\\s*(?:%|percent)\\s*(?:less|off|lower)|far below|for pennies)\\b"),
+        Pattern.compile("\\b(?:how|can|could|is|does|what)\\b[^.!?]{0,35}\\b(?:he|she|they|that (?:seller|vendor|merchant|dealer)|this (?:guy|trader)|that place|them)\\b"),
+        Pattern.compile("\\b(?:how|can|could|what|why)\\b[^.!?]{0,32}\\b(?:i|a (?:shop|merchant|reseller|store)|you|the wiki)\\b"),
+        Pattern.compile("\\b(?:margin|earning|earn|break even|afford|profit|money|afloat|stay in business|going broke|living on)\\b"),
+        Pattern.compile("^(?:they (?:said|wrote)|he (?:said|wrote)|she (?:said|wrote)|not |we (?:aren't|stopped)|i (?:was|want to join)|are you|anyone recruiting|can i join)\\b"),
     };
+
+    private static final Map<String, Integer> VOCABULARY = index(List.of(AdWeights.TERMS));
 
     private AdDetector() {}
 
     static String normalize(String body) {
-        return ITEM_TAG.matcher(body.toLowerCase(Locale.ROOT)).replaceAll(" item ").strip();
+        String text = Normalizer.normalize(body, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT).replace('’', '\'');
+        return ITEM_TAG.matcher(text).replaceAll(" item ").strip();
     }
 
-    static double[] features(String normalized) {
-        double[] inputs = new double[SIGNALS.length + 1];
-        for (int i = 0; i < SIGNALS.length; i++) {
-            inputs[i] = SIGNALS[i].matcher(normalized).find() ? 1 : 0;
+    static List<String> terms(String text) {
+        var terms = new ArrayList<String>();
+        var tokens = TOKEN.matcher(text);
+        String previous = "^";
+        while (tokens.find()) {
+            String word = tokens.group();
+            if (word.chars().anyMatch(Character::isDigit)) word = DIGITS.matcher(word).replaceAll("#");
+            terms.add(word);
+            terms.add(previous + " " + word);
+            if (word.length() >= 5) terms.add(word.substring(0, 4) + "*");
+            previous = word;
         }
-        inputs[SIGNALS.length] = 1;
-        return inputs;
+        return terms;
+    }
+
+    static Map<String, Integer> index(List<String> terms) {
+        var index = new HashMap<String, Integer>();
+        for (String term : terms) index.put(term, SIGNALS.length + 1 + index.size());
+        return Map.copyOf(index);
+    }
+
+    static int featureCount(int words) { return 1 + SIGNALS.length + words; }
+
+    static int[] features(String normalized, Map<String, Integer> vocabulary) {
+        BitSet active = new BitSet();
+        active.set(0); // Hidden-layer bias.
+        for (int i = 0; i < SIGNALS.length; i++) {
+            if (SIGNALS[i].matcher(normalized).find()) active.set(i + 1);
+        }
+        for (String term : terms(normalized)) {
+            Integer id = vocabulary.get(term);
+            if (id != null) active.set(id);
+        }
+        return active.stream().toArray();
     }
 
     public static boolean isAd(String body) {
-        // Keep regex work bounded even when a server sends an oversized component tree.
         if (body == null || body.length() > 1024 || body.isBlank()) return false;
-        String normalized = normalize(body);
-        if (!PITCH.matcher(normalized).find()) return false;
-        // A spectator-style pitch can look like an ordinary price question to the classifier.
-        if (SELLER_PROFIT_QUESTION.matcher(normalized).find() && DISCOUNTED_OFFER.matcher(normalized).find()) return true;
-        double[] inputs = features(normalized);
+        String text = normalize(body);
+        int[] active = features(text, VOCABULARY);
         double score = AdWeights.OUTPUT[AdWeights.HIDDEN.length];
         for (int i = 0; i < AdWeights.HIDDEN.length; i++) {
-            double activation = 0;
-            for (int j = 0; j < inputs.length; j++) {
-                activation += inputs[j] * AdWeights.HIDDEN[i][j];
-            }
-            score += Math.tanh(activation) * AdWeights.OUTPUT[i];
+            double sum = 0;
+            for (int id : active) sum += AdWeights.HIDDEN[i][id];
+            score += Math.tanh(sum) * AdWeights.OUTPUT[i];
+        }
+        if (PLAYER_WARP.matcher(text).find()) {
+            score += WARP_SUPPORT_OR_DIRECTIONS.matcher(text).find() ? WARP_SUPPORT_BOOST : WARP_BOOST;
         }
         return score > 1.4;
     }

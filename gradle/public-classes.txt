@@ -45,6 +45,8 @@ browser/MapWarpShortcut
 browser/WikiScreen
 chat/AdDetector
 chat/AdWeights
+chat/BlockedAdChat
+chat/BlockedAdHistory
 chat/ChatCategory
 chat/ChatLine
 chat/ChatPreferences
@@ -116,6 +118,8 @@ mines/MineLayout
 mines/MineTimers
 mixin/AuctionDialogMixin
 mixin/AuctionPacketMixin
+mixin/BlockedAdChatMixin
+mixin/BlockedAdClickMixin
 mixin/BossHealthOverlayAccess
 mixin/CombatDamageMixin
 mixin/CursorMenuMixin

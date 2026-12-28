@@ -5,6 +5,8 @@
   "client": [
     "AuctionDialogMixin",
     "AuctionPacketMixin",
+    "BlockedAdChatMixin",
+    "BlockedAdClickMixin",
     "BossHealthOverlayAccess",
     "CombatDamageMixin",
     "CursorMenuMixin",

@@ -67,7 +67,9 @@ When an attack marks the ground under your feet, a red vignette appears around t
 
 ### Chat
 
-Press **M → Chat** to choose which new MineBounds messages appear. Each category starts visible. **Mute ads** uses a small offline neural network to hide likely promotions in public player chat, including `/pwarp` shop pitches, auction listings and stream links. It starts off.
+Press **M → Chat** to choose which new MineBounds messages appear. Each category starts visible. **Mute ads** uses a small offline neural network to hide likely promotions in public player chat, including shop warps, auction listings, recruitment posts and stream links. It starts off. Private messages skip ad detection.
+
+**Ads blocked** counts filtered ads on this device. Turn on **Show blocked ads** to see a compact line in place of each ad. Use **Show** to read it and **Hide** to collapse it again. The controls work only for messages still in your current chat history.
 
 **Phrases** lets you block individual words or phrases in public and private chat. Matching ignores capitalization and respects word boundaries. Exiles+ saves your choices in `config/exiles-plus/chat.json`. **Chat display** opens Minecraft’s settings for scale, width, focused and unfocused height, opacity and line spacing. Those display settings apply across servers.
 

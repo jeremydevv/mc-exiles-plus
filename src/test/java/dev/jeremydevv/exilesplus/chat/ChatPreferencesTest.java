@@ -40,6 +40,7 @@ class ChatPreferencesTest {
         Files.writeString(path, "{\"muteAds\":false,\"hidden\":[],\"phrases\":[\"ore\"]}");
         try (var files = Executors.newSingleThreadScheduledExecutor()) {
             var preferences = new ChatPreferences(path, files);
+            assertFalse(preferences.get().showBlockedAds());
             preferences.change(ChatSettings::toggleAds);
             assertTrue(preferences.get().filtering());
             assertEquals(List.of("ore"), preferences.get().phrases());
@@ -82,6 +83,61 @@ class ChatPreferencesTest {
             files.submit(() -> {}).get(5, TimeUnit.SECONDS);
             assertFalse(preferences.problem());
             assertTrue(Files.readString(path).contains("ore"));
+        }
+    }
+
+    @Test
+    void blockedAdDisplayIsOptInAndSurvivesOtherEdits() {
+        var path = directory.resolve("chat.json");
+        try (var files = Executors.newSingleThreadScheduledExecutor()) {
+            var preferences = new ChatPreferences(path, files);
+            assertFalse(preferences.get().showBlockedAds());
+            preferences.change(ChatSettings::toggleShowBlockedAds);
+            assertFalse(preferences.get().filtering());
+            preferences.change(value -> value.toggleAds().toggle(ChatCategory.PUBLIC).withPhrases(List.of("ore")));
+            preferences.change(ChatSettings::toggleAds);
+        }
+        try (var files = Executors.newSingleThreadScheduledExecutor()) {
+            var restored = new ChatPreferences(path, files);
+            assertFalse(restored.get().muteAds());
+            assertTrue(restored.get().showBlockedAds());
+            assertTrue(restored.get().toggleAds().showBlockedAds());
+        }
+    }
+
+    @Test
+    void blockedAdCountPersistsIndependentlyOfSettingsAndIsProfileLocal() throws Exception {
+        var path = directory.resolve("chat.json");
+        try (var files = Executors.newSingleThreadScheduledExecutor()) {
+            var preferences = new ChatPreferences(path, files);
+            assertEquals(0, preferences.adsBlocked());
+            for (int i = 0; i < 100; i++) preferences.recordBlockedAd();
+            preferences.change(ChatSettings::toggleAds);
+            assertEquals(100, preferences.adsBlocked());
+        }
+        try (var files = Executors.newSingleThreadScheduledExecutor()) {
+            var restored = new ChatPreferences(path, files);
+            assertEquals(100, restored.adsBlocked());
+            restored.change(ChatSettings::toggleShowBlockedAds);
+            restored.recordBlockedAd();
+            assertEquals(0, new ChatPreferences(directory.resolve("other/chat.json"), files).adsBlocked());
+        }
+        assertEquals("101", Files.readString(directory.resolve("ads-blocked.txt")).strip());
+        assertFalse(Files.readString(path).contains("101"));
+    }
+
+    @Test
+    void invalidCounterIsPreservedWithoutBlockingSettings() throws Exception {
+        var counter = directory.resolve("ads-blocked.txt");
+        Files.writeString(counter, "-1");
+        try (var files = Executors.newSingleThreadScheduledExecutor()) {
+            var preferences = new ChatPreferences(directory.resolve("chat.json"), files);
+            preferences.recordBlockedAd();
+            preferences.change(ChatSettings::toggleAds);
+            files.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            assertTrue(preferences.problem());
+            assertEquals("-1", Files.readString(counter));
+            assertTrue(Files.readString(directory.resolve("chat.json")).contains("true"));
         }
     }
 

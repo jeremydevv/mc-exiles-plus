@@ -1,5 +1,8 @@
 package dev.jeremydevv.exilesplus;
 
+import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
+import dev.jeremydevv.exilesplus.chat.ChatLine;
+import dev.jeremydevv.exilesplus.chat.ChatSettings;
 import dev.jeremydevv.exilesplus.guide.MinimapKey;
 import dev.jeremydevv.exilesplus.update.ModUpdates;
 import net.minecraft.client.Minecraft;
@@ -53,6 +56,18 @@ public abstract class GuideRuntime {
     public static boolean onMineBounds() {
         var server = Minecraft.getInstance().getCurrentServer();
         return server != null && GuideSession.accepts(server.ip);
+    }
+
+    static boolean allowChat(ChatLine line, Component displayed, ChatSettings settings) {
+        return switch (line.visibility(settings)) {
+            case SHOW -> true;
+            case HIDE -> false;
+            case BLOCKED_AD -> {
+                session.chatPreferences().recordBlockedAd();
+                if (settings.showBlockedAds()) BlockedAdChat.show(displayed);
+                yield false;
+            }
+        };
     }
 
     static void observeMineNotice(Component message, boolean overlay) {
