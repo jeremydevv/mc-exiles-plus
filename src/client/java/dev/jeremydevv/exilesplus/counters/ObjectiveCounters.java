@@ -68,7 +68,7 @@ public final class ObjectiveCounters {
         var mapLines = new ArrayList<String>();
         var contractLines = new ArrayList<String>();
         for (var slot : slots) {
-            if (slot.line == null || !seen.add(slot.objective)) continue;
+            if (slot.line == null || (slot.objective != ObjectiveItem.ELDER && !seen.add(slot.objective))) continue;
             (slot.objective.kind == CounterKind.MAP ? mapLines : contractLines).add(slot.line);
         }
         maps = List.copyOf(mapLines);

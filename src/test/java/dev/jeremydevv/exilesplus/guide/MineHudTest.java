@@ -125,6 +125,18 @@ class MineHudTest {
         assertTrue(art.measurements > first);
     }
 
+    @Test void namedElderMapsReserveTheirOwnMaterialLinesWithoutChangingOtherRows() {
+        var lines = java.util.List.of("Elder · Andesite  11,999/12,000 · 99.9%",
+                "Elder · Deepslate Diamond Ore  3/200 · 1.5%", "Elder  0/800 · 0%", "Standard  25%");
+        assertEquals(new CounterHud.Label("Elder · Andesite", "11,999", "12,000", "99.9%", ""),
+                CounterHud.label(lines.getFirst()));
+        assertEquals("Elder · Deepslate Diamond Ore", CounterHud.label(lines.get(1)).name());
+        assertFalse(CounterHud.label(lines.get(2)).namedElder());
+        assertEquals(6, CounterHud.rowUnits(CounterKind.MAP, lines, 190));
+        assertEquals(4, CounterHud.rowUnits(CounterKind.MAP, lines, 136));
+        assertEquals(4, CounterHud.rowUnits(CounterKind.MAP, lines, 84));
+    }
+
     @Test void counterLabelsKeepWholeNamesAndSeparateExactBlockColumns() {
         var luxury = CounterHud.label("Luxury  12,468/14,118 · 88.3%");
         assertEquals(new CounterHud.Label("Luxury", "12,468", "14,118", "88.3%", ""), luxury);

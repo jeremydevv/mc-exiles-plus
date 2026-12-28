@@ -102,7 +102,7 @@ public final class MineHud {
     }
 
     private static int counterRows(GuideSession session, CounterKind kind, boolean preview) {
-        return preview ? CounterHud.rows(session, kind) : session.counters().lines(kind).size();
+        return CounterHud.rows(session, kind, preview);
     }
 
     private static void drawCombat(GuiGraphicsExtractor g, GuideSession session, int seconds, boolean selected) {
