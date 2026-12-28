@@ -81,6 +81,57 @@ class CollectibleProgressTest {
         assertEquals(28, data.count(Region.ALL));
     }
 
+    @Test void undoOfACompleteRegionPreservesEveryOtherPinAcrossReloadAndLowerSync() {
+        var swamp = data.entries().stream().filter(e -> e.kind().region == Region.SWAMP).toList();
+        var removed = swamp.getFirst();
+        var confirmed = swamp.get(1);
+        data.confirm(confirmed.id(), false);
+        data.importCounts(Map.of(Region.SWAMP, 75), Map.of());
+        data.toggle(removed.id());
+        for (int round = 0; round < 2; round++) {
+            for (var entry : swamp) assertEquals(entry != removed, data.found(entry.id()));
+            assertEquals(74, data.count(Region.SWAMP));
+            assertEquals(24, data.count(RED_FROG));
+            data.player(null);
+            data.player(player);
+        }
+        data.importCounts(Map.of(Region.SWAMP, 2), Map.of());
+        assertEquals(2, data.count(Region.SWAMP));
+        assertTrue(data.found(confirmed.id()));
+        assertEquals(1, swamp.stream().filter(e -> data.found(e.id())).count());
+        data.player(null);
+        data.player(player);
+        assertEquals(2, data.count(Region.SWAMP));
+        assertEquals(1, swamp.stream().filter(e -> data.found(e.id())).count());
+    }
+
+    @Test void lowerTypeCountInvalidatesAnImpossibleParentTotalAfterUndo() {
+        data.importCounts(Map.of(Region.SWAMP, 75), Map.of());
+        var red = data.entries().stream().filter(e -> e.kind() == RED_FROG).toList();
+        data.toggle(red.getFirst().id());
+        data.importCounts(Map.of(), Map.of(RED_FROG, 3));
+        assertEquals(3, data.count(RED_FROG));
+        assertEquals(52, data.count(Region.SWAMP));
+        assertTrue(red.stream().noneMatch(e -> data.found(e.id())));
+        data.player(null);
+        data.player(player);
+        assertEquals(52, data.count(Region.SWAMP));
+    }
+
+    @Test void undoOfACompleteKindKeepsSiblingPinsUntilAContradictoryTypeCount() {
+        data.importCounts(Map.of(), Map.of(PINK_FROG, 20, BLUE_FROG, 8));
+        var pink = data.entries().stream().filter(e -> e.kind() == PINK_FROG).toList();
+        data.toggle(pink.getFirst().id());
+        data.player(null);
+        data.player(player);
+        assertFalse(data.found(pink.getFirst().id()));
+        assertEquals(19, pink.stream().filter(e -> data.found(e.id())).count());
+        assertEquals(27, data.count(Region.SWAMP));
+        data.importCounts(Map.of(), Map.of(PINK_FROG, 3));
+        assertEquals(11, data.count(Region.SWAMP));
+        assertTrue(pink.stream().noneMatch(e -> data.found(e.id())));
+    }
+
     @Test void lowerCountsRevokeOnlyInferredPinsAcrossPagesAndReloads() {
         var first = data.entries().getFirst();
         assertTrue(data.confirm(first.id(), false));

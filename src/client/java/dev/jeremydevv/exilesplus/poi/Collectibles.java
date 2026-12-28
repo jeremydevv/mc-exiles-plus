@@ -280,9 +280,17 @@ public final class Collectibles {
         else {
             found.remove(id);
             var kind = byId.get(id).kind();
-            // A manual correction must also lift any earlier full-set inference.
-            kindCounts.replace(kind, kind.total, kind.total - 1);
-            regionCounts.replace(kind.region, kind.region.total, kind.region.total - 1);
+            // Preserve the other inferred pins until a lower server count contradicts them.
+            if (complete(kind)) {
+                boolean wholeRegion = regionCounts.getOrDefault(kind.region, 0) == kind.region.total;
+                for (var sibling : entries) {
+                    if (sibling.id().equals(id)) continue;
+                    if (sibling.kind != kind && !(wholeRegion && sibling.kind.region == kind.region)) continue;
+                    if (found.add(sibling.id())) unverified.add(sibling.id());
+                }
+                kindCounts.put(kind, kind.total - 1);
+                if (wholeRegion) regionCounts.put(kind.region, kind.region.total - 1);
+            }
         }
         save();
     }
@@ -328,7 +336,9 @@ public final class Collectibles {
         for (var kind : kinds) {
             var count = kindCounts.get(kind);
             if (count == null) continue;
-            if (count < kind.total && regionCounts.getOrDefault(kind.region, 0) == kind.region.total) {
+            // A region cannot contain more finds than this type plus every other type.
+            int maximum = kind.region.total - kind.total + count;
+            if (regionCounts.getOrDefault(kind.region, 0) > maximum) {
                 regionCounts.remove(kind.region);
                 changed = true;
             }
