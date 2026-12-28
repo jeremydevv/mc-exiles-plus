@@ -22,11 +22,12 @@ import net.minecraftforge.fml.loading.FMLPaths;
 @Mod("exiles_plus")
 public final class GuideClient extends GuideRuntime {
     private boolean started;
+    private static LootOpenings openings;
 
     public GuideClient(FMLJavaModLoadingContext context) {
         session = new GuideSession(FMLPaths.GAMEDIR.get());
         module = new PoiGuide(session);
-        var openings = LootOpenings.create(session);
+        openings = LootOpenings.create(session);
         context.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
                 () -> new ConfigScreenHandler.ConfigScreenFactory((client, parent) -> screen(parent)));
         RegisterKeyMappingsEvent.BUS.addListener(event -> event.register(new KeyMapping("key.exiles_plus.pois",
@@ -65,20 +66,21 @@ public final class GuideClient extends GuideRuntime {
         PlayerInteractEvent.EntityInteractSpecific.BUS.addListener(event -> {
             session.observer().interact(event.getEntity(), event.getLevel(), event.getTarget().position());
         });
-        SystemMessageReceivedEvent.BUS.addListener(event -> {
-            var message = event.getMessage();
-            boolean overlay = event.isOverlay();
-            openings.message(message, overlay);
-            session.observer().message(message, overlay);
-            observeMineNotice(message, overlay);
-            var settings = session.chatPreferences().get();
-            return !overlay && onMineBounds() && settings.filtering() && !ChatLine.fromGame(message.getString()).visible(settings);
-        });
         ClientChatReceivedEvent.BUS.addListener(event -> {
             var settings = session.chatPreferences().get();
             return onMineBounds() && settings.filtering() && !ReceivedChat.player(event.getMessage(), event.getBoundChatType(),
                     event instanceof ClientChatReceivedEvent.Player player && player.getPlayerChatMessage().signature() != null).visible(settings);
         });
+    }
+
+    public static boolean systemMessage(net.minecraft.network.chat.Component message, boolean overlay) {
+        if (session == null) return false;
+        openings.message(message, overlay);
+        session.observer().message(message, overlay);
+        observeMineNotice(message, overlay);
+        var settings = session.chatPreferences().get();
+        return !overlay && onMineBounds() && settings.filtering()
+                && !ChatLine.fromGame(message.getString()).visible(settings);
     }
 
     public static GuideModule renderer() { return module; }

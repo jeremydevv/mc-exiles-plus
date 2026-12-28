@@ -36,7 +36,7 @@ ext.verifyPublicJar = { File candidate ->
     }
     if (forgeBuild) {
         approvedTypes.remove(packageRoot + 'ExilesPlusModMenu')
-        approvedTypes.addAll(['ForgeTrailExtraction', 'ForgeTrailSubmission'].collect { packageRoot + 'mixin/' + it })
+        approvedTypes.addAll(['ForgeSystemChat', 'ForgeTrailExtraction', 'ForgeTrailSubmission'].collect { packageRoot + 'mixin/' + it })
         resources.remove('fabric.mod.json')
         lines(file('public-resources.sha256')).each {
             def (hash, path) = it.split(/\s+/, 2)
