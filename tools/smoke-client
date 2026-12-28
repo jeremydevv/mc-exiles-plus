@@ -13,16 +13,54 @@ from zipfile import ZipFile
 import json
 
 
+def watch_children():
+    if sys.platform == "linux":
+        # Keep orphaned Gradle and client processes with this one-shot launcher,
+        # including daemons that started a new session outside the Xvfb group.
+        import ctypes
+        pr_set_child_subreaper = 36
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(pr_set_child_subreaper, 1, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "Cannot supervise the smoke client")
+
+
 def stop(process):
-    # Gradle, its single-use daemon, and the client share this process group.
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=10)
-    except ProcessLookupError:
-        return
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
+    # The launcher often exits before its JVM finishes the shutdown hooks.
+    # Never remove the profile until the last writer has exited.
+    for action, timeout in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+        deadline = time.monotonic() + timeout
+        try:
+            os.killpg(process.pid, action)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            continue
+        sent = set()
+        while time.monotonic() < deadline:
+            if sys.platform == "linux":
+                try:
+                    if os.waitpid(-1, os.WNOHANG)[0]:
+                        continue
+                except ChildProcessError:
+                    return
+                # This script starts one process tree. Only signal children it owns.
+                for pid in map(int, Path("/proc/thread-self/children").read_text().split()):
+                    if pid not in sent:
+                        try:
+                            if os.getpgid(pid) != process.pid:
+                                os.kill(pid, action)
+                        except ProcessLookupError:
+                            pass
+                        sent.add(pid)
+            else:
+                try:
+                    os.killpg(process.pid, 0)
+                except ProcessLookupError:
+                    return
+            time.sleep(.05)
+    raise RuntimeError("Smoke client did not shut down")
 
 
 def main():
@@ -36,6 +74,7 @@ def main():
         raise SystemExit("Unexpected player metadata")
     digest = hashlib.sha256(jar.read_bytes()).hexdigest()
     root = Path(__file__).resolve().parents[1]
+    watch_children()
     with tempfile.TemporaryDirectory(prefix="exiles-smoke-") as directory:
         build = Path(directory)
         command = ["./gradlew", "--no-daemon", f"-PexilesBuildDir={build}",
