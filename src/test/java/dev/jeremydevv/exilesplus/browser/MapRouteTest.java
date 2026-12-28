@@ -69,6 +69,51 @@ class MapRouteTest {
                 .anyMatch(p -> map.waterDestination(map.index(p.x(),p.z()))));
     }
 
+    @Test void aShortTripUnderASurveyedCeilingUsesLocalGeometryInBothDirections() throws IOException {
+        var data = land();
+        int center = 6 * GRID.columns() + 4;
+        data[3 * center] = (byte) 161;
+        data[3 * center + 2] = 32;
+        int aux = 6 * GRID.columns() * GRID.rows() + 3 * (3 * (GRID.columns() / 2) + 2);
+        data[aux] = 127;
+        var map = MapGround.decode(GRID, gzip(data));
+        var under = new Position(1,65,1);
+        var road = new Position(15,64,1);
+        assertNull(map.surveyGoal(under,road,null));
+        assertNull(map.surveyGoal(road,under,null));
+        assertEquals(road,map.surveyGoal(new Position(1,64,1),road,null));
+    }
+
+    @Test void keepsExactBlockEndpointsOnTheSameSurveyedSurface() throws IOException {
+        var map = MapGround.decode(GRID, gzip(land()));
+        var start = new Position(0,64,0);
+        var goal = new Position(12,64,0);
+        var path = map.plan(start,goal,null,List.of());
+        assertEquals(start,path.getFirst());
+        assertEquals(goal,path.getLast());
+        var sameCell = new Position(1,64,1);
+        assertEquals(List.of(start,sameCell),map.plan(start,sameCell,null,List.of()));
+    }
+
+    @Test void aGentlerCrossingCanBeatADirectFourBlockContourBothWays() throws IOException {
+        var grid = new Ground("ground.test.bin",32,32,0,0);
+        var data = new byte[MapGround.byteLength(grid)];
+        for (int z = 0; z < 32; z++) for (int x = 0; x < 32; x++) {
+            int i = 3 * (z * 32 + x);
+            data[i] = (byte) (x < 16 ? 126 : z <= 4 && x == 16 ? 128 : 130);
+            data[i + 1] = (byte) 128;
+        }
+        var map = MapGround.decode(grid,gzip(data));
+        for (boolean reverse : List.of(false,true)) {
+            var low = new Position(27,63,27);
+            var high = new Position(39,67,27);
+            var path = map.plan(reverse ? high : low, reverse ? low : high, null,List.of());
+            assertFalse(path.isEmpty());
+            for (int i = 1; i < path.size(); i++)
+                assertTrue(Math.abs(path.get(i).y()-path.get(i-1).y()) <= 2);
+        }
+    }
+
     @Test void bothDirectionsChooseTheContinuousRoadAndMatchTheFullTreeCost() throws IOException {
         var grid = new Ground("ground.test.bin", 96, 32, 0, 0);
         var data = new byte[MapGround.byteLength(grid)];
