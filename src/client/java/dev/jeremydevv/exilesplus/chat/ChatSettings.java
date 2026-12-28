@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 
 public final class ChatSettings {
     private final boolean muteAds;
+    private final boolean showBlockedAds;
     private final Set<ChatCategory> hidden;
     private final List<String> phrases;
     private final transient List<Pattern> patterns;
@@ -17,6 +18,11 @@ public final class ChatSettings {
     public static final ChatSettings DEFAULT = new ChatSettings(false, Set.of(), List.of());
 
     public ChatSettings(boolean muteAds, Set<ChatCategory> hidden, List<String> phrases) {
+        this(muteAds, false, hidden, phrases);
+    }
+
+    public ChatSettings(boolean muteAds, boolean showBlockedAds, Set<ChatCategory> hidden, List<String> phrases) {
+        this.showBlockedAds = showBlockedAds;
         this.muteAds = muteAds;
         this.hidden = Set.copyOf(hidden);
         var cleaned = new ArrayList<String>();
@@ -32,7 +38,8 @@ public final class ChatSettings {
         patterns = cleaned.stream().map(ChatSettings::compile).toList();
     }
 
-    private ChatSettings(ChatSettings previous, boolean muteAds, Set<ChatCategory> hidden) {
+    private ChatSettings(ChatSettings previous, boolean muteAds, boolean showBlockedAds, Set<ChatCategory> hidden) {
+        this.showBlockedAds = showBlockedAds;
         this.muteAds = muteAds;
         this.hidden = Set.copyOf(hidden);
         phrases = previous.phrases;
@@ -44,10 +51,15 @@ public final class ChatSettings {
     }
 
     public boolean muteAds() { return muteAds; }
+    public boolean showBlockedAds() { return showBlockedAds; }
     public List<String> phrases() { return phrases; }
 
     public ChatSettings toggleAds() {
-        return new ChatSettings(this, !muteAds, hidden);
+        return new ChatSettings(this, !muteAds, showBlockedAds, hidden);
+    }
+
+    public ChatSettings toggleShowBlockedAds() {
+        return new ChatSettings(this, muteAds, !showBlockedAds, hidden);
     }
 
     public boolean visible(ChatCategory category) {
@@ -57,11 +69,11 @@ public final class ChatSettings {
     public ChatSettings toggle(ChatCategory category) {
         var next = new HashSet<>(hidden);
         if (!next.remove(category)) next.add(category);
-        return new ChatSettings(this, muteAds, next);
+        return new ChatSettings(this, muteAds, showBlockedAds, next);
     }
 
     public ChatSettings withPhrases(List<String> values) {
-        return new ChatSettings(muteAds, hidden, values);
+        return new ChatSettings(muteAds, showBlockedAds, hidden, values);
     }
 
     public boolean hidesPhrase(String message) {

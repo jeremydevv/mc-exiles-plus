@@ -38,10 +38,17 @@ public record ChatLine(ChatCategory category, String body) {
         return text.indexOf('§') < 0 ? text : FORMATTING.matcher(text).replaceAll("");
     }
 
+    public enum Visibility { SHOW, HIDE, BLOCKED_AD }
+
+    public Visibility visibility(ChatSettings settings) {
+        if (!settings.visible(category)) return Visibility.HIDE;
+        if (category != ChatCategory.PUBLIC && category != ChatCategory.PRIVATE) return Visibility.SHOW;
+        if (settings.hidesPhrase(body)) return Visibility.HIDE;
+        return category == ChatCategory.PUBLIC && settings.muteAds() && AdDetector.isAd(body)
+                ? Visibility.BLOCKED_AD : Visibility.SHOW;
+    }
+
     public boolean visible(ChatSettings settings) {
-        if (!settings.visible(category)) return false;
-        if (category != ChatCategory.PUBLIC && category != ChatCategory.PRIVATE) return true;
-        if (settings.hidesPhrase(body)) return false;
-        return category != ChatCategory.PUBLIC || !settings.muteAds() || !AdDetector.isAd(body);
+        return visibility(settings) == Visibility.SHOW;
     }
 }

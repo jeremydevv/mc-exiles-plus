@@ -58,7 +58,7 @@ record MenuLayout(Box panel) {
     }
 
     static MenuLayout chat(int width, int height) {
-        return centered(width, height, 354, 190, BACK_GUTTER, CONTROL);
+        return centered(width, height, 354, 206, BACK_GUTTER, CONTROL);
     }
 
     static MenuLayout fit(int width, int height) {

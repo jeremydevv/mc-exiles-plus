@@ -11,6 +11,7 @@ import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.InteractionResult;
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
 import dev.jeremydevv.exilesplus.guide.PoiGuide;
@@ -52,7 +53,10 @@ public final class GuideClient extends GuideRuntime implements ClientModInitiali
             session.attackBlock(player, world);
             return InteractionResult.PASS;
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> openings.disconnected(client));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            openings.disconnected(client);
+            BlockedAdChat.clear();
+        });
         ClientTickEvents.END_CLIENT_TICK.register(openings::observeTick);
         ClientReceiveMessageEvents.GAME.register(openings::message);
         ClientReceiveMessageEvents.GAME_CANCELED.register(openings::message);
@@ -65,12 +69,12 @@ public final class GuideClient extends GuideRuntime implements ClientModInitiali
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
             var settings = session.chatPreferences().get();
             return overlay || !settings.filtering() || !onMineBounds()
-                    || ChatLine.fromGame(message.getString()).visible(settings);
+                    || allowChat(ChatLine.fromGame(message.getString()), message, settings);
         });
         ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, parameters, time) -> {
             var settings = session.chatPreferences().get();
             return !settings.filtering() || !onMineBounds()
-                    || ReceivedChat.player(message, parameters, signed != null).visible(settings);
+                    || allowChat(ReceivedChat.player(message, parameters, signed != null), message, settings);
         });
         KeyMappingHelper.registerKeyMapping(new KeyMapping("key.exiles_plus.pois",
                 InputConstants.KEY_M, KeyMapping.Category.register(id("general"))));

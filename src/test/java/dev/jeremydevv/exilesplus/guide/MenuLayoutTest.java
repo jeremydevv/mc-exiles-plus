@@ -100,8 +100,8 @@ class MenuLayoutTest {
                 contains(navigation.panel(), navigation.tile(2, 1, 3));
                 var chat = MenuLayout.chat(width, height);
                 contains(screen, chat.panel());
-                checkGrid(chat, 2, 4);
-                assertTrue(chat.tile(7, 2, 4).h() >= 30);
+                checkGrid(chat, 2, 5);
+                assertTrue(chat.tile(9, 2, 5).h() >= 30);
                 assertTrue(home.tile(0, 2, 2).h() <= 44);
                 assertTrue(navigation.tile(0, 2, 3).h() <= 40);
                 contains(screen, home.settings());

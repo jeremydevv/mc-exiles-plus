@@ -7,6 +7,17 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChatLineTest {
     private static final String RANK = "\uE001\uA8EC [SampleMiner Head] \uE003Nick\uE004: ";
 
+    @Test void reportsOnlyAdsHiddenByTheAdSetting() {
+        var ad = ChatLine.fromGame(RANK + "Trading my gem for an axe. DM me if interested");
+        var settings = ChatSettings.DEFAULT.toggleAds();
+        assertEquals(ChatLine.Visibility.SHOW, ad.visibility(ChatSettings.DEFAULT));
+        assertEquals(ChatLine.Visibility.BLOCKED_AD, ad.visibility(settings));
+        assertEquals(ChatLine.Visibility.BLOCKED_AD, ad.visibility(settings.toggleShowBlockedAds()));
+        assertEquals(ChatLine.Visibility.HIDE, ad.visibility(settings.toggle(ChatCategory.PUBLIC)));
+        assertEquals(ChatLine.Visibility.HIDE, ad.visibility(settings.withPhrases(List.of("gem"))));
+        assertEquals(ChatLine.Visibility.SHOW, new ChatLine(ChatCategory.PRIVATE, ad.body()).visibility(settings));
+    }
+
     @Test void readsResourcePackChatAndIgnoresTheDecoratedSender() {
         var line = ChatLine.fromGame("§a" + RANK + "buying flint: pm me");
         assertEquals(new ChatLine(ChatCategory.PUBLIC, "buying flint: pm me"), line);
