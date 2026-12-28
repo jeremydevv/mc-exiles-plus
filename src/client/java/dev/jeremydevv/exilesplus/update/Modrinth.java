@@ -92,7 +92,7 @@ final class Modrinth {
                 String version = match.group(1);
 
                 published = true;
-                if (compareStable(version, highest) <= 0) continue;
+                if (UpdateTarget.compareVersions(version, highest) <= 0) continue;
                 highest = version;
                 result = artifact(row, version);
             }
@@ -100,19 +100,6 @@ final class Modrinth {
         } catch (RuntimeException malformed) {
             throw new IOException("Invalid Modrinth version list", malformed);
         }
-    }
-
-    static int compareStable(String a, String b) {
-        var left = VERSION.matcher(a);
-        var right = VERSION.matcher(b);
-        if (!left.matches() || !right.matches()) throw new IllegalArgumentException("Expected stable version");
-        var l = left.group(1).split("[.+]");
-        var r = right.group(1).split("[.+]");
-        for (int i = 0; i < 3; i++) {
-            int result = Integer.compare(Integer.parseInt(l[i]), Integer.parseInt(r[i]));
-            if (result != 0) return result;
-        }
-        return 0;
     }
 
     private static Release artifact(JsonObject row, String version) throws IOException {

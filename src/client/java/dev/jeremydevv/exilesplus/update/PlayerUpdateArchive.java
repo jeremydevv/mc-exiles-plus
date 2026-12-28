@@ -31,7 +31,7 @@ interface PlayerUpdateArchive {
     default UpdateSwap prepare(String oldHash, Modrinth.Release release, byte[] bytes) throws IOException {
         if (oldHash == null || bytes.length != release.size() || bytes.length > Modrinth.JAR_LIMIT
                 || !oldHash.equals(installedHash())) throw new IOException("Not the original player installation");
-        if (Modrinth.compareStable(release.version(), installed()) <= 0)
+        if (UpdateTarget.compareVersions(release.version(), installed()) <= 0)
             throw new IOException("Not a newer stable release");
         Path dir = game().resolve("exiles-plus/updates");
         if (Files.isSymbolicLink(dir) || Files.isSymbolicLink(dir.getParent())) throw new IOException("Unsafe update folder");

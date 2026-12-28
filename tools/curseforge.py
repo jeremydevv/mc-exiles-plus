@@ -8,18 +8,19 @@ from modrinth import artifact, require
 
 
 def metadata(release):
+    loader, = release["loaders"]
     return {
         "displayName": release["name"],
         "releaseType": release["version_type"],
-        "gameVersionNames": ["Client", "Fabric", *release["game_versions"]],
+        "gameVersionNames": ["Client", loader.title(), *release["game_versions"]],
         "changelogType": "markdown",
         "changelog": release["changelog"],
-        "relations": {"projects": [{"slug": "fabric-api", "type": "requiredDependency"}]},
+        "relations": {"projects": [{"slug": "fabric-api", "type": "requiredDependency"}] if loader == "fabric" else []},
     }
 
 
 def main():
-    jar, release, digest = artifact(Path("gradle.properties").read_text())
+    jar, release, digest = artifact(Path("gradle.properties").read_text(), os.environ.get("RELEASE_LOADER", "fabric"))
     require(digest == os.environ["EXPECTED_SHA512"], "Release digest mismatch")
     token = os.environ["CURSEFORGE_TOKEN"]
     require(token and not any(c.isspace() for c in token), "Invalid upload credential")

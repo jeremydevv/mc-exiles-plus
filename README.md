@@ -4,12 +4,13 @@
 
 # <img src="branding/modrinth-icon.webp" width="36" height="36" alt=""> Exiles+
 
-Exiles+ is a client-side Fabric mod for **MineBounds Exiles** that helps new players navigate the world. Find your way from spawn, see which mines are open and track your contracts while you play. [Download on Modrinth](https://modrinth.com/mod/exilesplus/versions) · [View the gallery](https://modrinth.com/mod/exilesplus/gallery)
+Exiles+ is a client-side Minecraft mod for **MineBounds Exiles** that helps new players navigate the world. Find your way from spawn, see which mines are open and track your contracts while you play. [Download on Modrinth](https://modrinth.com/mod/exilesplus/versions) · [View the gallery](https://modrinth.com/mod/exilesplus/gallery)
 
 <p align="center">
   <a href="https://modrinth.com/mod/exilesplus"><img src="https://img.shields.io/badge/Modrinth-Exiles%2B-1bd96a?logo=modrinth&amp;logoColor=white" alt="Exiles+ on Modrinth"></a>
   <a href="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.yml"><img src="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.yml/badge.svg?branch=main" alt="Fabric 26.4 CI on main"></a>
   <a href="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.1.yml"><img src="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.1.yml/badge.svg?branch=main" alt="Fabric 26.4.1 CI on main"></a>
+  <a href="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/forge.yml"><img src="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/forge.yml/badge.svg?branch=main" alt="Forge 26.4 and 26.4.1 CI on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/source-MIT-36583a" alt="MIT source license"></a>
 </p>
 
@@ -25,6 +26,10 @@ Exiles+ is a client-side Fabric mod for **MineBounds Exiles** that helps new pla
 2. Put **one** copy of the matching Exiles+ JAR and [Fabric API](https://modrinth.com/mod/fabric-api/versions?l=fabric) in the profile’s `mods` directory. Use the API for your Minecraft version. The startup checks use 0.169.4+26.4 and 0.170.1+26.4.1.
 3. [Mod Menu](https://modrinth.com/mod/modmenu/versions?l=fabric) is optional. It adds **Mods → Exiles+ → Configure**. Both maps work with the normal Minecraft renderer.
 4. Start the Fabric profile, join `play.minebounds.com` and accept the server resource pack. The [joining guide](https://minebounds.com/wiki/joining) recommends disabling shaders and Sodium.
+
+### Minecraft Forge
+
+Use Forge 67.0.8 on Minecraft 26.4 or Forge 68.0.2 on Minecraft 26.4.1, with Java 25. Put only the Forge edition of Exiles+ in the client profile’s `mods` folder. The Forge edition uses Forge directly. [CurseForge project](https://www.curseforge.com/minecraft/mc-mods/exiles-plus)
 
 ### Navigate
 

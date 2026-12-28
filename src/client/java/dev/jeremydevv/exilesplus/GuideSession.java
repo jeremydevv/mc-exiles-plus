@@ -28,7 +28,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.util.Util;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.Level;
 
 /** The catalog, selection and settings survive screen closes and local guide rebuilds. */

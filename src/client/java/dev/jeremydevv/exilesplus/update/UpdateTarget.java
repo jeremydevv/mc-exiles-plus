@@ -5,13 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -30,6 +25,16 @@ record UpdateTarget(Path game, Path jar, String installed, String minecraft, Map
     private static final int METADATA_LIMIT = 64 * 1024;
 
     static final String LOADER = "fabric";
+
+    static int compareVersions(String candidate, String installed) throws IOException {
+        try {
+            var next = SemanticVersion.parse(candidate);
+            if (next.getPrereleaseKey().isPresent()) throw new IOException("Expected stable release");
+            return next.compareTo(SemanticVersion.parse(installed));
+        } catch (VersionParsingException invalid) {
+            throw new IOException("Unsupported version", invalid);
+        }
+    }
 
     static UpdateTarget capture() {
         var loader = FabricLoader.getInstance();

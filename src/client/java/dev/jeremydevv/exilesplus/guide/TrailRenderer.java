@@ -5,7 +5,6 @@ import dev.jeremydevv.exilesplus.navigation.TrailLine.Knot;
 import dev.jeremydevv.exilesplus.poi.CollectibleMatch.Spot;
 import java.util.List;
 import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.Minecraft;

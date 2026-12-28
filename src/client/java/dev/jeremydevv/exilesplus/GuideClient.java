@@ -14,9 +14,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
 import dev.jeremydevv.exilesplus.guide.PoiGuide;
-import dev.jeremydevv.exilesplus.guide.MinimapKey;
 import dev.jeremydevv.exilesplus.pickaxe.PickaxeCatalog;
-import dev.jeremydevv.exilesplus.update.ModUpdates;
 import dev.jeremydevv.exilesplus.opening.LootOpenings;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -29,13 +27,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientPacketListener;
-import net.minecraft.client.gui.components.toasts.SystemToast;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
-import net.minecraft.resources.Identifier;
 
 public final class GuideClient extends GuideRuntime implements ClientModInitializer {
     @Override public void onInitializeClient() {

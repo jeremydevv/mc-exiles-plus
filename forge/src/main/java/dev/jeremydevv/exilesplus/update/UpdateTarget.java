@@ -15,6 +15,13 @@ import org.apache.maven.artifact.versioning.VersionRange;
 
 record UpdateTarget(Path game, Path jar, String installed, String minecraft) implements PlayerUpdateArchive {
     static final String LOADER = "forge";
+    static int compareVersions(String candidate, String installed) throws IOException {
+        if (!candidate.matches("[0-9]+\\.[0-9]+\\.[0-9]+(?:\\+[a-zA-Z0-9.-]+)?"))
+            throw new IOException("Expected stable release");
+        return new DefaultArtifactVersion(candidate.split("\\+", 2)[0])
+                .compareTo(new DefaultArtifactVersion(installed.split("\\+", 2)[0]));
+    }
+
     static UpdateTarget capture() {
         var self = ModList.getModContainerById("exiles_plus").orElseThrow().getModInfo();
         return new UpdateTarget(FMLPaths.GAMEDIR.get().toAbsolutePath().normalize(),
