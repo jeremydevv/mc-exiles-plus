@@ -29,16 +29,15 @@ public final class PoiTooltip {
 
     record Line(String label, String value, int rightWidth, int color, int labelColor, int y,
                 boolean heading, String image, boolean block) { }
+    private static final int WARP_ROW_HEIGHT = 20;
     record WarpPanel(String price, String action) {
         static WarpPanel from(MapWarp.Offer offer, boolean checking) {
             if (offer == null) return null;
             if (!offer.direct()) return new WarpPanel(checking ? "Checking…" : "Not listed", null);
             long gems = offer.gems().getAsLong();
             String price = gems == 0 ? "Free" : String.format(Locale.ROOT, "%,d gems", gems);
-            return new WarpPanel(price, MapWarp.changed(offer) ? "Warp at new price" : "Instant warp");
+            return new WarpPanel(price, MapWarp.changed(offer) ? "Confirm warp" : "Instant warp");
         }
-
-        int height() { return action == null ? 17 : 36; }
     }
     record Card(String icon, int width, int height, List<Line> lines, WarpPanel warp) { }
     record Anchor(int x, int y, int width, float scale) { }
@@ -133,7 +132,7 @@ public final class PoiTooltip {
         String xyz = Math.round(point.x()) + "  " + Math.round(point.y()) + "  " + Math.round(point.z());
         add(lines, a, width, point.type(), xyz, 25, MUTED, SILVER, false);
         var panel = connected && !hud ? WarpPanel.from(warp, checking) : null;
-        int y = 38 + (panel == null ? 0 : panel.height());
+        int y = 38 + (panel == null ? 0 : WARP_ROW_HEIGHT);
         for (var mob : info.mobs()) {
             String name = mob.name();
             int count = name.indexOf("× ");
@@ -228,30 +227,35 @@ public final class PoiTooltip {
     }
 
     private static void paintWarp(MenuArt art, int width, WarpPanel panel) {
-        int top = 32, bottom = top + panel.height(), right = width - 9;
+        int top = 32, bottom = top + WARP_ROW_HEIGHT, cy = top + WARP_ROW_HEIGHT / 2;
+        int left = 9, right = width - 9;
         art.fill(3, top, width - 3, bottom, 0xff172b2c);
         art.fill(3, top, 5, bottom, 0xff72bba9);
         art.fill(5, bottom - 1, width - 3, bottom, 0xff34504d);
-        int priceY = top + 8;
-        int priceX = right - art.width(panel.price);
-        boolean priced = panel.action != null;
-        if (priced) MenuIcon.GEM.draw(art, priceX - 9, priceY, 1, MINT);
-        art.text(art.fit("Warp price", priceX - (priced ? 26 : 14)), 10, priceY, SILVER);
-        art.text(panel.price, priceX, priceY, priced ? MINT : MUTED);
-        if (!priced) return;
 
-        int actionY = top + 25;
-        int keyLeft = right - art.width("Right-click") - 17;
-        art.fill(keyLeft, actionY - 7, right + 2, actionY + 7, 0xff344143);
-        art.fill(keyLeft, actionY + 6, right + 2, actionY + 7, 0xff61706f);
-        // Pixel mouse with a bright right button and a dark split between buttons.
-        int x = keyLeft + 3, y = actionY - 5;
+        int priceX = right - art.width(panel.price);
+        if (panel.action == null) {
+            art.text("Warp", left, cy, SILVER);
+            art.text(panel.price, priceX, cy, MUTED);
+            return;
+        }
+        // Group the input with its action and the currency icon with its amount.
+        drawRightMouse(art, left, cy);
+        int labelX = left + 19;
+        int gemX = priceX - 9;
+        art.text(art.fit(panel.action, gemX - 4 - 8 - labelX), labelX, cy, WHITE);
+        MenuIcon.GEM.draw(art, gemX, cy, 1, MINT);
+        art.text(panel.price, priceX, cy, MINT);
+    }
+
+    private static void drawRightMouse(MenuArt art, int left, int cy) {
+        art.fill(left, cy - 7, left + 15, cy + 7, 0xff344143);
+        art.fill(left, cy + 6, left + 15, cy + 7, 0xff61706f);
+        int x = left + 3, y = cy - 5;
         art.fill(x + 1, y, x + 8, y + 11, SILVER);
         art.fill(x, y + 2, x + 9, y + 9, SILVER);
         art.fill(x + 1, y + 1, x + 8, y + 9, 0xff253035);
         art.fill(x + 5, y + 1, x + 8, y + 5, GOLD);
         art.fill(x + 1, y + 5, x + 8, y + 6, SILVER);
-        art.text("Right-click", keyLeft + 15, actionY, WHITE);
-        art.text(art.fit(panel.action, keyLeft - 14), 10, actionY, WHITE);
     }
 }
