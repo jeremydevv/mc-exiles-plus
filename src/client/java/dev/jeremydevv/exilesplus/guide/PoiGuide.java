@@ -111,6 +111,7 @@ public class PoiGuide implements GuideModule {
     }
 
     @Override public void hud(GuiGraphicsExtractor g) { drawHud(g); }
+    @Override public void pickaxeUpgrades(GuiGraphicsExtractor g) { MineHud.renderUpgrades(g, session); }
 
     @Override public boolean dismissTurbo(Minecraft client) {
         if (!turboGameplay(client) || !turbo.dismiss(styles, session.miningPress())) return false;

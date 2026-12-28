@@ -37,6 +37,9 @@ public final class GuideClient extends GuideRuntime {
         AddGuiOverlayLayersEvent.BUS.addListener(event -> event.getLayeredDraw().addBelow(
                 ForgeLayeredDraw.PRE_SLEEP_STACK, id("waypoints"), ForgeLayeredDraw.CROSSHAIR,
                 (graphics, delta) -> module.hud(graphics)));
+        AddGuiOverlayLayersEvent.BUS.addListener(event -> event.getLayeredDraw().addAbove(
+                ForgeLayeredDraw.POST_SLEEP_STACK, id("pickaxe_upgrades"), ForgeLayeredDraw.TAB_LIST,
+                (graphics, delta) -> module.pickaxeUpgrades(graphics)));
         TickEvent.ClientTickEvent.Post.BUS.addListener(event -> {
             var client = Minecraft.getInstance();
             if (!started) {
