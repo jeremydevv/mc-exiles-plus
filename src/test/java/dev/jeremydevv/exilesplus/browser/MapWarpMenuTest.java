@@ -27,6 +27,40 @@ class MapWarpMenuTest {
         assertEquals(-1, page.exact("a", 0));
     }
 
+    @Test void lockedQCannotUseThePricedPSlotEvenAtTheSameAmount() {
+        listing(server, 4, "p", "1,406", "Left-click to warp");
+        var lore = List.of("Price: 1,406 gems", "Distance: 20 blocks", "Left-click to warp", "ʟᴏᴄᴋᴇᴅ");
+        page.add(5, "q", MapWarpPrices.listedPrice("q", lore), MapWarpPrices.blocked(lore));
+        assertEquals("Mine Q · Locked", page.offer("q").warning());
+        assertEquals(-1, page.exact("q", 1406));
+        assertEquals(4, page.exact("p", 1406));
+        var fresh = new MapWarpMenu.Listings();
+        fresh.add(7, "q", java.util.OptionalLong.of(1406));
+        assertEquals(7, fresh.exact("q", 1406));
+        assertEquals(-1, fresh.exact("p", 1406));
+        assertEquals(-1, fresh.exact("q", 1407));
+        var clicks = new java.util.ArrayList<Integer>();
+        assertFalse(MapWarpRefresh.dispatch(page.exact("q", 1406), () -> true, clicks::add));
+        assertFalse(MapWarpRefresh.dispatch(fresh.exact("q", 1407), () -> true, clicks::add));
+        assertFalse(MapWarpRefresh.dispatch(fresh.exact("q", 1406), () -> false, clicks::add));
+        assertTrue(clicks.isEmpty());
+        assertTrue(MapWarpRefresh.dispatch(fresh.exact("q", 1406), () -> true, clicks::add));
+        assertEquals(List.of(7), clicks);
+    }
+
+    @Test void absenceIsDistinctFromExplicitLocksAndIncompleteListings() {
+        var menu = new MapWarpMenu();
+        assertEquals(MapWarp.Status.UNKNOWN, menu.offer("q").status());
+        menu.completeVisit();
+        assertEquals(MapWarp.Status.NOT_LISTED, menu.offer("q").status());
+        menu.beginRefresh();
+        assertEquals(MapWarp.Status.UNKNOWN, menu.offer("q").status());
+        assertEquals(MapWarp.Status.LOCKED, MapWarpPrices.blocked(List.of("Not unlocked")));
+        assertEquals(MapWarp.Status.UNAVAILABLE, MapWarpPrices.blocked(List.of("Unavailable")));
+        assertEquals(MapWarp.Status.UNKNOWN, MapWarpPrices.blocked(List.of("Price: 100 gems")));
+        assertTrue(MapWarpPrices.listedPrice("spawn", List.of("Price: Free", "Locked", "Left-click to warp")).isEmpty());
+    }
+
     @Test void duplicateAndLockedEntriesFailClosed() {
         listing(server, 1, "a", "1,406", "Left-click to warp");
         listing(server, 2, "a", "1,406", "Left-click to warp");

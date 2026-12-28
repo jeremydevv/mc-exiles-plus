@@ -240,7 +240,8 @@ final class WikiScreen extends Screen {
 
     boolean acceptWarpClick(WikiPoi via) {
         if (!submitted) return true;
-        if (!session.active() || !chosen.equals(session.destination()) || session.combatSeconds() > 0) return false;
+        if (!session.active() || !chosen.equals(session.destination()) || session.combatSeconds() > 0
+                || !MapWarp.permits(chosen, via)) return false;
         session.continueWalkAfterWarp(minecraft, chosen, via);
         return true;
     }
@@ -249,7 +250,7 @@ final class WikiScreen extends Screen {
         var suggestion = shortcut == null ? null : shortcut.suggestion();
         if (suggestion == null || submitted || session.combatSeconds() > 0) return null;
         var via = suggestion.candidate();
-        return via.offer().equals(MapWarp.offer(via.mine())) ? suggestion : null;
+        return MapWarp.permits(chosen, via.mine()) && via.offer().equals(MapWarp.offer(via.mine())) ? suggestion : null;
     }
 
     private void choose(WikiPoi point) {
@@ -598,7 +599,13 @@ final class WikiScreen extends Screen {
             g.centeredText(font, font.plainSubstrByWidth(label, width - 2*x0 - 6), width / 2, height - 54, GOLD);
             g.centeredText(font, walk, width / 2, height - 43, BLUE);
             caption(g, shortcut.holding() ? "Keep holding R to warp" : "Hold R to warp · Esc to walk", width - 7);
-        } else caption(g, submitted ? "Checking warp price" : trace.caption() + " · " + PoiNames.display(chosen), width - 7);
+        } else {
+            var offer = offer(chosen);
+            String status = trace.caption() + " · " + PoiNames.display(chosen);
+            if (submitted || offer != null && MapWarp.checking()) status = "Checking warp price";
+            else if (offer != null && !offer.direct()) status = offer.warning() + " · Walk only";
+            caption(g, status, width - 7);
+        }
     }
 
     private void edge(GuiGraphicsExtractor g, MapViewport.Marker m, int color) {
