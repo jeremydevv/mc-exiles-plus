@@ -11,6 +11,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PoiTooltipTest {
+    @Test void spawnActionIsVisibleDuringPriceRefreshWithoutAGemQuote() {
+        var offer = new MapWarp.Offer(OptionalLong.empty(), "spawn", MapWarp.Status.SPAWN_COMMAND);
+        var panel = PoiTooltip.WarpPanel.from(offer, true);
+        assertEquals("Go to spawn", panel.action());
+        assertEquals("/spawn", panel.price());
+        assertEquals(panel, PoiTooltip.WarpPanel.from(offer, false));
+    }
     private final MenuArt art = new MenuArt() {
         void fill(int x, int y, int end, int bottom, int color) { }
         void badge(MenuBadge badge, int x, int y) { fail("POI tooltip drew a menu badge"); }
