@@ -5,13 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -24,12 +19,25 @@ import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.fabricmc.loader.api.metadata.version.VersionPredicate;
 
 /** Fabric origin and dependency versions are captured once on the client thread. */
-record UpdateTarget(Path game, Path jar, String installed, String minecraft, Map<String, Version> mods) {
+record UpdateTarget(Path game, Path jar, String installed, String minecraft, Map<String, Version> mods) implements PlayerUpdateArchive {
     private static final String ID = "exiles_plus";
     private static final String ENTRY = "dev.jeremydevv.exilesplus.GuideClient";
     private static final int METADATA_LIMIT = 64 * 1024;
 
-    static UpdateTarget capture(FabricLoader loader) {
+    static final String LOADER = "fabric";
+
+    static int compareVersions(String candidate, String installed) throws IOException {
+        try {
+            var next = SemanticVersion.parse(candidate);
+            if (next.getPrereleaseKey().isPresent()) throw new IOException("Expected stable release");
+            return next.compareTo(SemanticVersion.parse(installed));
+        } catch (VersionParsingException invalid) {
+            throw new IOException("Unsupported version", invalid);
+        }
+    }
+
+    static UpdateTarget capture() {
+        var loader = FabricLoader.getInstance();
         var self = loader.getModContainer(ID).orElseThrow();
         var versions = new HashMap<String, Version>();
         for (var mod : loader.getAllMods()) {
@@ -47,53 +55,7 @@ record UpdateTarget(Path game, Path jar, String installed, String minecraft, Map
                 Map.copyOf(versions));
     }
 
-    // Renamed development builds, symlinks, nested mods and unpacked IDE runs are check-only.
-    String installedHash() {
-        try {
-            if (jar == null || !game.resolve("mods").equals(jar.getParent())
-                    || !jar.getFileName().toString().endsWith(".jar") || Files.isSymbolicLink(jar.getParent())
-                    || !Files.isRegularFile(jar, LinkOption.NOFOLLOW_LINKS)) return null;
-            String hash = UpdateSwap.digest(jar);
-            verifyMetadata(jar, installed);
-            return hash;
-        } catch (IOException | RuntimeException invalid) {
-            return null;
-        }
-    }
-
-    UpdateSwap prepare(String oldHash, Modrinth.Release release, byte[] bytes) throws IOException {
-        if (oldHash == null || bytes.length != release.size() || bytes.length > Modrinth.JAR_LIMIT
-                || !oldHash.equals(installedHash())) throw new IOException("Not the original player installation");
-        try {
-            SemanticVersion newer = SemanticVersion.parse(release.version());
-            if (newer.getPrereleaseKey().isPresent() || newer.compareTo(SemanticVersion.parse(installed)) <= 0)
-                throw new IOException("Not a newer stable release");
-        } catch (VersionParsingException invalid) {
-            throw new IOException("Unsupported version", invalid);
-        }
-        Path dir = game.resolve("exiles-plus/updates");
-        if (Files.isSymbolicLink(dir) || Files.isSymbolicLink(dir.getParent())) throw new IOException("Unsafe update folder");
-        Files.createDirectories(dir);
-        Path pending = Files.createTempFile(dir, "exiles-plus-", ".pending");
-        boolean prepared = false;
-        try {
-            try (var channel = FileChannel.open(pending, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                var data = ByteBuffer.wrap(bytes);
-                while (data.hasRemaining()) channel.write(data);
-                channel.force(true);
-            }
-            if (!release.hash().equals(UpdateSwap.digest(pending))) throw new IOException("Checksum mismatch");
-            verifyMetadata(pending, release.version());
-            var swap = new UpdateSwap(jar, pending, oldHash, release.hash());
-            swap.backup();
-            prepared = true;
-            return swap;
-        } finally {
-            if (!prepared) Files.deleteIfExists(pending);
-        }
-    }
-
-    private void verifyMetadata(Path file, String expected) throws IOException {
+    public void verifyMetadata(Path file, String expected) throws IOException {
         try (var zip = new ZipFile(file.toFile())) {
             var seen = new HashSet<String>();
             var entries = zip.entries();

@@ -14,13 +14,14 @@ public final class MapWarpPrices {
             "(?:(?:warp to|destination:|warp:|waystone:?) )?"
             + "(?:(?:mine:? )?([a-z])(?: mine)?|(echo|delve)(?: mines?)?|(deadlands))(?: waystone)?");
     private static final String NUMBER = "(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)";
+    private static final String PENALTY = "(?: +\\(frequency penalty [0-9]+(?:\\.[0-9]+)?x\\))?";
     private static final Pattern PRICE = Pattern.compile(
             "(?:(?:final|total|current) )?(?:warp (?:cost|price)|cost(?: to warp)?|price) *[:=-] *"
-            + "(?:free|(" + NUMBER + ") gems?)");
+            + "(?:free|(" + NUMBER + ") gems?)" + PENALTY);
     // MineBounds can render a single Unicode character as a custom gem or click icon.
     // The exact Price, Distance and warp-action fields identify these resource-pack listings.
     private static final Pattern ICON_PRICE = Pattern.compile(
-            "price: *(?:(?:[^\\p{ASCII}\\p{N}\\s]\\uFE0F?) *)?(" + NUMBER + ")");
+            "price: *(?:(?:[^\\p{ASCII}\\p{N}\\s]\\uFE0F?) *)?(" + NUMBER + ")" + PENALTY);
     private static final Pattern WARP_ACTION = Pattern.compile(
             "(?:[^\\p{ASCII}\\p{N}]|[> -])*left[- ‑]click to warp[.!]?");
     private static final Pattern FORMATTING = Pattern.compile("(?i)§[0-9a-fk-orx]");
@@ -32,7 +33,7 @@ public final class MapWarpPrices {
     private MapWarpPrices() { }
 
     private static String clean(String text) {
-        String normalized = FORMATTING.matcher(text).replaceAll("").replace('\u00a0', ' ')
+        String normalized = FORMATTING.matcher(text).replaceAll("").replace('\u00a0', ' ').replace('\uE114', ' ')
                 .strip().toLowerCase(Locale.ROOT).replaceAll("[ \\t]+", " ");
         for (int i = 0; i < SMALL_CAPS.length(); i++) {
             normalized = normalized.replace(SMALL_CAPS.charAt(i), (char) ('a' + i));
@@ -71,6 +72,16 @@ public final class MapWarpPrices {
         return warpDetails(lore) ? cost(lore) : OptionalLong.empty();
     }
 
+    static OptionalLong listedPrice(String key, List<String> lore) {
+        // Wardenfall lists an explicit free warp without a distance field.
+        if ("spawn".equals(key) && lore.stream().map(MapWarpPrices::clean)
+                .anyMatch(line -> WARP_ACTION.matcher(line).matches())) {
+            var price = cost(lore);
+            if (price.orElse(-1) == 0) return price;
+        }
+        return listedPrice(lore);
+    }
+
     private static boolean warpDetails(List<String> lore) {
         boolean distance = false;
         boolean action = false;
@@ -84,11 +95,30 @@ public final class MapWarpPrices {
         return distance && action;
     }
 
+    // The pack's prison_ranks bitmap assigns consecutive glyphs to A through Z.
+    static String glyphRank(char glyph) {
+        return glyph >= '\uA8F2' && glyph <= '\uA90B'
+                ? String.valueOf((char) ('a' + glyph - '\uA8F2')) : null;
+    }
+
     private static String destination(String line) {
-        var match = DESTINATION.matcher(line);
+        if (line.length() > 1) {
+            String rank = glyphRank(line.charAt(0));
+            if (rank != null && line.substring(1).strip().equals("mine")) return rank;
+        }
+        // Match the icon to its label so a conflicting name cannot select another warp.
+        if (line.equals("wardenfall") || line.equals("\uA91F wardenfall")) return "spawn";
+        String iconKey = line.isEmpty() ? null : switch (line.charAt(0)) {
+            case '\uA91C' -> "deadlands";
+            case '\uA91D' -> "delve";
+            case '\uA91E' -> "echo";
+            default -> null;
+        };
+        var match = DESTINATION.matcher(iconKey == null ? line : line.substring(1).strip());
         if (!match.matches()) return null;
         for (int i = 1; i <= match.groupCount(); i++) {
-            if (match.group(i) != null) return match.group(i);
+            String key = match.group(i);
+            if (key != null) return iconKey == null || iconKey.equals(key) ? key : null;
         }
         return null;
     }

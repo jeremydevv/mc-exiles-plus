@@ -26,6 +26,33 @@ final class ObjectiveProgress {
     private static final Pattern REWARD = Pattern.compile("\\b(?:rewards?|chance|odds|drops?|boost|bonus|pays?|gems|shards?|xp|rarity|uncommon|rare|legendary)\\b");
     private static final Pattern UNSIGNED = Pattern.compile("\\b(?:unsigned|void(?:ed)?|click to sign|click (?:it )?to sign)\\b");
 
+    // Display names from the Exiles mine block table (https://minebounds.com/wiki/mines#all-blocks).
+    private static final List<String> MINE_BLOCKS = List.of(
+            "Stone", "Cobblestone", "Mossy Cobblestone", "Andesite", "Calcite", "Diorite", "Tuff", "Granite",
+            "Deepslate", "Blackstone", "End Stone", "Prismarine", "Basalt", "Netherrack", "Coal Ore", "Copper Ore",
+            "Iron Ore", "Block of Coal", "Gilded Blackstone", "Block of Amethyst", "Lapis Lazuli Ore", "Redstone Ore",
+            "Gold Ore", "Block of Raw Copper", "Block of Raw Iron", "Block of Lapis Lazuli", "Block of Redstone",
+            "Block of Raw Gold", "Block of Copper", "Block of Iron", "Block of Gold", "Diamond Ore", "Emerald Ore",
+            "Block of Diamond", "Block of Emerald", "Nether Quartz Ore", "Block of Quartz", "Cobalt", "Ancient Debris",
+            "Block of Resin", "Block of Netherite");
+    private static final Pattern ELDER_OBJECTIVE = Pattern.compile(
+            "^[^a-z0-9]*(?:(?:mine|target(?: (?:ore|block))?|(?:required |specific )(?:ore|block)|(?:ore|block)(?: type| to mine)|(?:ore|block)(?=\\s*:)|objective)"
+            + "\\s*[:-]?\\s*)?(?:" + NUMBER + "\\s+)?(?<block>[a-z]+(?: [a-z]+)*?)(?: blocks?)?"
+            + "(?:\\s*[|·:(-]?\\s*\\d[\\d.,/% )]*)?[!.:]?$");
+
+    private static String elderTarget(List<String> lines) {
+        for (String line : lines) {
+            if (REWARD_HEADING.matcher(line).matches()) break;
+            var match = ELDER_OBJECTIVE.matcher(line);
+            if (!match.matches()) continue;
+            String candidate = match.group("block");
+            for (String block : MINE_BLOCKS) {
+                if (block.equalsIgnoreCase(candidate)) return block;
+            }
+        }
+        return null;
+    }
+
     private ObjectiveProgress() {}
 
     static String plain(String text) {
@@ -48,12 +75,16 @@ final class ObjectiveProgress {
         List<String> lines = lore.stream().map(ObjectiveProgress::plain).toList();
         if (item.kind == CounterKind.CONTRACT && lines.stream().anyMatch(line -> UNSIGNED.matcher(line).find())) return null;
 
+        String material = item == ObjectiveItem.ELDER ? elderTarget(lines) : null;
+        String label = material == null ? item.label : item.label + " · " + material;
+
         // A live map has a percentage header and a separate two-column row. The pack places the
         // columns with spacer glyphs. Later fractions belong to the reward pool.
         for (int i = 0; i < lines.size(); i++) {
             String header = lines.get(i);
+            if (REWARD_HEADING.matcher(header).matches()) break;
             var pct = PERCENT.matcher(header);
-            if (!objectiveLine(header) || !pct.find()) continue;
+            if (!objectiveLine(header, material) || !pct.find()) continue;
             for (int j = i + 1; j < Math.min(i + 4, lines.size()); j++) {
                 String row = lines.get(j);
                 if (row.isEmpty()) continue;
@@ -65,7 +96,7 @@ final class ObjectiveProgress {
                     int total = number(quantities.group(1));
                     if (!quantities.find() && total > 0 && current <= total
                             && Math.abs(100.0 * current / total - Double.parseDouble(pct.group(1))) < 1.01)
-                        return exact(item, current, total);
+                        return exact(label, current, total);
                 }
                 break;
             }
@@ -76,7 +107,7 @@ final class ObjectiveProgress {
             if (REWARD_HEADING.matcher(line).matches()) break;
             // Ignore unrelated lore even on a known item. An objective may itself be for a rare block.
             var ratio = RATIO.matcher(line);
-            boolean objective = objectiveLine(line);
+            boolean objective = objectiveLine(line, material);
             if (REWARD.matcher(line).find() && !objective) continue;
             if (ratio.find()) {
                 int numerator = number(ratio.group(1)), denominator = number(ratio.group(2));
@@ -102,22 +133,23 @@ final class ObjectiveProgress {
             if (complete) mined = target;
             else if (remaining >= 0 && remaining <= target) mined = target - remaining;
         }
-        if (mined >= 0 && target > 0 && mined <= target) return exact(item, mined, target);
-        if (complete) return item.label + "  Ready to claim";
-        if (percent != null) return item.label + "  " + percent + "%" + (target > 0 ? " of " + grouped(target) : "");
-        if (mined >= 0) return item.label + "  " + grouped(mined) + " mined";
-        if (target > 0 && item.kind == CounterKind.MAP) return item.label + "  Goal " + grouped(target) + " blocks";
+        if (mined >= 0 && target > 0 && mined <= target) return exact(label, mined, target);
+        if (complete) return label + "  Ready to claim";
+        if (percent != null) return label + "  " + percent + "%" + (target > 0 ? " of " + grouped(target) : "");
+        if (mined >= 0) return label + "  " + grouped(mined) + " mined";
+        if (target > 0 && item.kind == CounterKind.MAP) return label + "  Goal " + grouped(target) + " blocks";
         return null;
     }
 
-    private static boolean objectiveLine(String line) {
-        return line.contains("block") || line.contains("progress") || line.contains("mine ");
+    private static boolean objectiveLine(String line, String material) {
+        return line.contains("block") || line.contains("progress") || line.contains("mine ")
+                || (material != null && line.contains(material.toLowerCase(Locale.ROOT)) && ELDER_OBJECTIVE.matcher(line).matches());
     }
 
-    private static String exact(ObjectiveItem item, int mined, int target) {
+    private static String exact(String label, int mined, int target) {
         long tenths = mined * 1000L / target;
         String percent = tenths % 10 == 0 ? Long.toString(tenths / 10) : tenths / 10 + "." + tenths % 10;
-        return item.label + "  " + grouped(mined) + "/" + grouped(target) + " · " + percent + "%";
+        return label + "  " + grouped(mined) + "/" + grouped(target) + " · " + percent + "%";
     }
 
     private static int number(String token) {

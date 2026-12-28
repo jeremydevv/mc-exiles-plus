@@ -1,5 +1,6 @@
 package dev.jeremydevv.exilesplus;
 
+import dev.jeremydevv.exilesplus.mixin.TextDisplayAccess;
 import dev.jeremydevv.exilesplus.mines.MineTimers;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -92,7 +93,7 @@ final class MineObservations {
                         && player.distanceToSqr(entity) <= 100 && player.hasLineOfSight(entity)
                         && player.getLookAngle().dot(entity.position().subtract(player.getEyePosition()).normalize()) > 0.8);
         for (var entity : displays) {
-            var lines = ((Display.TextDisplay) entity).getText().getString().lines().toList();
+            var lines = ((TextDisplayAccess) entity).exilesPlus$text().getString().lines().toList();
             if (lines.equals(lastOffer)) continue;
             if (timers.observeShimmerBoard(lines, now)) {
                 lastOffer = lines;
@@ -136,7 +137,7 @@ final class MineObservations {
                 || entity instanceof ArmorStand && entity.isCustomNameVisible() && entity.hasCustomName());
         var columns = new java.util.LinkedHashMap<BlockPos, List<String>>();
         labels.stream().sorted(Comparator.<Entity>comparingDouble(Entity::getY).reversed()).limit(16).forEach(entity -> {
-            Component text = entity instanceof Display.TextDisplay label ? label.getText() : entity.getCustomName();
+            Component text = entity instanceof Display.TextDisplay label ? ((TextDisplayAccess) label).exilesPlus$text() : entity.getCustomName();
             if (text == null) return;
             var column = BlockPos.containing(entity.getX(), 0, entity.getZ());
             var lines = columns.computeIfAbsent(column, ignored -> new ArrayList<>());

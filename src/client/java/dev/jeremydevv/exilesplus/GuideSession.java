@@ -3,6 +3,7 @@ package dev.jeremydevv.exilesplus;
 import dev.jeremydevv.exilesplus.chat.ChatPreferences;
 import dev.jeremydevv.exilesplus.counters.ObjectiveCounters;
 import dev.jeremydevv.exilesplus.pickaxe.PickaxeReader;
+import dev.jeremydevv.exilesplus.pickaxe.ShardBalance;
 import dev.jeremydevv.exilesplus.poi.GuidePreferences;
 import dev.jeremydevv.exilesplus.poi.Collectibles;
 import dev.jeremydevv.exilesplus.poi.CollectibleJourney;
@@ -22,15 +23,12 @@ import java.nio.file.Path;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
-import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
-import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.util.Util;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.Level;
 
 /** The catalog, selection and settings survive screen closes and local guide rebuilds. */
@@ -50,6 +48,7 @@ public final class GuideSession implements AutoCloseable {
     private final MineLayout mineLayout;
     private final ObjectiveCounters counters = new ObjectiveCounters();
     private final PickaxeReader pickaxeReader = new PickaxeReader();
+    private final ShardBalance shards = new ShardBalance();
     private PickaxeReader.Snapshot pickaxe;
     private int pickaxePoll;
     private final MineTimers mineTimers = new MineTimers();
@@ -90,19 +89,15 @@ public final class GuideSession implements AutoCloseable {
     public ModUpdates updates() { return updates; }
     public PoiRepository repository() { return repository; }
     public Collectibles collectibles() { return collectibles; }
-    void registerCollectibles() { observer.register(); }
-    void observeMining() {
-        // Holding attack can start several blocks. Only a new press starts another mining gesture.
-        ClientPreAttackCallback.EVENT.register((client, player, clicks) -> {
-            if (clicks > 0 && active() && level == client.level) attackPress++;
-            return false;
-        });
-        AttackBlockCallback.EVENT.register((player, world, hand, pos, face) -> {
-            if (world == level && player == Minecraft.getInstance().player && !player.isSpectator()) {
-                miningPress = attackPress;
-            }
-            return InteractionResult.PASS;
-        });
+    CollectibleObserver observer() { return observer; }
+
+    void attackPress(Minecraft client, int clicks) {
+        if (clicks > 0 && active() && level == client.level) attackPress++;
+    }
+
+    void attackBlock(net.minecraft.world.entity.player.Player player, Level world) {
+        if (world == level && player == Minecraft.getInstance().player && !player.isSpectator())
+            miningPress = attackPress;
     }
 
     public long miningPress() { return miningPress; }
@@ -118,6 +113,7 @@ public final class GuideSession implements AutoCloseable {
     public MineLayout mineLayout() { return mineLayout; }
     public ObjectiveCounters counters() { return counters; }
     public PickaxeReader.Snapshot pickaxe() { return pickaxe; }
+    public ShardBalance shards() { return shards; }
     public MineTimers mineTimers() { return mineTimers; }
     public GuideSettings settings() { return preferences.get(); }
     public ClientLevel level() { return level; }
@@ -248,6 +244,8 @@ public final class GuideSession implements AutoCloseable {
         if (mineLayout.pickaxeVisible()) {
             if (--pickaxePoll <= 0) {
                 pickaxe = pickaxeReader.read(client).orElse(null);
+                if (pickaxe == null) shards.reset();
+                else shards.poll(client);
                 pickaxePoll = 5;
             }
         } else if (pickaxePoll != 0) {
@@ -261,6 +259,7 @@ public final class GuideSession implements AutoCloseable {
 
     private void clearPickaxe() {
         pickaxeReader.reset();
+        shards.reset();
         pickaxe = null;
         pickaxePoll = 0;
     }

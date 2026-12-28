@@ -1,0 +1,94 @@
+"""Prepare stable releases from reviewed player-facing change notes."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from modrinth import eligible, property_value, require, version
+
+KINDS = ("patch", "minor", "major")
+PROPERTIES = Path("gradle.properties")
+CHANGES = Path("releases/changes")
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True)
+
+
+def changes(paths, read):
+    entries = []
+    for path in sorted(paths):
+        match = re.fullmatch(r"releases/changes/([1-9][0-9]*)\.(patch|minor|major)\.md", str(path))
+        require(match, f"Invalid change note name: {path}")
+        note = read(path).strip()
+        require(10 <= len(note) <= 500 and len(note.splitlines()) == 1, f"Expected one player-facing sentence: {path}")
+        entries.append((match[2], note))
+    return entries
+
+
+def next_version(source, entries):
+    major, minor, patch, stable, _ = version(source)
+    require(stable and entries, "Stable release preparation needs a stable base and change notes")
+    kind = max((kind for kind, _ in entries), key=KINDS.index)
+    if kind == "major":
+        return f"{major + 1}.0.0"
+    if kind == "minor":
+        return f"{major}.{minor + 1}.0"
+    return f"{major}.{minor}.{patch + 1}"
+
+
+def notes(number, entries):
+    body = "".join(f"- {note}\n" for _, note in entries)
+    return {Path("releases") / folder / f"{number}.md": f"## Exiles+ {number}{suffix}\n\n{body}"
+            for folder, suffix in [("", ""), ("forge", " for Minecraft Forge")]}
+
+
+def prepare():
+    paths = list(CHANGES.glob("*"))
+    entries = changes(paths, Path.read_text)
+    if not entries:
+        return
+    source = PROPERTIES.read_text()
+    number = next_version(source, entries)
+    files = notes(number, entries)
+    require(not any(p.exists() for p in files), "Release notes already exist")
+    for p, content in files.items():
+        p.write_text(content)
+    PROPERTIES.write_text(source.replace("mod_version=" + property_value(source, "mod_version"), "mod_version=" + number))
+    for p in paths:
+        p.unlink()
+    print(number)
+
+
+def check(base, branch):
+    before = git("show", f"{base}:gradle.properties")
+    after = PROPERTIES.read_text()
+    paths = git("diff", "--name-only", base, "HEAD").splitlines()
+    entries = changes(CHANGES.glob("*"), Path.read_text)
+    if branch == "main":
+        require(not entries, "Merge the prepared version PR into dev before promoting it to main")
+    if eligible(version(before), version(after)):
+        number = property_value(after, "mod_version")
+        if branch == "dev" and version(before)[3] and version(after)[3]:
+            previous = git("ls-tree", "-r", "--name-only", base, str(CHANGES)).splitlines()
+            pending = changes(previous, lambda p: git("show", f"{base}:{p}"))
+            require(not entries and number == next_version(before, pending), "Refresh the release candidate from dev")
+            for p, content in notes(number, pending).items():
+                require(p.read_text() == content, f"Release notes differ from reviewed changes in {p}")
+        for p in notes(number, []):
+            require(p.is_file() and len(p.read_text().strip()) >= 10, f"Missing release notes: {p}")
+    else:
+        require(property_value(before, "mod_version") == property_value(after, "mod_version"),
+                "Build metadata alone cannot create a release")
+        if branch == "dev" and any(p.startswith(("src/client/", "src/main/", "forge/src/")) for p in paths):
+            added = git("diff", "--name-only", "--diff-filter=A", base, "HEAD", "--", str(CHANGES))
+            require(added.strip(), "Add a player-facing change note for this feature or fix")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["prepare"]:
+        prepare()
+    elif len(sys.argv) == 4 and sys.argv[1] == "check":
+        check(*sys.argv[2:])
+    else:
+        raise SystemExit("Expected prepare or check BASE BRANCH")

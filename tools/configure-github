@@ -44,6 +44,9 @@ def main():
             {'context': f'Fabric {target} / Build and smoke', 'integration_id': ACTIONS_APP}
             for target in ('26.4', '26.4.1')
         ]
+        checks.extend({'context': f'Forge {target} smoke', 'integration_id': ACTIONS_APP}
+                      for target in ('26.4', '26.4.1'))
+        checks.append({'context': 'Test release version', 'integration_id': ACTIONS_APP})
         rule = {
             'name': name, 'enforcement': 'active', 'target': 'branch', 'bypass_actors': [],
             'conditions': {'ref_name': {'include': ['refs/heads/' + branch], 'exclude': []}},

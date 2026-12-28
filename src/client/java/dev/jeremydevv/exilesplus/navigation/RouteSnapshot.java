@@ -15,6 +15,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
  * are only identity keys on the worker. No block behavior, shape queries or loading happens there.
  */
 final class RouteSnapshot implements WalkingTerrain.Cells {
+    static final int MAX_VERTICAL_REACH = 64;
     private final int left, north, bottom, width, depth, height;
     private final boolean[] loaded;
     private final PalettedContainer<BlockState>[] sections;
@@ -33,7 +34,7 @@ final class RouteSnapshot implements WalkingTerrain.Cells {
         north = (origin.z() - Math.clamp(-dz + side, side, reach)) >> 4;
         width = ((origin.x() + Math.clamp(dx + side, side, reach)) >> 4) - left + 1;
         depth = ((origin.z() + Math.clamp(dz + side, side, reach)) >> 4) - north + 1;
-        int vertical = Math.min(64, 24 + Math.abs(target.y() - origin.y()));
+        int vertical = Math.min(MAX_VERTICAL_REACH, 24 + Math.abs(target.y() - origin.y()));
         bottom = Math.max(world.getMinSectionY(), (origin.y() - vertical) >> 4);
         height = Math.max(1, Math.min(world.getMaxSectionY(), (origin.y() + vertical + 8) >> 4) - bottom + 1);
         loaded = new boolean[width * depth];
@@ -105,6 +106,8 @@ final class RouteSnapshot implements WalkingTerrain.Cells {
     }
 
     @Override public int height(int x, int y, int z) { return sample(x,y,z).height(); }
+    @Override public boolean sprintFloor(int x, int y, int z) { return sample(x,y,z).sprintFloor(); }
+    @Override public boolean uniformFloor(int x, int y, int z) { return sample(x,y,z).uniform(); }
     @Override public Surface material(int x, int y, int z) { return sample(x,y,z).material(); }
     @Override public boolean climbable(int x, int y, int z) { return sample(x,y,z).climb(); }
     @Override public boolean water(int x, int y, int z) { return sample(x,y,z) == Sample.WATER; }

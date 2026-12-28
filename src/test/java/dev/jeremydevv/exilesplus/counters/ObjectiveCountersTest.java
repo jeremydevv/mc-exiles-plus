@@ -48,6 +48,20 @@ class ObjectiveCountersTest {
         assertEquals(1, counters.lines(CounterKind.MAP).size());
     }
 
+    @Test void showsEachCarriedElderMapsOwnTargetAndFollowsReplacements() {
+        var inventory = new Inventory(null, new EntityEquipment());
+        var counters = new ObjectiveCounters();
+        inventory.setItem(1, item("elder_treasure_map", "Mine Andesite: 25%"));
+        inventory.setItem(9, item("elder_treasure_map", "Mine Redstone Ore: 0%"));
+        counters.tick(inventory);
+        assertEquals(List.of("Elder · Andesite  25%", "Elder · Redstone Ore  0%"), counters.lines(CounterKind.MAP));
+
+        inventory.setItem(1, item("elder_treasure_map", "Mine Cobalt: 25%"));
+        inventory.setItem(9, ItemStack.EMPTY);
+        tickUntilObserved(counters, inventory);
+        assertEquals(List.of("Elder · Cobalt  25%"), counters.lines(CounterKind.MAP));
+    }
+
     private static void tickUntilObserved(ObjectiveCounters counters, Inventory inventory) {
         for (int i = 0; i < 5; i++) counters.tick(inventory);
     }
