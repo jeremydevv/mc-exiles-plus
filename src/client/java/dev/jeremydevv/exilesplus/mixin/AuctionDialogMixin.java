@@ -21,11 +21,7 @@ abstract class AuctionDialogMixin {
                                            CallbackInfoReturnable<DialogScreen<?>> result) {
         if (!GuideClient.onMineBounds()) return;
         AuctionDeepSearch.receive(dialog);
-        var searching = AuctionSearch.receive(dialog, connection);
-        if (searching.isPresent()) {
-            result.setReturnValue(searching.get());
-            return;
-        }
+        AuctionSearch.receive(dialog);
         if (AuctionScreen.supports(dialog))
             result.setReturnValue(new AuctionScreen(previous, dialog, connection));
     }
