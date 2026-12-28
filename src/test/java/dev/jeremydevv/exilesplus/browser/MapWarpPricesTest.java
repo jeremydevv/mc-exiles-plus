@@ -30,6 +30,34 @@ class MapWarpPricesTest {
         assertFalse(MapWarpPrices.menu("Player Warps"));
     }
 
+    @Test void matchesResourcePackRanksAndReadsTheDisplayedAmount() {
+        var page = new MapWarpMenu.Listings();
+        for (char letter = 'a'; letter <= 'z'; letter++) {
+            int index = letter - 'a';
+            String name = (char) ('\uA8F2' + index) + " ᴍɪɴᴇ";
+            String key = MapWarpPrices.key(name, List.of());
+            assertEquals(String.valueOf(letter), key);
+            var lore = List.of("ᴘʀɪᴄᴇ:\uE114\uA45B2,050", "ᴅɪꜱᴛᴀɴᴄᴇ:\uE114410 ʙʟᴏᴄᴋꜱ",
+                    "→\uE114ʟᴇꜰᴛ-ᴄʟɪᴄᴋ ᴛᴏ ᴡᴀʀᴘ");
+            page.add(index, key, MapWarpPrices.listedPrice(key, lore));
+            assertEquals(index, page.exact(key, 2050));
+            assertEquals(-1, page.exact(key, 2049));
+        }
+        assertNull(MapWarpPrices.key("\uA90C ᴍɪɴᴇ", List.of()));
+        assertNull(MapWarpPrices.key("\uA8F2 ᴍɪɴᴇ", List.of("Destination: B Mine")));
+        assertEquals("echo", MapWarpPrices.key("\uA91E Echo Mines", List.of()));
+        assertNull(MapWarpPrices.key("\uA91D Echo Mines", List.of()));
+    }
+
+    @Test void readsTheFreeWardenfallListingWithoutADistance() {
+        var lore = List.of("Return to Wardenfall.", "ᴘʀɪᴄᴇ:\uE114Free", "→\uE114ʟᴇꜰᴛ-ᴄʟɪᴄᴋ ᴛᴏ ᴡᴀʀᴘ");
+        var key = MapWarpPrices.key("\uA91F ᴡᴀʀᴅᴇɴꜰᴀʟʟ", lore);
+        assertEquals("spawn", key);
+        assertEquals(OptionalLong.of(0), MapWarpPrices.listedPrice(key, lore));
+        assertTrue(MapWarpPrices.listedPrice("a", lore).isEmpty());
+        assertTrue(MapWarpPrices.listedPrice(key, lore.subList(0, 2)).isEmpty());
+    }
+
     @Test void destinationsMustAgree() {
         assertEquals("j", MapWarpPrices.key("ᴊ ᴍɪɴᴇ", List.of()));
         for (char letter = 'a'; letter <= 'z'; letter++) {

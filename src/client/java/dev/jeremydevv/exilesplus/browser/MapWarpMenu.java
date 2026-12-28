@@ -19,6 +19,7 @@ import net.minecraft.world.phys.Vec3;
 /** The most recent prices the server listed at this position, across visited warp-menu pages. */
 final class MapWarpMenu {
     private static final Identifier RANK_FONT = Identifier.fromNamespaceAndPath("minebounds", "letter_rank");
+    private static final Identifier GLYPH_FONT = Identifier.fromNamespaceAndPath("nexo", "glyphs");
     private final Map<String, OptionalLong> prices = new HashMap<>();
     private ClientLevel level;
     private Vec3 origin;
@@ -131,7 +132,7 @@ final class MapWarpMenu {
                 key = MapWarpPrices.key(rank + " Mine", lines);
             }
             if (key == null) continue;
-            var price = MapWarpPrices.listedPrice(lines);
+            var price = MapWarpPrices.listedPrice(key, lines);
             if (rank != null && price.isPresent()) verifiedRankEntry = true;
             // Two different listings for the same destination cannot establish an exact price.
             page.add(index, key, price);
@@ -204,7 +205,10 @@ final class MapWarpMenu {
 
     private static String rankLetter(Component name) {
         return name.visit((style, text) -> {
-            if (style.getFont() instanceof FontDescription.Resource font && font.id().equals(RANK_FONT)) {
+            if (style.getFont() instanceof FontDescription.Resource font) {
+                if (font.id().equals(GLYPH_FONT) && text.length() == 1)
+                    return Optional.ofNullable(MapWarpPrices.glyphRank(text.charAt(0)));
+                if (!font.id().equals(RANK_FONT)) return Optional.empty();
                 String rank = text.strip().toLowerCase(java.util.Locale.ROOT);
                 if (rank.length() == 1 && rank.charAt(0) >= 'a' && rank.charAt(0) <= 'z') return Optional.of(rank);
             }

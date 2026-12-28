@@ -164,8 +164,8 @@ public final class PoiTooltip {
             if (connected && warp != null) {
                 String cost = warp.gems().isPresent() ? String.format(Locale.ROOT, "%,d gems", warp.gems().getAsLong())
                         : MapWarp.checking() ? "Checking…" : "Not listed";
-                add(lines, a, width, "Last /warps price", cost, y + 2, SILVER, MINT, false);
-                if (warp.direct()) add(lines, a, width, MapWarp.changed(warp) ? "Warp at new price" : "Warp", "Right-click", y + 15, BLUE, SILVER, true);
+                add(lines, a, width, "Warp price", cost, y + 2, SILVER, MINT, false);
+                if (warp.direct()) add(lines, a, width, MapWarp.changed(warp) ? "Warp at new price" : "Instant warp", "Right-click", y + 15, BLUE, SILVER, true);
                 y += 28;
             }
             String action = !connected ? "Join MineBounds to guide" : selected ? "Stop path" : "Path";
