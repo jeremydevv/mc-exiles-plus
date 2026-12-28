@@ -3,6 +3,8 @@ package dev.jeremydevv.exilesplus.pickaxe;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Inventory;
@@ -17,7 +19,11 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 public final class PickaxeReader {
-    public record Enchantment(String name, int level, int bonus) {
+    public record Enchantment(String name, int level, int bonus, int mutation) {
+        public Enchantment(String name, int level, int bonus) {
+            this(name, level, bonus, 0);
+        }
+
         public Enchantment(String name, int level) {
             this(name, level, 0);
         }
@@ -34,6 +40,8 @@ public final class PickaxeReader {
     private static final Pattern ENCHANTMENT = Pattern.compile(
             "^[•▪»►➤◆★✦*+\\-\\s]*(.+?)(?:[:\\s]+(?:(?:level|lvl?\\.?)\\s*)?(\\d{1,3}|[ivxlc]+)(?:\\s*\\(\\+(\\d{1,3})\\))?)?$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern MUTATION = Pattern.compile(
+            "(?:^|[\\s(\\[])mut(?:ation|\\.)\\s*[:#]?\\s*([1-5])(?:[)\\]]|\\s|$)");
     private static final List<String> ONES = List.of("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX");
     private static final List<String> TENS = List.of("", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC");
 
@@ -90,7 +98,7 @@ public final class PickaxeReader {
         return SPACES.matcher(value).replaceAll(" ").strip();
     }
 
-    private static String plain(String text) {
+    static String plain(String text) {
         String value = clean(text).toLowerCase(Locale.ROOT);
         var result = new StringBuilder(value.length());
         for (int i = 0; i < value.length(); i++) {
@@ -125,7 +133,7 @@ public final class PickaxeReader {
             if (!tier.isEmpty()) break;
             tier = catalogName(null, line);
         }
-        var enchantments = parseLore(lines);
+        var enchantments = lore == null ? new LinkedHashMap<String, Enchantment>() : parseComponents(lore.lines());
         var tooltip = stack.getOrDefault(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT);
         if (!tooltip.hideTooltip() && tooltip.shows(DataComponents.ENCHANTMENTS)) {
             boolean exiles = !tier.isEmpty() || !enchantments.isEmpty();
@@ -135,7 +143,7 @@ public final class PickaxeReader {
                 String key = name.toLowerCase(Locale.ROOT);
                 var previous = enchantments.get(key);
                 if (previous == null || previous.level() == 0) {
-                    enchantments.put(key, new Enchantment(name, entry.getIntValue()));
+                    enchantments.put(key, new Enchantment(name, entry.getIntValue(), 0, previous == null ? 0 : previous.mutation()));
                 }
             }
         }
@@ -145,10 +153,40 @@ public final class PickaxeReader {
         return cached;
     }
 
+    static LinkedHashMap<String, Enchantment> parseComponents(List<Component> lines) {
+        return parseLore(lines.stream().map(PickaxeReader::loreText).toList());
+    }
+
+    // These five server-pack fonts reuse the same private glyphs for animation frames.
+    // The font identifies the rank. The spacing glyph E006 carries no rank.
+    private static String loreText(Component line) {
+        var text = new StringBuilder();
+        line.visitWithoutResult((style, span) -> {
+            if (style.getFont() instanceof FontDescription.Resource font
+                    && font.id().getNamespace().equals("nexo")
+                    && span.chars().anyMatch(c -> c >= 0xe000 && c <= 0xe005)) {
+                String path = font.id().getPath();
+                if (path.matches("gifs/mutation_level_[1-5]")) {
+                    text.append(" [Mutation ").append(path.charAt(path.length() - 1)).append("] ");
+                }
+            }
+            text.append(span);
+            return Optional.empty();
+        }, Style.EMPTY);
+        return text.toString();
+    }
+
     static LinkedHashMap<String, Enchantment> parseLore(List<String> lines) {
         var result = new LinkedHashMap<String, Enchantment>();
         for (String line : lines) {
-            var match = ENCHANTMENT.matcher(plain(line));
+            String text = plain(line);
+            var marker = MUTATION.matcher(text);
+            int mutation = 0;
+            if (marker.find()) {
+                mutation = Integer.parseInt(marker.group(1));
+                text = marker.replaceFirst(" ").strip();
+            }
+            var match = ENCHANTMENT.matcher(text);
             if (!match.matches()) continue;
             for (String name : PickaxeCatalog.enchantments()) {
                 if (!name.equalsIgnoreCase(match.group(1))) continue;
@@ -157,7 +195,14 @@ public final class PickaxeReader {
                     String key = name.toLowerCase(Locale.ROOT);
                     var previous = result.get(key);
                     int bonus = match.group(3) == null ? 0 : Integer.parseInt(match.group(3));
-                    if (previous == null || previous.level() == 0) result.put(key, new Enchantment(name, level, bonus));
+                    if (previous != null) {
+                        if (mutation == 0) mutation = previous.mutation();
+                        if (previous.level() > 0) {
+                            level = previous.level();
+                            bonus = previous.bonus();
+                        }
+                    }
+                    result.put(key, new Enchantment(name, level, bonus, mutation));
                 }
                 break;
             }

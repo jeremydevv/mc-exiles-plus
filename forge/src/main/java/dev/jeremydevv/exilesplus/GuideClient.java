@@ -1,6 +1,7 @@
 package dev.jeremydevv.exilesplus;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
 import dev.jeremydevv.exilesplus.guide.PoiGuide;
@@ -37,6 +38,9 @@ public final class GuideClient extends GuideRuntime {
         AddGuiOverlayLayersEvent.BUS.addListener(event -> event.getLayeredDraw().addBelow(
                 ForgeLayeredDraw.PRE_SLEEP_STACK, id("waypoints"), ForgeLayeredDraw.CROSSHAIR,
                 (graphics, delta) -> module.hud(graphics)));
+        AddGuiOverlayLayersEvent.BUS.addListener(event -> event.getLayeredDraw().addAbove(
+                ForgeLayeredDraw.POST_SLEEP_STACK, id("pickaxe_upgrades"), ForgeLayeredDraw.TAB_LIST,
+                (graphics, delta) -> module.pickaxeUpgrades(graphics)));
         TickEvent.ClientTickEvent.Post.BUS.addListener(event -> {
             var client = Minecraft.getInstance();
             if (!started) {
@@ -48,7 +52,10 @@ public final class GuideClient extends GuideRuntime {
             session.tick(client);
             module.tick(client);
         });
-        ClientPlayerNetworkEvent.LoggingOut.BUS.addListener(event -> openings.disconnected(Minecraft.getInstance()));
+        ClientPlayerNetworkEvent.LoggingOut.BUS.addListener(event -> {
+            openings.disconnected(Minecraft.getInstance());
+            BlockedAdChat.clear();
+        });
         GameShuttingDownEvent.BUS.addListener(event -> session.close());
         InputEvent.InteractionKeyMappingTriggered.Attack.BUS.addListener(event -> {
             session.attackPress(Minecraft.getInstance(), 1);
@@ -68,8 +75,10 @@ public final class GuideClient extends GuideRuntime {
         });
         ClientChatReceivedEvent.BUS.addListener(event -> {
             var settings = session.chatPreferences().get();
-            return onMineBounds() && settings.filtering() && !ReceivedChat.player(event.getMessage(), event.getBoundChatType(),
-                    event instanceof ClientChatReceivedEvent.Player player && player.getPlayerChatMessage().signature() != null).visible(settings);
+            if (!onMineBounds() || !settings.filtering()) return false;
+            var line = ReceivedChat.player(event.getMessage(), event.getBoundChatType(),
+                    event instanceof ClientChatReceivedEvent.Player player && player.getPlayerChatMessage().signature() != null);
+            return !allowChat(line, event.getMessage(), settings);
         });
     }
 
@@ -80,7 +89,7 @@ public final class GuideClient extends GuideRuntime {
         observeMineNotice(message, overlay);
         var settings = session.chatPreferences().get();
         return !overlay && onMineBounds() && settings.filtering()
-                && !ChatLine.fromGame(message.getString()).visible(settings);
+                && !allowChat(ChatLine.fromGame(message.getString()), message, settings);
     }
 
     public static GuideModule renderer() { return module; }

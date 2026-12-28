@@ -11,21 +11,25 @@ import net.minecraft.client.multiplayer.ClientLevel;
 
 /** A short rolling route. ClientLevel is read only while advancing this object on a client tick. */
 public final class WalkingGuide {
-    public enum Status { OFF, SEARCHING, FOLLOW, SWIM, PARTIAL, BLOCKED, ARRIVED }
+    public enum Status { OFF, SEARCHING, FOLLOW, SPRINT_JUMP, SWIM, PARTIAL, BLOCKED, ARRIVED }
     private static final int VISIBLE = 16;
     private static final int LOOK_AHEAD = 56;
-    private static final int MAX_NODES = 4096;
+    private static final int MAX_NODES = 12_288;
     static final int WIDE_HORIZON = 96;
-    private static final int WIDE_NODES = 16_384;
+    private static final int WIDE_NODES = 49_152;
+    // Detached snapshots can examine more alternatives within the eight-second limit.
+    // The live fallback keeps its smaller expansion and per-tick limits.
+    static final int WORKER_MULTIPLIER = 4;
     private static final int WIDE_COOLDOWN = 200;
     private static final int MAX_CONNECTOR = 6;
     private static final long SEARCH_NANOS = 350_000L;
     private final WalkingTerrain terrain;
     private final SurveyCorridor corridor = new SurveyCorridor();
-    private WikiPoi destination, spawn;
+    private WikiPoi destination, spawn, approach;
     private Position searchOrigin, searchGoal, routeGoal;
     private RoutePolicy routePolicy, searchPolicy;
     private boolean reachedLeg;
+    private double routeTolerance;
     private Position target;
     private Search search;
     private List<Position> anchored = List.of();
@@ -36,7 +40,7 @@ public final class WalkingGuide {
     private int checks;
     private Position failedNear;
     private int finalFailures, wideCooldown;
-    private boolean wideSearch;
+    private boolean wideSearch, probing;
     private double lastX, lastY, lastZ;
     private List<Position> route = List.of();
     private List<Position> connector = List.of();
@@ -97,7 +101,9 @@ public final class WalkingGuide {
         if (catalog == current) return;
         catalog = current;
         WikiPoi nextSpawn = SurveyCorridor.spawn(current);
-        if (!Objects.equals(spawn, nextSpawn)) {
+        WikiPoi nextApproach = SurveyCorridor.walkingApproach(current, destination);
+        if (!Objects.equals(spawn, nextSpawn) || !Objects.equals(approach, nextApproach)) {
+            approach = nextApproach;
             spawn = nextSpawn;
             corridor.clear();
             if (destination != null) replan();
@@ -147,6 +153,8 @@ public final class WalkingGuide {
         status = Status.SEARCHING;
     }
 
+    public void sprintAvailable(boolean enabled) { terrain.sprintAvailable(enabled); }
+
     public void tick(WikiPoi goal, double x, double y, double z) {
         tick(goal, x, y, z, true);
     }
@@ -168,13 +176,14 @@ public final class WalkingGuide {
             tripStart = null;
             corridor.clear();
             int height = (int) Math.round(goal.y() * 16);
+            approach = SurveyCorridor.walkingApproach(catalog, goal);
             target = new Position((int) Math.floor(goal.x()), Math.floorDiv(height, 16),
                     (int) Math.floor(goal.z()), Math.floorMod(height, 16));
             reset(Status.SEARCHING);
             hadTrail = false;
         }
         destination = goal;
-        boolean swimming = corridor.swimsTo(target);
+        boolean swimming = playerInWater || corridor.swimsTo(target);
         terrain.swimming(swimming);
         onGround |= swimming && playerInWater;
         terrain.beginTick();
@@ -196,7 +205,7 @@ public final class WalkingGuide {
         lastY = y;
         lastZ = z;
         long started = System.nanoTime();
-        if (corridor.update(x, y, z, target, spawn) && (route.isEmpty() || !full)) replan();
+        if (corridor.update(x, y, z, target, spawn, approach) && (route.isEmpty() || !full)) replan();
         if (delay > 0) delay--;
         if (wideCooldown > 0) wideCooldown--;
         if (!route.isEmpty()) {
@@ -216,7 +225,7 @@ public final class WalkingGuide {
         }
         // The first departure needs solid footing. Later segments may join a checked
         // landing while the player is airborne, including repeated sprint jumps.
-        if ((onGround || tripStart != null && (!hadTrail || !route.isEmpty())) && search == null && delay == 0 && (route.isEmpty() || refresh
+        if ((onGround || tripStart != null && (!hadTrail || !route.isEmpty())) && search == null && !corridor.pending() && delay == 0 && (route.isEmpty() || refresh
                 || !full && route.size() - step <= VISIBLE + 8)) {
             beginSearch(x, y, z, onGround);
         }
@@ -243,6 +252,13 @@ public final class WalkingGuide {
                 : new RoutePolicy(tripStart, target, destination, nearby);
     }
 
+    private boolean withinWideReach(Position origin) {
+        // Ascending a step also advances horizontally. Use the planner's movement bound
+        // and the vertical span the snapshot can actually capture.
+        return RoutePlanner.withinHorizon(origin, target, WIDE_HORIZON)
+                && Math.abs(origin.y() - target.y()) <= RouteSnapshot.MAX_VERTICAL_REACH;
+    }
+
     private void beginSearch(double x, double y, double z, boolean grounded) {
         Position origin = terrain.support(x, y, z, grounded);
         if (origin == null) {
@@ -259,24 +275,31 @@ public final class WalkingGuide {
             origin = anchored.getLast();
         } else anchored = List.of();
         searchGoal = corridor.next(origin, target);
+        Position crossing = searchGoal.equals(target) ? null : corridor.crossingProbe(origin, searchGoal, target);
+        Position bank = crossing == null ? null : terrain.start(crossing.x() + .5, crossing.surfaceY(), crossing.z() + .5);
+        probing = bank != null && terrain.valid(bank, bank);
+        if (probing) searchGoal = bank;
         searchOrigin = origin;
         if (failedNear != null && distance(origin, failedNear) > 8) {
             failedNear = null;
             finalFailures = wideCooldown = 0;
         }
-        wideSearch = searchGoal.equals(target) && !corridor.joining() && distance(origin, target) <= 80
-                && finalFailures >= 2 && wideCooldown == 0;
+        wideSearch = searchGoal.equals(target) && !corridor.joining() && withinWideReach(origin)
+                && (corridor.localApproach() || finalFailures >= 2) && wideCooldown == 0;
         terrain.policy(searchPolicy = policy(origin, searchGoal, corridor.guided()));
         searchStart = System.nanoTime();
-        search = new Search(terrain, origin, searchGoal, wideSearch ? WIDE_NODES : MAX_NODES,
-                searchGoal.equals(target) || corridor.joining() ? 1.5 : 3.0,
-                wideSearch ? WIDE_HORIZON : LOOK_AHEAD);
+        int nodeLimit = wideSearch ? WIDE_NODES : MAX_NODES;
+        search = new Search(terrain, origin, searchGoal, nodeLimit,
+                probing ? 0 : searchGoal.equals(target) || corridor.joining() ? 1.5 : 3.0,
+                wideSearch ? WIDE_HORIZON : LOOK_AHEAD, nodeLimit * WORKER_MULTIPLIER);
         setupNanos = System.nanoTime() - searchStart;
         searchStarts++;
         if (route.isEmpty()) status = Status.SEARCHING;
     }
 
     private void accept(RoutePlanner.Result result, double x, double y, double z, boolean grounded) {
+        int limit = search.nodeLimit();
+        double tolerance = search.tolerance();
         planWorker = search.workerNanos();
         lastExpanded = result.expanded();
         lastReached = result.reached();
@@ -285,6 +308,20 @@ public final class WalkingGuide {
         var prefix = anchored;
         anchored = List.of();
         var candidate = result.positions();
+        // A detached snapshot may accept a broader arrival ring around an
+        // obstructed pin. Recheck that evidence even if every edge still exists.
+        if (result.reached() && !terrain.isGoal(candidate.getLast(), searchGoal, tolerance)) {
+            stale++;
+            discardedPlans++;
+            delay = 0;
+            return;
+        }
+        if (probing && !result.reached()) {
+            // A partial path toward a far bank offers no evidence of a crossing.
+            // The next search resumes the original surveyed bridge approach.
+            delay = 0;
+            return;
+        }
         if (candidate.size() == 1 && result.reached() && searchGoal.equals(target) && grounded
                 && candidate.getFirst().equals(terrain.support(x, y, z, true))
                 && terrain.isGoal(candidate.getFirst(), target, 1.5)) {
@@ -295,9 +332,8 @@ public final class WalkingGuide {
         if (candidate.size() < 2) {
             noPath++;
             boolean finalMiss = !result.reached() && searchGoal.equals(target) && !corridor.joining()
-                    && distance(searchOrigin, target) <= 80;
+                    && withinWideReach(searchOrigin);
             corridor.missed(terrain, searchOrigin, searchGoal);
-            int limit = wideSearch ? WIDE_NODES : MAX_NODES;
             if (lastExpanded >= limit) budgetExhausted++;
             discardedPlans++;
             if (route.isEmpty() || trimmed && result.expanded() < limit) {
@@ -337,10 +373,12 @@ public final class WalkingGuide {
             else if (terrain.requiresJump(a, b)) acceptedJumps++;
             else if (Math.abs(b.surfaceY() - a.surfaceY()) == .5) acceptedHalfSteps++;
         }
+        if (probing) corridor.crossed();
         route = candidate;
         finalFailures = 0;
         routePolicy = searchPolicy;
         reachedLeg = result.reached();
+        routeTolerance = tolerance;
         routeGoal = searchGoal;
         full = reachedLeg && routeGoal.equals(target);
         if (reachedLeg) corridor.advanced();
@@ -373,7 +411,18 @@ public final class WalkingGuide {
     private Link nearest(List<Position> path, int current, double x, double y, double z, boolean onGround) {
         int nearest = current;
         double best = path.get(current).distanceSquared(x, y, z);
-        for (int i = Math.max(0, current - 4); i < path.size(); i++) {
+        int first = Math.max(0, current - 4), lastJoin = path.size() - 1;
+        for (int i = current; i + 1 < path.size(); i++) {
+            Position a = path.get(i), b = path.get(i + 1);
+            if (Math.max(Math.abs(b.x() - a.x()), Math.abs(b.z() - a.z())) < 3) continue;
+            // A walker already at the lip may first have to turn back for a run-up.
+            // Joining a later overlapping point would skip that part of the instructions.
+            int runway = Math.max(0, i - 3);
+            if (current < runway) lastJoin = runway;
+            else first = Math.max(first, runway);
+            break;
+        }
+        for (int i = first; i <= lastJoin; i++) {
             double d = path.get(i).distanceSquared(x, y, z);
             if (d < best) {
                 nearest = i;
@@ -391,10 +440,11 @@ public final class WalkingGuide {
                 var a = path.get(i);
                 var b = path.get(i + 1);
                 int dx = b.x() - a.x(), dz = b.z() - a.z();
-                if (Math.max(Math.abs(dx), Math.abs(dz)) != 2) continue;
+                int span = Math.max(Math.abs(dx), Math.abs(dz));
+                if (span < 2) continue;
                 double px = x - a.x() - .5, pz = z - a.z() - .5;
-                double along = (px * dx + pz * dz) * .5;
-                if (along >= -.3 && along <= 1.85 && Math.abs(px * dz - pz * dx) <= 1.1
+                double along = (px * dx + pz * dz) / span;
+                if (along >= -.3 && along <= span - .15 && Math.abs(px * dz - pz * dx) <= .55 * span
                         && y >= Math.min(a.surfaceY(), b.surfaceY()) - .1
                         && y <= Math.max(a.surfaceY(), b.surfaceY()) + 1.6) return new Link(i, List.of());
             }
@@ -438,7 +488,7 @@ public final class WalkingGuide {
         var next = path.get(index);
         boolean last = index == path.size() - 1;
         if (player.equals(next)) return last ? null : new Link(index, List.of());
-        if (terrain.valid(player, next)) return new Link(index, last ? List.of(player) : List.of());
+        if (terrain.valid(player, next)) return new Link(index, List.of(player));
         return connect(player, next, index);
     }
 
@@ -501,6 +551,10 @@ public final class WalkingGuide {
     }
 
     private void validateCurrent() {
+        if (reachedLeg && !terrain.isGoal(route.getLast(), routeGoal, routeTolerance)) {
+            full = reachedLeg = false;
+            replan();
+        }
         // Always check rendered steps and the exit. Amortize the rest of a long route.
         int end = checks++ % 4 == 0 ? route.size() : Math.min(step + VISIBLE + 1, route.size());
         int invalid = firstInvalid(route, step, end);
@@ -536,7 +590,7 @@ public final class WalkingGuide {
         int adjacent = Math.abs(player.x() - target.x()) + Math.abs(player.z() - target.z());
         if (adjacent > 2) return false;
         if (terrain.inWater(target)) return terrain.isGoal(player, target, 1.5);
-        if (terrain.valid(target, target)) return terrain.valid(player, target);
+        if (terrain.valid(target, target)) return terrain.isGoal(player, target, 1.5) && terrain.valid(player, target);
         if (adjacent > 1) return false;
         // A stall can occupy the pin itself. Require a landing immediately beside it.
         if (tripStart == null) tripStart = player;
@@ -586,7 +640,13 @@ public final class WalkingGuide {
             visible = List.copyOf(points);
             line = TrailLine.smooth(terrain, visible, jumpMask);
         }
-        if (terrain.inWater(route.get(step))) status = Status.SWIM;
+        boolean sprintJump = false;
+        for (int i = step; connector.isEmpty() && i < Math.min(end - 1, step + 4); i++) {
+            Position a = route.get(i), b = route.get(i + 1);
+            if (Math.max(Math.abs(a.x() - b.x()), Math.abs(a.z() - b.z())) >= 3) sprintJump = true;
+        }
+        if (sprintJump) status = Status.SPRINT_JUMP;
+        else if (terrain.inWater(route.get(step))) status = Status.SWIM;
         else status = reachedLeg ? Status.FOLLOW : Status.PARTIAL;
     }
 }

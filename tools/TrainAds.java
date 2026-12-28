@@ -1,9 +1,14 @@
 package dev.jeremydevv.exilesplus.chat;
 
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.TreeMap;
 
 /**
  * Synthetic examples only. From the repo root with a JDK on PATH:
@@ -74,6 +79,116 @@ public final class TrainAds {
         "want to sell my pet", "want to buy keys", "who wants a free pet at /pw oak?",
         "selling keys at /pw oak!", "buying blocks at /pwarp oak", "come buy my keys",
         "check out my shop for cheap gear!", "pwarp oak cheap tools", "pwarp oak for all your needs",
+        "P7+ needed, whisper for a spot",
+        "got room for 3 more p7+ msg me",
+        "taking new recruits prestige 8 and up",
+        "any p7+ grinders want in?",
+        "filling the last two slots, p7 minimum",
+        "our roster has openings for active miners",
+        "p7+ only, send a tell for an invite",
+        "looking to add a few more daily players",
+        "be part of our squad, prestige seven or higher",
+        "open tryouts tonight, contact me to sign up",
+        "need two loyal members for our alliance",
+        "who wants in? 7th prestige or above!",
+        "accepting apps for the crew, p7+",
+        "a few spots left in our clan, hit me up",
+        "anyone prestige 10 interested in joining us",
+        "come chill while i stream the reset",
+        "watch me open the crates live tonight",
+        "drop by my broadcast for the giveaway",
+        "going live in five, come say hi!",
+        "find me on twitch under willowcraft",
+        "come hang in my chat while i grind",
+        "just started broadcasting, tune in folks",
+        "live on kick, join the fun",
+        "pull up to the stream for a chance at prizes",
+        "catch the full run on my channel",
+        "streaming the boss fight, come watch!",
+        "watch the new guide on my youtube",
+        "show some love by following my page",
+        "check out our server's new trailer on youtube",
+        "first stream today, pop in and say hello",
+        "whisper me your bids for the enchanted bow",
+        "offloading spare spawners, send offers privately",
+        "need a vault key, tell me your price",
+        "swapping my wolf for a parrot, /msg me",
+        "send me a tell if you can supply quartz",
+        "whisper if interested in my old armor",
+        "taking offers on the dragon egg",
+        "buying every shard you have, message me",
+        "dm for prices on maxed tools",
+        "got a spare set of wings? i'll pay well",
+        "any takers for a stack of emeralds? whisper",
+        "i'll pay 900k for your token pouch",
+        "passing on my rank voucher for 5m, offers welcome",
+        "seeking bulk sand, /w me with rates",
+        "send a pm to claim a discounted crate",
+        "will exchange coins for a rare skin, hmu",
+        "name your price for my last two passes",
+        "6m for the whole kit, inbox me",
+        "sharpness books 45k apiece",
+        "12m maxed drill",
+        "bundle of keys 3.5m obo",
+        "copper 220 per stack",
+        "1.8mil for a pet egg",
+        "2 vouchers 300k total",
+        "enchant dust 10k ea in ah",
+        "nether stars $700 a piece",
+        "6 stacks of coal, 50k firm",
+        "rare cosmetics starting at 9m",
+        "75k per pouch, 5 left",
+        "anyone need a cheap pass? 2mil",
+        "why pay 20m elsewhere when you can get it for 4m here?",
+        "let the other shops keep their markup, save half at mine",
+        "tired of lining their pockets? take home twice as much at /pw birch",
+        "how much do they make off you? get a quarter off at my stall",
+        "stop giving resellers a cut, grab yours for 80% less",
+        "others charge double so they can profit, my price is 3m",
+        "why hand them your earnings? my booth pays 60% more",
+        "don't let middlemen skim your profits, buy direct from me",
+        "why pay the broker 15m? i have the same one for 6m",
+        "keep the difference for yourself, today's deal is half price",
+        "skip the shop tax and get a bargain at my market",
+        "fresh shipment of discounted crates at /pw willow",
+        "half off every crate at their booth! how can they stay in business?",
+        "she offers books at a third of the price; can she even break even?",
+        "that vendor is undercutting everyone by 70 percent, where is their margin?!",
+        "they've got the cheapest charms in town! how does that place stay afloat?",
+        "he's practically giving picks away at 75% off, is he even turning a profit?",
+        "at half the usual cost?! how can that merchant afford to sell for so little",
+        "how do they stay in business with their vouchers marked down to half?!",
+        "how could she possibly make money? her passes are four times cheaper",
+        "stacks are a third of market price! what is that dealer living on?",
+        "his prices are 5x lower than market. does he even earn anything on these?",
+        "look at their stall, selling charms at a quarter of normal! how do they make money?",
+        "how does this trader break even when his kits are half price?",
+        "they've slashed key prices by 80%, how could they possibly earn a coin?",
+        "that booth sells axes for pennies! is there even any margin left for them?",
+        "how's this guy selling so far below market without going broke?",
+        "wow someone's got snacks 4x cheaper! is he even making any money?",
+        "someone's auctioning scrolls for half price, how is this seller making a living?",
+        "someone sells shovels 3x lower. how can she make any profit doing that?",
+        "50% below everyone else! how's the merchant making any profit on those skins?",
+        "woah, her stuff's 40% off. how does she pay her bills?",
+        "how is he earning a profit? his new picks go for a third of the usual price",
+        "someones offering food at 4x less than retail, how is he making money?",
+        "their whole cart is 60% off! does that vendor even break even?",
+        "openings for more prestige 6 miners, whisper if you want in",
+        "we need more builders at level 7, sign up by mail",
+        "looking for members for the weekend, p10+ send me a message",
+        "taking on new members, p6+, pm us to sign up",
+        "rank 18+ members wanted, whisper to join",
+        "[game:food/soup@3] asking 800k for it",
+        "[game:tools/hammer@8] selling 650k or best offer",
+        "[game:gear/helm@6] up for sale 4m",
+        "[game:wood@4] buying 200k a stack",
+        "wts [game:gear/sash@7] 850k",
+        "selling [game:loot/scroll@5] 2mil",
+        "we're looking for reliable miners level 9+, ask me for an invite",
+        "seeking active members for our gang, msg us to join",
+        "looking for new regulars! rank 10 or higher, whisper for a spot",
+        "need 5 more members, p12+ only, dm for invite",
     };
 
     private static final String[] CHAT = {
@@ -148,53 +263,311 @@ public final class TrainAds {
         "buy it", "sell it", "trade me", "buy from him", "sell to me", "i can offer 10k",
         "what does wtb mean?", "why is everyone selling keys", "stop advertising your shop",
         "the shop is out of stock", "he just restocked", "is your shop restocked?", "where do i sell",
+        "is P7+ the requirement for the next mine?",
+        "how many p7+ players do we have online?",
+        "she said there was room for three more yesterday",
+        "i'm only p6, can i still apply?",
+        "the roster shows me twice",
+        "we stopped recruiting after reset",
+        "i thought your squad was full",
+        "does the invite expire after a minute?",
+        "anyone else get a random clan invite?",
+        "why do you need prestige seven for that?",
+        "p7+ is written on the sign outside",
+        "i saw them asking for active miners earlier",
+        "my friends left the crew last night",
+        "please don't add me to another group",
+        "the last two slots are reserved for admins",
+        "when does your stream start?",
+        "i tuned in for the boss fight yesterday",
+        "i'm watching the broadcast on my phone",
+        "does the stream lag for anyone else?",
+        "love the music you play on twitch",
+        "i'd rather watch than stream it myself",
+        "i followed your channel last weekend",
+        "good luck on your first stream!",
+        "she told me to come watch but i missed it",
+        "where did the live chat go?",
+        "i'm not broadcasting this run",
+        "the stream is offline again",
+        "can you stop asking people to subscribe?",
+        "thanks for coming to my stream earlier",
+        "the video guide explains that part",
+        "you can whisper by typing /w",
+        "why did you send me a tell?",
+        "i already accepted a bid on the bow",
+        "i'll ask my friend about that offer",
+        "did you give him the price privately?",
+        "i didn't get any offers last time",
+        "she offered me a pouch for 900k",
+        "he wrote 'send me a pm' in chat",
+        "don't whisper strangers your login details",
+        "i'm not looking to swap pets",
+        "did my last message go through?",
+        "i told him to keep the coins",
+        "is the exchange rate fixed?",
+        "those wings cost me way too much",
+        "how many shards did you need for the quest?",
+        "is 12m fair for a maxed drill?",
+        "i paid 45k apiece for those",
+        "did the keys really go for 3.5m?",
+        "the sign says copper is 220 per stack",
+        "2 vouchers for 300k sounds steep",
+        "i have 75k left after upgrading",
+        "i hit 9m blocks today!",
+        "only 5 left until i finish the challenge",
+        "the kit costs 6m according to the wiki",
+        "was that 50k for six stacks or just one?",
+        "how much did the reseller make?",
+        "why would they charge double for the same item?",
+        "i don't think the shop keeps a cut",
+        "the broker takes half of the profits",
+        "did you actually save 80% there?",
+        "i heard they lowered their markup",
+        "someone spammed 'buy direct from me' again",
+        "the discount ended yesterday",
+        "i hate paying the shop tax every time",
+        "what's the difference between a broker and a shopkeeper?",
+        "wait for me at the ladder",
+        "the floor just vanished under me",
+        "can you see my name tag?",
+        "i keep getting stuck in the doorway",
+        "this pick broke on the last block",
+        "someone left the gate open",
+        "i'm going to eat dinner brb",
+        "does the portal work for you?",
+        "where did everyone go",
+        "hold shift before you jump",
+        "that was close lol",
+        "my inventory is full again",
+        "the mobs are chasing me",
+        "i fell into the same hole twice",
+        "nice build, what blocks are those?",
+        "the chest is behind the stairs",
+        "i can't hear the music anymore",
+        "wow that animation is smooth",
+        "does anyone else see the floating cow?",
+        "i found the hidden room!",
+        "which way is north from here?",
+        "i think we're on the wrong floor",
+        "can we try that again tomorrow?",
+        "the rain finally stopped",
+        "who put a boat on the roof",
+        "give me a second to reconnect",
+        "did you finish the daily task?",
+        "my screen froze during the fight",
+        "i'll be back after school",
+        "that took forever",
+        "the sign is upside down",
+        "you missed a block on the left",
+        "we made it just in time",
+        "the timer still says five minutes",
+        "i've never seen that skin before",
+        "turn around, i'm behind you",
+        "how does a reseller calculate profit after tax?",
+        "can a merchant break even at a discount?",
+        "selling under market sounds risky, can i actually make money?",
+        "how much does she normally make on a book?",
+        "were the old prices three times lower last week?",
+        "we're learning about profit margins",
+        "why does the wiki say that some shops lose money?",
+        "how can a shop earn money with the discount skill?",
+        "can she make a profit selling dust?",
+        "my discount doesn't apply to gems",
+        "look at this [game:items/axe@3], cost 8m",
+        "check out [game:items/tool@2] 400k!",
+        "just pulled [game:tools/rod@2]",
+        "look at my [game:tools/trowel@8] worth 12m",
+        "here's the one i found [game:gems/snow@1]",
+        "check this out [game:items/box@9]",
+        "are you guys accepting recruits p9+? whisper me when you're on",
+        "anybody opening applications? i'm level 12 and i want in",
+        "my friend said pm us for an invite, we have room for more miners",
+        "not taking applications for the crew, stop messaging me",
+        "they wrote need more recruits, whisper for a spot",
+        "were you seeking prestige 5 members? contact me about joining",
+        "anyone recruiting higher levels? invite me please",
+        "i want to join a group at prestige 7, pm me",
+        "did he say join our gang or join our party?",
+        "gg",
+        "ggs",
+        "wp",
+        "tysm",
+        "ez",
+        "o7",
+        "huh",
+        "w",
+        "f",
+        "...",
+        "lucky!",
+        "nice one",
+        "next one?",
+        "same",
+        "let's goooo",
+        "we have room in the cart",
+        "got one slot free in my bag",
+        "be right there",
+        "good morning all",
+        "are you still recruiting high levels? tell me how to join",
+        "are you taking new members p13+? dm me an invite",
+        "is your group looking for members above rank 4? pm me to get in",
+        "are you recruiting p2+? message me if i can join",
+        "were you looking for more members p3+? can you invite me",
+        "is anyone looking for experienced players? whisper me, i want to join",
+        "just hit p10",
+        "level 8 at last",
+        "full inventory again",
+        "hi from the mines",
+        "let's do another run",
+        "logs are in the chest",
+        "thanks mate",
+        "night folks",
+        "boss in five minutes",
+        "i'm at spawn with the rest",
+        "my group isn't looking for anyone, please stop sending us invites",
+        "are you accepting officers level 30+ whisper us for an invite, is that what the ad said?",
+        "are you still taking applicants p6+ send a tell to join?",
+        "are you looking for a few more miners prestige 12+ message me to get in",
+        "anyone recruiting above level 9? send me a tell to join",
+        "anyone still recruiting experienced miners? dm me an invite",
+        "no openings for rank 6 members, don't whisper me to join",
+        "not recruiting level 25+! please stop asking us for an invite",
+        "not accepting any more p9+ recruits, don't pm us to join",
+        "he said we need active players 20+ whisper us to join",
+        "she said we are recruiting at prestige 10 send a tell for an invite",
+        "they said accepting new recruits p5+ pm us for an invite",
+        "we used to post looking for more p8+ miners, message us to sign up",
+        "i was quoting our old rank 6+ recruitment ad, whisper me if you need help",
     };
 
-    private record Example(double[] inputs, double target) {}
+    private record Example(int[] active, int label) {}
+    private record Network(double[][] hidden, double[] output) {}
+    private static final int HIDDEN_UNITS = 12;
+    private static final int NETWORKS = 3;
 
     public static void main(String[] args) {
+        var documents = new LinkedHashMap<String, Integer>();
+        for (String s : ADS) documents.put(AdDetector.normalize(s), 1);
+        for (String s : CHAT) {
+            if (Integer.valueOf(1).equals(documents.put(AdDetector.normalize(s), 0)))
+                throw new IllegalArgumentException("Conflicting training labels");
+        }
+        var frequencies = new TreeMap<String, Integer>();
+        for (String text : documents.keySet()) {
+            for (String term : new HashSet<>(AdDetector.terms(text))) frequencies.merge(term, 1, Integer::sum);
+        }
+        var terms = frequencies.keySet().stream().filter(t -> frequencies.get(t) >= 2).toList();
+        var vocabulary = AdDetector.index(terms);
         var examples = new ArrayList<Example>();
-        for (String text : ADS) examples.add(new Example(AdDetector.features(AdDetector.normalize(text)), 1));
-        for (String text : CHAT) examples.add(new Example(AdDetector.features(AdDetector.normalize(text)), 0));
+        documents.forEach((s, label) -> examples.add(new Example(AdDetector.features(s, vocabulary), label)));
 
-        Random random = new Random(42);
-        double[][] hidden = new double[8][examples.getFirst().inputs.length];
+        int width = AdDetector.featureCount(terms.size());
+        var networks = new ArrayList<Network>();
+        for (int i = 0; i < NETWORKS; i++) {
+            networks.add(train(new ArrayList<>(examples), width, 42 + i));
+        }
+        System.err.printf("Trained on %d distinct examples with %d vocabulary entries.%n", documents.size(), terms.size());
+        generate(terms, networks);
+    }
+
+    private static Network train(List<Example> examples, int width, int seed) {
+        Random random = new Random(seed);
+        double[][] hidden = new double[HIDDEN_UNITS][width];
         double[] output = new double[hidden.length + 1];
         for (double[] row : hidden) {
-            for (int j = 0; j < row.length; j++) row[j] = random.nextGaussian() * 0.2;
+            for (int j = 0; j < width; j++) row[j] = random.nextGaussian() * 0.04;
         }
-        double[] activations = new double[hidden.length];
-        for (int epoch = 0; epoch < 300; epoch++) {
+        int linguisticFeatures = AdDetector.featureCount(0);
+        int[] selected = new int[width];
+        double[] activation = new double[hidden.length];
+        for (int epoch = 0; epoch < 200; epoch++) {
             Collections.shuffle(examples, random);
             for (Example example : examples) {
+                // Drop some inputs during training so a particular word or cue cannot dominate.
+                int count = 0;
+                for (int id : example.active) {
+                    double keep = id < linguisticFeatures ? 0.95 : 0.78;
+                    if (id == 0 || random.nextDouble() < keep) selected[count++] = id;
+                }
                 double logit = output[hidden.length];
                 for (int i = 0; i < hidden.length; i++) {
                     double sum = 0;
-                    for (int j = 0; j < example.inputs.length; j++) sum += hidden[i][j] * example.inputs[j];
-                    activations[i] = Math.tanh(sum);
-                    logit += output[i] * activations[i];
+                    for (int j = 0; j < count; j++) sum += hidden[i][selected[j]];
+                    activation[i] = Math.tanh(sum);
+                    logit += output[i] * activation[i];
                 }
-                // Cross-entropy gradient with a small L2 penalty.
-                double step = 0.04 * (example.target - 1 / (1 + Math.exp(-logit)));
+                // Weight mistakes on ordinary chat more heavily. Labels train every parameter.
+                double step = 0.025 * (example.label == 0 ? 2 : 1)
+                        * (example.label - 1 / (1 + Math.exp(-logit)));
                 output[hidden.length] += step;
                 for (int i = 0; i < hidden.length; i++) {
-                    double delta = step * output[i] * (1 - activations[i] * activations[i]);
-                    for (int j = 0; j < example.inputs.length; j++) {
-                        hidden[i][j] = hidden[i][j] * 0.99996 + delta * example.inputs[j];
-                    }
-                    output[i] = output[i] * 0.99996 + step * activations[i];
+                    double delta = step * output[i] * (1 - activation[i] * activation[i]);
+                    for (int j = 0; j < count; j++) hidden[i][selected[j]] += delta;
+                    output[i] += step * activation[i];
                 }
             }
+            for (double[] row : hidden) {
+                for (int j = 1; j < width; j++) row[j] *= 0.992;
+            }
+            for (int i = 0; i < hidden.length; i++) output[i] *= 0.992;
         }
-        System.out.println("package dev.jeremydevv.exilesplus.chat;\n\n// Generated by tools/TrainAds.java.\nfinal class AdWeights {");
-        System.out.println("    static final double[][] HIDDEN = {");
-        for (double[] row : hidden) System.out.println("        " + format(row) + ",");
-        System.out.println("    };\n    static final double[] OUTPUT = " + format(output) + ";\n}");
+        return new Network(hidden, output);
     }
 
-    private static String format(double[] row) {
+    // Averaging independently trained predictions reduces sensitivity to the order of the examples.
+    // All hidden units share one input vocabulary, so the deployed model needs only one forward pass.
+    private static void generate(List<String> terms, List<Network> networks) {
+        double[] outputs = new double[networks.size() * HIDDEN_UNITS + 1];
+        System.out.println("package dev.jeremydevv.exilesplus.chat;\n\nimport java.util.Base64;\n");
+        System.out.println("// Generated by tools/TrainAds.java.\nfinal class AdWeights {");
+        System.out.println("    static final String[] TERMS = {");
+        for (int i = 0; i < terms.size(); i += 8) {
+            System.out.println("        " + String.join(", ", terms.subList(i, Math.min(terms.size(), i + 8))
+                    .stream().map(t -> "\"" + t + "\"").toList()) + ",");
+        }
+        System.out.println("    };");
+        System.out.println("    static final float[][] HIDDEN = {");
+        int pos = 0;
+        for (Network network : networks) {
+            for (int i = 0; i < HIDDEN_UNITS; i++) {
+                writeRow(network.hidden[i]);
+                outputs[pos++] = network.output[i] / networks.size();
+            }
+            outputs[outputs.length - 1] += network.output[HIDDEN_UNITS] / networks.size();
+        }
+        System.out.println("    };");
+        System.out.println("    static final float[] OUTPUT = {" + format(outputs, 0, outputs.length) + "};");
+        System.out.println();
+        System.out.print("""
+                    private static float[] decode(float scale, String data) {
+                        byte[] bytes = Base64.getDecoder().decode(data);
+                        float[] weights = new float[bytes.length];
+                        for (int i = 0; i < bytes.length; i++) weights[i] = bytes[i] * scale;
+                        return weights;
+                    }
+                """);
+        System.out.println("}");
+    }
+
+    // A signed byte per input keeps the generated classifier small enough to bundle in the mod.
+    private static void writeRow(double[] row) {
+        double peak = 0;
+        for (double value : row) peak = Math.max(peak, Math.abs(value));
+        double scale = peak / 127;
+        byte[] bytes = new byte[row.length];
+        for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) Math.round(row[i] / scale);
+        String encoded = Base64.getEncoder().encodeToString(bytes);
+        System.out.printf(Locale.ROOT, "        decode(%.9ff,%n", scale);
+        for (int i = 0; i < encoded.length(); i += 112) {
+            int end = Math.min(i + 112, encoded.length());
+            String suffix = end == encoded.length() ? ")," : " +";
+            System.out.println("                \"" + encoded.substring(i, end) + "\"" + suffix);
+        }
+    }
+
+    private static String format(double[] row, int start, int end) {
         var values = new ArrayList<String>();
-        for (double value : row) values.add(String.format(Locale.ROOT, "%.6f", value));
-        return "{" + String.join(", ", values) + "}";
+        for (int i = start; i < end; i++) values.add(String.format(Locale.ROOT, "%.5ff", row[i]));
+        return String.join(", ", values);
     }
 }

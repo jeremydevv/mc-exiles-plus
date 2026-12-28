@@ -11,6 +11,42 @@ import static dev.jeremydevv.exilesplus.navigation.WalkingTerrain.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WalkingGuideTest {
+    @Test void aReachablePinOnTheNextTreadRequiresTakingTheStep() {
+        var terrain = new WalkingTerrain((x, y, z) -> {
+            if (z != 0 || x < 0 || x > 8) return BLOCKED;
+            return y <= (x == 8 ? 1 : 0) ? FULL : CLEAR;
+        });
+        var guide = new WalkingGuide(terrain);
+        var pin = new WikiPoi("pin", "Destination", "safe", "camp", 8.5, 2, .5, "", "");
+        for (int tick = 0; tick < 200 && guide.visible().isEmpty(); tick++) {
+            guide.tick(pin, 7.5, 1, .5);
+            assertNotEquals(WalkingGuide.Status.ARRIVED, guide.status());
+        }
+        assertEquals(new Position(8, 2, 0), guide.visible().getLast());
+        guide.tick(pin, 8.5, 2, .5);
+        assertEquals(WalkingGuide.Status.ARRIVED, guide.status());
+    }
+
+    @Test void aWideRetryCanReachTheOtherEndOfACoveredStaircase() {
+        for (int direction : new int[]{1, -1}) {
+            int length = WalkingGuide.WIDE_HORIZON - 24;
+            var terrain = new WalkingTerrain((x, y, z) -> {
+                if (z != 0 || x < 0 || x > length) return BLOCKED;
+                int floor = x * 2 / 3;
+                return y <= floor || y >= floor + 5 ? FULL : CLEAR;
+            });
+            int start = direction > 0 ? 0 : length;
+            int goal = length - start;
+            var guide = new WalkingGuide(terrain);
+            var pin = new WikiPoi("pin", "Destination", "safe", "camp", goal + .5, goal * 2 / 3 + 1, .5, "", "");
+            for (int tick = 0; tick < 2000 && guide.visible().isEmpty(); tick++)
+                guide.tick(pin, start + .5, start * 2 / 3 + 1, .5);
+            assertTrue(guide.timing().lastReached());
+            assertEquals(WalkingGuide.Status.FOLLOW, guide.status());
+            guide.clear();
+        }
+    }
+
     @Test void twoLocalMissesAllowAWiderCaveEntranceSearch() {
         var guide = new WalkingGuide(new WalkingTerrain((x, y, z) -> {
             boolean passage = z >= 0 && z <= 48 && (x == 0 || x == 6 || z == 48 && x > 0 && x < 6);

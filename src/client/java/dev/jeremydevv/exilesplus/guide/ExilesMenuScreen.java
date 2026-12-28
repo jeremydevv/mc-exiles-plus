@@ -1,5 +1,6 @@
 package dev.jeremydevv.exilesplus.guide;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.jeremydevv.exilesplus.GuideSession;
 import dev.jeremydevv.exilesplus.browser.MapBrowser;
 import dev.jeremydevv.exilesplus.guide.MenuLayout.Box;
@@ -7,6 +8,10 @@ import dev.jeremydevv.exilesplus.poi.GuideSettings;
 import dev.jeremydevv.exilesplus.poi.PoiRepository;
 import dev.jeremydevv.exilesplus.update.ModUpdates;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.client.input.KeyEvent;
@@ -15,16 +20,20 @@ import static dev.jeremydevv.exilesplus.guide.MenuArt.*;
 
 class ExilesMenuScreen extends MenuScreen {
     enum Page {
-        HOME(""), MISC("Misc"), NAVIGATION("Navigation"), SETTINGS("Settings");
+        HOME(""), MISC("Misc"), TURBO("Turbo"), TWEAKS("Tweaks"), NAVIGATION("Navigation"), SETTINGS("Settings");
         final String title;
         Page(String title) { this.title = title; }
     }
+
+    private static final String CURSOR_HINT = "Wait for server confirmation of pickups on MineBounds";
 
     final Page page;
     final StylePreferences styles;
     private KeyMapping menuKey;
     private MenuButton waypointSwitch, trailSwitch, miniSwitch, sync, attackWarning, turboWarning, turboDismiss, pickaxe;
-    private MenuButton updateButton, openingMode;
+    private MenuButton updateButton, openingMode, ghostCursorFix;
+    private ThresholdSlider threshold;
+    private ThresholdField thresholdField;
     private ModUpdates.View updates;
     private String updateLabel;
     private String key, count, map;
@@ -43,6 +52,8 @@ class ExilesMenuScreen extends MenuScreen {
         return switch (page) {
             case HOME -> MenuLayout.home(width, height);
             case MISC -> MenuLayout.misc(width, height);
+            case TWEAKS -> MenuLayout.tweaks(width, height);
+            case TURBO -> MenuLayout.turbo(width, height);
             case NAVIGATION -> MenuLayout.navigation(width, height);
             case SETTINGS -> MenuLayout.generalSettings(width, height);
         };
@@ -74,6 +85,8 @@ class ExilesMenuScreen extends MenuScreen {
                 }, (a, b, hot, active) -> a.action(b, MenuIcon.DOWNLOAD, updateLabel, hot, active, GOLD));
             }
             case MISC -> misc();
+            case TWEAKS -> tweaks();
+            case TURBO -> turbo();
             case NAVIGATION -> navigation();
             case SETTINGS -> general();
         }
@@ -107,19 +120,149 @@ class ExilesMenuScreen extends MenuScreen {
         },
                 (a, b, hot, active) -> a.feature(b, MenuIcon.WARNING, CORAL, "Attack warning",
                         "Red edges inside mob attacks", styles.get().attackWarning() ? End.ON : End.OFF, "", hot, active));
-        turboWarning = button(layout.fullRow(3, 6), "Turbo warning", () -> {
-            styles.change(styles.get().toggleTurboWarning());
-            updateContent();
-        }, (a, b, hot, active) -> a.feature(b, MenuIcon.PULSE, 0xffcf9cff, "Turbo warning",
-                "Purple glow and charge at 98%", styles.get().turboWarning() ? End.ON : End.OFF, "", hot, active));
-        turboDismiss = button(layout.fullRow(4, 6), "Turbo dismiss", () -> {
-            styles.change(styles.get().toggleTurboDismiss());
-            updateContent();
-        }, (a, b, hot, active) -> a.feature(b, MenuIcon.PULSE, 0xffcf9cff, "Turbo dismiss",
-                dismissEffect(), End.VALUE, styles.get().permanentTurboDismiss() ? "Permanent" : "Temporary", hot, active));
+        button(layout.fullRow(3, 6), "Turbo", () -> open(Page.TURBO),
+                (a, b, hot, active) -> a.feature(b, MenuIcon.PULSE, PURPLE, "Turbo",
+                        "Charge warning and dismissal", End.OPEN, "", hot, active));
+        button(layout.fullRow(4, 6), "Tweaks", () -> open(Page.TWEAKS),
+                (a, b, hot, active) -> a.feature(b, MenuIcon.SETTINGS, BLUE, "Tweaks",
+                        "Inventory behavior", End.OPEN, "", hot, active));
         openingMode = button(layout.fullRow(5, 6), "Loot openings", () -> change(GuideSettings::cycleOpenings),
                 (a, b, hot, active) -> a.feature(b, MenuIcon.GEM, GOLD, "Loot openings",
                         "How your rewards appear", End.VALUE, settings.openings().label, hot, active));
+    }
+
+    private void tweaks() {
+        ghostCursorFix = button(layout.fullRow(0, 1), "Ghost cursor fix", () -> change(GuideSettings::toggleGhostCursorFix),
+                (a, b, hot, active) -> a.feature(b, MenuIcon.SETTINGS, BLUE, "Ghost cursor fix",
+                        "Wait for server-confirmed pickups", settings.ghostCursorFix() ? End.ON : End.OFF, "", hot, active));
+    }
+
+    private void turbo() {
+        turboWarning = button(layout.fullRow(0, 3), "Turbo warning", () -> {
+            styles.change(styles.get().toggleTurboWarning());
+            updateContent();
+        }, (a, b, hot, active) -> a.feature(b, MenuIcon.PULSE, PURPLE, "Turbo warning",
+                "Show a purple glow while mining", styles.get().turboWarning() ? End.ON : End.OFF, "", hot, active));
+        if (thresholdField != null && thresholdField.isFocused()) thresholdField.commit();
+        Box row = layout.fullRow(1, 3);
+        Box slider = new Box(row.x(), row.y(), row.w() - 49, row.h());
+        threshold = addRenderableWidget(new ThresholdSlider(slider));
+        thresholdField = addRenderableWidget(new ThresholdField(slider.right() + 5, row.cy() - 10));
+        turboDismiss = button(layout.fullRow(2, 3), "Turbo dismiss", () -> {
+            styles.change(styles.get().toggleTurboDismiss());
+            updateContent();
+        }, (a, b, hot, active) -> a.feature(b, MenuIcon.PULSE, PURPLE, "Turbo dismiss",
+                dismissEffect(), End.VALUE, styles.get().permanentTurboDismiss() ? "Permanent" : "Temporary", hot, active));
+    }
+
+    private final class ThresholdField extends EditBox {
+        ThresholdField(int x, int y) {
+            super(ExilesMenuScreen.this.font, x, y, 32, 20, Component.literal("Warning percentage"));
+            setMaxLength(3);
+            setCentered(true);
+            setTooltip(Tooltip.create(Component.literal("Type 1–100, then press Enter.")));
+            showSaved();
+            setResponder(value -> setTextColor(validPercent() > 0 ? WHITE : CORAL));
+        }
+
+        @Override public void insertText(String text) {
+            if (getValue().length() - getHighlighted().length() + text.length() <= 3
+                    && text.chars().allMatch(c -> c >= '0' && c <= '9')) super.insertText(text);
+        }
+
+        int validPercent() {
+            int n = getValue().isEmpty() ? 0 : Integer.parseInt(getValue());
+            return n >= 1 && n <= 100 ? n : 0;
+        }
+
+        void showSaved() {
+            setValue(Integer.toString(styles.get().turboThreshold()));
+        }
+
+        void commit() {
+            int next = validPercent();
+            var style = styles.get();
+            if (next > 0 && next != style.turboThreshold()) styles.change(style.withTurboThreshold(next));
+            showSaved();
+        }
+
+        @Override public void setFocused(boolean focused) {
+            boolean entering = focused && !isFocused();
+            if (!focused && isFocused()) commit();
+            super.setFocused(focused);
+            if (entering) {
+                moveCursorToEnd(false);
+                setHighlightPos(0);
+            }
+        }
+    }
+
+    private final class ThresholdSlider extends AbstractSliderButton {
+        private final Box box;
+        private int percent;
+
+        ThresholdSlider(Box box) {
+            super(box.x(), box.y(), box.w(), box.h(), Component.empty(), 0);
+            this.box = box;
+            read();
+        }
+
+        void read() {
+            int shown = styles.get().turboThreshold();
+            if (thresholdField != null) {
+                int typed = thresholdField.validPercent();
+                if (thresholdField.isFocused() && typed > 0) shown = typed;
+                else if (!thresholdField.isFocused() && typed != shown) thresholdField.showSaved();
+            }
+            if (shown != percent) {
+                value = (shown - 1) / 99.0;
+                updateMessage();
+            }
+        }
+
+        @Override protected void updateMessage() {
+            percent = 1 + (int) Math.round(value * 99);
+            setMessage(Component.literal("Warn at " + percent + "%"));
+        }
+
+        @Override protected void applyValue() {
+            int next = 1 + (int) Math.round(value * 99);
+            var style = styles.get();
+            if (next != style.turboThreshold()) styles.change(style.withTurboThreshold(next));
+            // A slider click is dispatched before the text field receives its blur event.
+            thresholdField.showSaved();
+        }
+
+        @Override public boolean keyPressed(KeyEvent event) {
+            if (event.key() == InputConstants.KEY_LEFT || event.key() == InputConstants.KEY_RIGHT) {
+                int step = event.key() == InputConstants.KEY_LEFT ? -1 : 1;
+                value = (Math.clamp(percent + step, 1, 100) - 1) / 99.0;
+                applyValue();
+                updateMessage();
+                return true;
+            }
+            return super.keyPressed(event);
+        }
+
+        @Override public void extractWidgetRenderState(GuiGraphicsExtractor g) {
+            var art = new MenuArt.Native(ExilesMenuScreen.this.font, g);
+            art.rect(box, isHighlighted() ? HOT : PANEL);
+            art.text("Warn at", box.x() + 7, box.y() + 10, WHITE);
+            int left = box.x() + 4, right = box.right() - 4, y = box.bottom() - 8;
+            int thumb = left + (int) Math.round((right - left) * value);
+            art.fill(left, y - 2, right, y + 2, DARK);
+            art.fill(left, y - 2, thumb, y + 2, PURPLE);
+            art.fill(thumb - 3, y - 4, thumb + 3, y + 4, isHighlighted() ? WHITE : SILVER);
+            handleCursor(g);
+        }
+    }
+
+    @Override public void removed() {
+        if (page == Page.TURBO) {
+            if (thresholdField != null && thresholdField.isFocused()) thresholdField.commit();
+            styles.flush();
+        }
+        super.removed();
     }
 
     private String dismissEffect() {
@@ -192,6 +335,7 @@ class ExilesMenuScreen extends MenuScreen {
 
     @Override public void tick() {
         super.tick();
+        if (threshold != null) threshold.read();
         if (updateButton != null && updates != session.updates().view()) updateContent();
     }
 
@@ -210,8 +354,13 @@ class ExilesMenuScreen extends MenuScreen {
                 openingMode.describe("Loot openings · " + settings.openings().label, "Choose reel, summary, or off");
                 attackWarning.describe("Attack warning " + text(styles.get().attackWarning() ? "on" : "off"),
                         "Red edges inside mob attacks");
+            }
+            case TWEAKS -> ghostCursorFix.describe("Ghost cursor fix " + text(settings.ghostCursorFix() ? "on" : "off"),
+                    CURSOR_HINT);
+            case TURBO -> {
                 turboWarning.describe("Turbo warning " + text(styles.get().turboWarning() ? "on" : "off"),
-                        "Purple glow and charge at 98%");
+                        "Show a purple glow while mining");
+                threshold.read();
                 turboDismiss.describe("Turbo dismiss. " + dismissEffect(), dismissEffect());
             }
             case HOME -> {
@@ -229,9 +378,22 @@ class ExilesMenuScreen extends MenuScreen {
         }
     }
 
-    @Override void drawContent(MenuArt a) { }
+    @Override void drawContent(MenuArt a) {
+        if (page == Page.TURBO) {
+            var row = layout.fullRow(1, 3);
+            a.rect(row, PANEL);
+            a.right("%", row.right() - 2, row.cy(), PURPLE);
+        }
+    }
 
     @Override public boolean keyPressed(KeyEvent event) {
+        if (thresholdField != null && thresholdField.isFocused()) {
+            if (event.isConfirmation()) {
+                setFocused(null);
+                return true;
+            }
+            return super.keyPressed(event);
+        }
         if (menuKey != null && menuKey.matches(event) && !event.repeat()) {
             if (parent instanceof ExilesMenuScreen home) home.onClose();
             else onClose();

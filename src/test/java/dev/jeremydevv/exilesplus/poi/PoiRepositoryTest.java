@@ -69,6 +69,27 @@ class PoiRepositoryTest {
         }
     }
 
+    @Test void ghostCursorFixDefaultsOnAndPersistsAcrossOtherChanges() throws Exception {
+        Path file = dir.resolve("guide.json");
+        Files.writeString(file, """
+                {"markers":false,"trail":true,"radius":75,"hiddenLayers":[],"hiddenPoints":[],"openings":"OFF"}
+                """);
+        try (var io = Executors.newSingleThreadScheduledExecutor()) {
+            var prefs = new GuidePreferences(file, io);
+            io.submit(prefs::reload).get();
+            assertTrue(prefs.get().ghostCursorFix());
+            assertFalse(prefs.get().markers());
+            assertEquals(GuideSettings.OpeningMode.OFF, prefs.get().openings());
+            prefs.change(p -> p.toggleGhostCursorFix().toggleMarkers().toggleTrail().cycleRadius()
+                    .toggleLayer("mines").togglePoint("one").cycleOpenings());
+            io.submit(() -> {}).get();
+            var reopened = new GuidePreferences(file, io);
+            io.submit(reopened::reload).get();
+            assertFalse(reopened.get().ghostCursorFix());
+            assertEquals(prefs.get(), reopened.get());
+        }
+    }
+
     @Test void invalidPreferencesDoNotReplaceActiveSettingsAndEditsApplyLive() throws Exception {
         Path file = dir.resolve("guide.json");
         try (var io = Executors.newSingleThreadScheduledExecutor()) {

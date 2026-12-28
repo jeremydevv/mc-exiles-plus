@@ -1,6 +1,7 @@
 package dev.jeremydevv.exilesplus.mixin;
 
 import dev.jeremydevv.exilesplus.GuideClient;
+import dev.jeremydevv.exilesplus.pickaxe.EquippedUpgradeScreen;
 import dev.jeremydevv.exilesplus.auction.AuctionScreen;
 import dev.jeremydevv.exilesplus.auction.AuctionDeepSearch;
 import dev.jeremydevv.exilesplus.auction.AuctionSearch;
@@ -20,12 +21,13 @@ abstract class AuctionDialogMixin {
     private static void exilesPlus$auction(Dialog dialog, Screen previous, DialogConnectionAccess connection,
                                            CallbackInfoReturnable<DialogScreen<?>> result) {
         if (!GuideClient.onMineBounds()) return;
-        AuctionDeepSearch.receive(dialog);
-        var searching = AuctionSearch.receive(dialog, connection);
-        if (searching.isPresent()) {
-            result.setReturnValue(searching.get());
+        var loadout = EquippedUpgradeScreen.create(dialog, previous, connection);
+        if (loadout != null) {
+            result.setReturnValue(loadout);
             return;
         }
+        AuctionDeepSearch.receive(dialog);
+        AuctionSearch.receive(dialog);
         if (AuctionScreen.supports(dialog))
             result.setReturnValue(new AuctionScreen(previous, dialog, connection));
     }

@@ -23,6 +23,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.effect.MobEffects;
 
 public class PoiGuide implements GuideModule {
     private static final Identifier ATTACK_VIGNETTE = Identifier.fromNamespaceAndPath("exiles_plus", "attack_warning");
@@ -50,7 +51,7 @@ public class PoiGuide implements GuideModule {
             turbo = new TurboCharge(session.miningPress());
         }
         styles.tick();
-        attackWarning.tick(client, session.active() && styles.get().attackWarning());
+        attackWarning.tick(client, session.hudActive(client) && styles.get().attackWarning());
         if (session.active() || client.gui.screen() instanceof MenuScreen || MapBrowser.isMap(client.gui.screen())) {
             MapBrowser.update(client, session);
             WikiTables.tick(client.gameDirectory.toPath(), session.repository().view().catalog());
@@ -75,13 +76,18 @@ public class PoiGuide implements GuideModule {
             collectible.clear();
             input.cancel();
         }
-        if (level == null) return;
         updateTurbo(client);
+        if (level == null) return;
         input.tick(client, session, session.combatSeconds() > 0);
         var settings = session.settings();
         var player = client.player;
         route.survey(MapBrowser.survey());
         route.catalog(session.repository().view().catalog());
+        route.sprintAvailable((player.getFoodData().getFoodLevel() > 6 || player.getAbilities().mayfly)
+                && !player.isShiftKeyDown() && !player.isUsingItem() && !player.isPassenger()
+                && !player.hasEffect(MobEffects.SLOWNESS)
+                && !player.hasEffect(MobEffects.JUMP_BOOST) && !player.hasEffect(MobEffects.LEVITATION)
+                && !player.hasEffect(MobEffects.SLOW_FALLING) && !player.hasEffect(MobEffects.BLINDNESS));
         route.tick(settings.trail() ? session.destination() : null, player.getX(), player.getY(), player.getZ(),
                 player.onGround() || player.onClimbable(), player.isInWater());
         var destination = GuideActions.checkArrival(session, client, route);
@@ -105,12 +111,13 @@ public class PoiGuide implements GuideModule {
     }
 
     private boolean turboGameplay(Minecraft client) {
-        return level != null && level == client.level && session.active() && client.player != null
+        return session.hudActive(client)
                 && client.gui.screen() == null && client.gui.overlay() == null && !client.gui.hud.isHidden()
                 && client.isWindowActive() && client.mouseHandler.isMouseGrabbed();
     }
 
     @Override public void hud(GuiGraphicsExtractor g) { drawHud(g); }
+    @Override public void pickaxeUpgrades(GuiGraphicsExtractor g) { MineHud.renderUpgrades(g, session); }
 
     @Override public boolean dismissTurbo(Minecraft client) {
         if (!turboGameplay(client) || !turbo.dismiss(styles, session.miningPress())) return false;
@@ -122,7 +129,7 @@ public class PoiGuide implements GuideModule {
         Minecraft client = Minecraft.getInstance();
         var screen = client.gui.screen();
         boolean gameplay = screen == null;
-        if (level != null && level == client.level && (gameplay || screen instanceof PauseScreen) && !client.gui.hud.isHidden()) {
+        if (session.hudActive(client) && (gameplay || screen instanceof PauseScreen) && !client.gui.hud.isHidden()) {
             var style = styles.get();
             if (style.showsTurbo() && turboGameplay(client)) {
                 TurboHud.draw(g, client.font, turbo, Util.getMillis(), style.permanentTurboDismiss());
@@ -130,13 +137,15 @@ public class PoiGuide implements GuideModule {
             if (attackWarning.active() && styles.get().attackWarning()) {
                 g.blitSprite(GuiPipeline.TEXTURED, ATTACK_VIGNETTE, 0, 0, g.guiWidth(), g.guiHeight());
             }
-            var map = MinimapHud.render(g, session, route.line(), menuKey.progress(client));
+            var map = route == null ? null : MinimapHud.render(g, session, route.line(), menuKey.progress(client));
             int seconds = session.combatSeconds();
             boolean combat = seconds > 0;
             var obstacles = MineHud.render(g, session, map, seconds);
-            hud.render(client, g, collectible.render(client, g, combat), obstacles, combat);
-            if (gameplay) input.sample(client, hud.aimed(), combat);
-            else input.cancel();
+            if (route != null) {
+                hud.render(client, g, collectible.render(client, g, combat), obstacles, combat);
+                if (gameplay) input.sample(client, hud.aimed(), combat);
+                else input.cancel();
+            }
             return true;
         }
         return false;

@@ -105,8 +105,9 @@ ext.verifyPublicJar = { File candidate ->
                     return
                 }
                 def clientEntries = attributes.remove('Fabric-Loom-Client-Only-Entries')
-                if (!clientEntries || !clientEntries.split(';').every { classes.containsKey(it) }) {
-                    deny('unexpected Loom client entries')
+                // Every player class in this split build belongs to the client source set.
+                if (!clientEntries || clientEntries != classes.keySet().sort().join(';')) {
+                    deny('missing, duplicated or unordered Loom client entries')
                 }
                 def headers = ['Manifest-Version', 'Fabric-Loom-Split-Environment', 'Fabric-Mapping-Namespace',
                     'Fabric-Gradle-Version', 'Fabric-Loom-Version', 'Fabric-Mixin-Compile-Extensions-Version',

@@ -2,7 +2,15 @@ package dev.jeremydevv.exilesplus.guide;
 
 /** Saved values remain percentages of the normal far-distance style. */
 record GuideStyle(double size, double fade, boolean leadArrow, boolean attackWarning, boolean turboWarning,
-                  boolean permanentTurboDismiss, boolean turboSnoozed) {
+                  boolean permanentTurboDismiss, boolean turboSnoozed, int turboThreshold) {
+    static final int DEFAULT_TURBO_THRESHOLD = 98;
+
+    GuideStyle(double size, double fade, boolean leadArrow, boolean attackWarning, boolean turboWarning,
+               boolean permanentTurboDismiss, boolean turboSnoozed) {
+        this(size, fade, leadArrow, attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed,
+                DEFAULT_TURBO_THRESHOLD);
+    }
+
     GuideStyle(double size, double fade, boolean leadArrow) {
         this(size, fade, leadArrow, true, true, false, false);
     }
@@ -12,6 +20,8 @@ record GuideStyle(double size, double fade, boolean leadArrow, boolean attackWar
     static final int MAX_ADJUSTMENT = 200;
     static final GuideStyle DEFAULT = new GuideStyle(100, 100, true);
     GuideStyle {
+        if (turboThreshold < 1 || turboThreshold > 100)
+            throw new IllegalArgumentException("Invalid Turbo threshold");
         double min = strengthAt(-MAX_ADJUSTMENT), max = strengthAt(MAX_ADJUSTMENT);
         if (!(size >= min && size <= max && fade >= min && fade <= max))
             throw new IllegalArgumentException("Invalid marker style");
@@ -27,15 +37,15 @@ record GuideStyle(double size, double fade, boolean leadArrow, boolean attackWar
         return (int) Math.round(strength < 100 ? 100 - 10000 / strength : strength - 100);
     }
 
-    GuideStyle withSize(double amount) { return new GuideStyle(amount, fade, leadArrow, attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed); }
-    GuideStyle withFade(double amount) { return new GuideStyle(size, amount, leadArrow, attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed); }
-    GuideStyle toggleArrow() { return new GuideStyle(size, fade, !leadArrow, attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed); }
-    GuideStyle toggleAttackWarning() { return new GuideStyle(size, fade, leadArrow, !attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed); }
+    GuideStyle withSize(double amount) { return new GuideStyle(amount, fade, leadArrow, attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed, turboThreshold); }
+    GuideStyle withFade(double amount) { return new GuideStyle(size, amount, leadArrow, attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed, turboThreshold); }
+    GuideStyle toggleArrow() { return new GuideStyle(size, fade, !leadArrow, attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed, turboThreshold); }
+    GuideStyle toggleAttackWarning() { return new GuideStyle(size, fade, leadArrow, !attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed, turboThreshold); }
 
-    GuideStyle toggleTurboWarning() { return new GuideStyle(size, fade, leadArrow, attackWarning, !turboWarning, permanentTurboDismiss, false); }
+    GuideStyle toggleTurboWarning() { return new GuideStyle(size, fade, leadArrow, attackWarning, !turboWarning, permanentTurboDismiss, false, turboThreshold); }
 
     GuideStyle toggleTurboDismiss() {
-        return new GuideStyle(size, fade, leadArrow, attackWarning, turboWarning, !permanentTurboDismiss, turboSnoozed);
+        return new GuideStyle(size, fade, leadArrow, attackWarning, turboWarning, !permanentTurboDismiss, turboSnoozed, turboThreshold);
     }
 
     GuideStyle dismissTurbo() {
@@ -43,7 +53,11 @@ record GuideStyle(double size, double fade, boolean leadArrow, boolean attackWar
     }
 
     GuideStyle withTurboSnoozed(boolean snoozed) {
-        return new GuideStyle(size, fade, leadArrow, attackWarning, turboWarning, permanentTurboDismiss, snoozed);
+        return new GuideStyle(size, fade, leadArrow, attackWarning, turboWarning, permanentTurboDismiss, snoozed, turboThreshold);
+    }
+
+    GuideStyle withTurboThreshold(int threshold) {
+        return new GuideStyle(size, fade, leadArrow, attackWarning, turboWarning, permanentTurboDismiss, turboSnoozed, threshold);
     }
 
     boolean showsTurbo() { return turboWarning && !turboSnoozed; }

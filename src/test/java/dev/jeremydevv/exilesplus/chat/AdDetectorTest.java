@@ -24,6 +24,26 @@ class AdDetectorTest {
     }
 
     @Test
+    void recognizesDirectOffersAndChannelInvitations() {
+        for (String pitch : new String[]{
+                "Trading my blue gem for a green one. DM me if interested",
+                "Looking for silver tickets! PM me if you want to sell any",
+                "msg me if you're selling your shards",
+                "I'm live gathering quartz today! twitch.tv/example_channel",
+                "Come hang out at kick.com/example_channel",
+                "seeking members, 45+ only. PM us to join",
+                "looking for new members p7+, msg me to join"
+        }) assertTrue(AdDetector.isAd(pitch), pitch);
+        for (String chat : new String[]{
+                "Where do you stream? twitch.tv/example_channel?",
+                "What do you mean by dm me if interested?",
+                "Thanks for trading with me earlier",
+                "The team asked if anyone wanted to join",
+                "Did anyone get the item I linked?"
+        }) assertFalse(AdDetector.isAd(chat), chat);
+    }
+
+    @Test
     void recognizesDiscountPitchesPosedAsQuestionsAboutTheSeller() {
         for (String pitch : new String[]{
                 "woah someones selling .... at 3x cheaper? how is he making a profit?",
@@ -39,6 +59,28 @@ class AdDetectorTest {
                 "how can a shop make a profit when selling ores at a discount?",
                 "my pick broke 3x faster. how do i make a profit selling ores?"
         }) assertFalse(AdDetector.isAd(conversation), conversation);
+    }
+
+    @Test
+    void weighsWarpCommandsAlongsideTheSurroundingLanguage() {
+        for (String pitch : new String[]{
+                "Default pays 1.0x, /pw fern buys ores at 1.5x",
+                "Anybody still dumping raw copper? it goes for more over at /pwarp harbor",
+                "Before you cash out: /PW Fern | 140% on stone",
+                "This is where I get my ores appraised for 1.7x! ./Pwarp Foxtail",
+                "Don't leave money on the table. Emeralds go further → ／ＰＷＡＲＰ shore.",
+                "It's back! (/pwarps cove)"
+        }) assertTrue(AdDetector.isAd(pitch), pitch);
+
+        for (String chat : new String[]{
+                "Does /pwarp cove still work after reset?",
+                "Wait for me, I'm stuck loading at /pwarp south",
+                "/pwarp cedar keeps sending me back to spawn",
+                "Turn right after you land at /pwarp lantern",
+                "Should I use /pwarp forest to get to you?",
+                "It's back! /pwarped cove",
+                "It's back! example.org/pwarp cove"
+        }) assertFalse(AdDetector.isAd(chat), chat);
     }
 
     @Test

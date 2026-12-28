@@ -12,6 +12,8 @@ public abstract class MenuArt {
     public static final int WHITE = 0xfff5f3ea, SILVER = 0xffd2d8d1, MUTED = 0xffbac4bc;
     public static final int GOLD = 0xffe9c77f, MINT = 0xffa4d8ad, BLUE = 0xff8edfff, CORAL = 0xffff9581;
 
+    static final int PURPLE = 0xffcf9cff;
+
     // Minecraft binds item components on world entry. Title-screen previews use menu art.
     static boolean hasWorld() {
         var client = net.minecraft.client.Minecraft.getInstance();

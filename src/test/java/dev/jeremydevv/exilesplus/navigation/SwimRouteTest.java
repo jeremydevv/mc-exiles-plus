@@ -51,7 +51,7 @@ class SwimRouteTest {
         assertNull(terrain.start(7.5, 4.82, .5));
     }
 
-    @Test void walkingGuideFollowsTheSelectedWaterRouteAndRequiresTheDive() {
+    @Test void walkingGuideFollowsTheSelectedWaterRouteAndRequiresTheDive() throws InterruptedException {
         var guide = new WalkingGuide(new WalkingTerrain(new Bay()));
         var target = new WikiPoi("reef", "Reef", "safe", "camp", 12.5, 1, .5, "", "");
         guide.survey(new SurveyCorridor.Source() {
@@ -69,10 +69,26 @@ class SwimRouteTest {
             swam |= guide.status() == WalkingGuide.Status.SWIM;
             if (player.surfaceY() >= 3) assertFalse(guide.withinWalkingDistance(10));
             if (guide.visible().size() >= 2) player = guide.visible().get(1);
+            // Real ticks are spaced apart. Give the asynchronous survey time to publish
+            // before the simulated walker consumes its entire tick budget on a cold JVM.
+            else Thread.sleep(1);
         }
         assertTrue(swam);
         assertEquals(WalkingGuide.Status.ARRIVED, guide.status());
         assertEquals(1, player.y());
+    }
+
+    @Test void aSubmergedWalkerCanReturnToADryWaypoint() {
+        var bay = new Bay();
+        var guide = new WalkingGuide(new WalkingTerrain(bay));
+        var target = new WikiPoi("shore", "Shore", "safe", "camp", .5, START.y(), .5, "", "");
+        Position p = PIN;
+        for (int tick = 0; tick < 1000 && guide.status() != WalkingGuide.Status.ARRIVED; tick++) {
+            boolean wet = bay.water(p.x(), p.y(), p.z());
+            guide.tick(target, p.x() + .5, p.y(), .5, !wet, wet);
+            if (guide.visible().size() >= 2) p = guide.visible().get(1);
+        }
+        assertEquals(WalkingGuide.Status.ARRIVED, guide.status());
     }
 
     @Test void aDetachedSearchRetainsTheOptInAndChecksThePinDepth() {

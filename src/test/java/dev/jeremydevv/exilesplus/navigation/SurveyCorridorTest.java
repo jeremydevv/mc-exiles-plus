@@ -31,15 +31,36 @@ class SurveyCorridorTest {
         });
         var guide = new WalkingGuide(terrain);
         var calls = new AtomicInteger();
-        var ready = new CountDownLatch(1);
+        var started = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
         guide.survey((from, goal, spawn, avoid) -> {
             calls.incrementAndGet();
-            ready.countDown();
+            started.countDown();
+            try {
+                if (!resume.await(3, TimeUnit.SECONDS)) return List.of();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return List.of();
+            }
             return detour();
         });
         Position player = at(0, 0);
-        guide.tick(CAMP, .5, 1, .5);
-        assertTrue(ready.await(3, TimeUnit.SECONDS));
+        try {
+            guide.tick(CAMP, .5, 1, .5);
+            assertTrue(started.await(3, TimeUnit.SECONDS));
+            guide.tick(CAMP, .5, 1, .5);
+            assertEquals(0, guide.searchStarts(), "Wait for the survey before planning a local leg");
+        } finally {
+            resume.countDown();
+        }
+        // Starting the worker does not mean its route has been published. Keep the
+        // movement budget independent of how quickly the worker gets scheduled.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (guide.searchStarts() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(1);
+            guide.tick(CAMP, .5, 1, .5);
+        }
+        assertTrue(guide.searchStarts() > 0, "Timed out waiting for the first local leg");
         boolean crossed = false;
         for (int i = 0; i < 2200; i++) {
             guide.tick(CAMP, player.x() + .5, player.surfaceY(), player.z() + .5);
@@ -92,6 +113,45 @@ class SurveyCorridorTest {
         assertTrue(corridor.joining());
         assertEquals(end, corridor.next(entry, end));
         assertFalse(corridor.joining());
+    }
+
+    @Test void considersALoadedBankAcrossTheSurveyedBridgeDetour() throws Exception {
+        var cells = new ArrayList<Position>();
+        for (int z = 0; z <= 30; z++) cells.add(at(-5,z));
+        for (int x = -4; x <= 10; x++) cells.add(at(x,30));
+        for (int z = 29; z >= 0; z--) cells.add(at(10,z));
+        var corridor = new SurveyCorridor();
+        corridor.source((from, goal, spawn, avoid) -> cells);
+        var start = at(-5,0);
+        var end = at(10,0);
+        for (int i = 0; i < 1000 && !corridor.update(-4.5,1,.5,end,null); i++) Thread.sleep(1);
+        Position bridge = corridor.next(start,end);
+        assertNotEquals(end,bridge);
+        assertEquals(end,corridor.crossingProbe(start,bridge,end));
+        // A failed probe near this location immediately falls back to the bridge.
+        assertNull(corridor.crossingProbe(start,corridor.next(start,end),end));
+    }
+
+    @Test void aPartialSurveyCanProbeTheActualPinAcrossAMissingBank() throws Exception {
+        var corridor = new SurveyCorridor();
+        var origin = at(0,0);
+        var end = at(12,0);
+        corridor.source((from, target, spawn, avoid) -> List.of(origin, at(0,12), at(6,12)));
+        awaitPath(corridor,end);
+        var fallback = corridor.next(origin,end);
+        assertNotEquals(end,fallback);
+        assertEquals(end,corridor.crossingProbe(origin,fallback,end));
+        assertNull(corridor.crossingProbe(origin,fallback,end));
+        assertEquals(fallback,corridor.next(origin,end));
+    }
+
+    @Test void underpassCannotSkipTheFinalApproachOnTheDeckAbove() throws Exception {
+        var corridor = new SurveyCorridor();
+        Position start = at(0, 0), deck = new Position(12, 10, 0), goal = at(13, 0);
+        corridor.source((from, target, spawn, avoid) -> List.of(start, at(6,0), deck));
+        awaitPath(corridor, goal);
+        assertEquals(deck, corridor.next(at(11, 0), goal));
+        assertEquals(goal, corridor.next(deck, goal));
     }
 
     @Test void replacingTheSurveyCancelsUnfinishedWork() throws Exception {

@@ -29,6 +29,14 @@ record MenuLayout(Box panel) {
         return centered(width, height, 284, HEADER + 6 * 36 + 7 * GAP, BACK_GUTTER, 0);
     }
 
+    static MenuLayout tweaks(int width, int height) {
+        return centered(width, height, 316, HEADER + 36 + 2 * GAP, BACK_GUTTER, 0);
+    }
+
+    static MenuLayout turbo(int width, int height) {
+        return centered(width, height, 284, HEADER + 3 * 36 + 4 * GAP, BACK_GUTTER, 0);
+    }
+
     static MenuLayout navigation(int width, int height) {
         return centered(width, height, 294, HEADER + 3 * 37 + 4 * GAP, BACK_GUTTER, 0);
     }
@@ -50,7 +58,7 @@ record MenuLayout(Box panel) {
     }
 
     static MenuLayout chat(int width, int height) {
-        return centered(width, height, 354, 190, BACK_GUTTER, CONTROL);
+        return centered(width, height, 354, 206, BACK_GUTTER, CONTROL);
     }
 
     static MenuLayout fit(int width, int height) {
