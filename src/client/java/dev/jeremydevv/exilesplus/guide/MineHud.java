@@ -41,7 +41,7 @@ public final class MineHud {
     }
 
     private static boolean detailsHeld(Minecraft client, GuideSession session) {
-        return session.active() && client.level == session.level() && client.player != null
+        return session.hudActive(client)
                 && client.gui.screen() == null && client.gui.overlay() == null && client.isWindowActive()
                 && !client.gui.hud.isHidden() && client.options.keyPlayerList.isDown();
     }
@@ -59,7 +59,7 @@ public final class MineHud {
     static MenuLayout.Box[] render(GuiGraphicsExtractor g, GuideSession session, MenuLayout.Box map, int remainingSeconds) {
         pendingUpgrades = null;
         RESERVED[HudPlacement.MAP] = map;
-        if (session.mineLayout().enabled()) draw(g, session, null);
+        if (session.mineLayout().enabled()) draw(g, session, null, map != null);
         else java.util.Arrays.fill(RESERVED, 0, EVENTS.length, null);
         drawCounters(g, session, HudPlacement.NONE, false, remainingSeconds > 0);
         drawPickaxe(g, session, false, false, remainingSeconds > 0);
@@ -74,7 +74,7 @@ public final class MineHud {
         if (selected != HudPlacement.PICKAXE && selected != HudPlacement.NONE) drawPickaxe(g, session, false, true, true);
         if (timer || selectedCounter) drawCombat(g, session, 10, false);
         if (timer) drawCounters(g, session, selected, true, true);
-        draw(g, session, timer ? EVENTS[selected] : null);
+        draw(g, session, timer ? EVENTS[selected] : null, MinimapHud.settings().visible());
         if (!timer) drawCounters(g, session, selected, true, true);
         if (!timer && !selectedCounter) drawCombat(g, session, 10, selected == HudPlacement.COMBAT);
         if (selected == HudPlacement.PICKAXE || selected == HudPlacement.NONE)
@@ -88,7 +88,7 @@ public final class MineHud {
             return;
         }
         int width = g.guiWidth(), height = g.guiHeight();
-        var map = MinimapHud.settings().visible() ? MinimapHud.bounds(width, height) : null;
+        var map = (preview || session.active()) && MinimapHud.settings().visible() ? MinimapHud.bounds(width, height) : null;
         var client = Minecraft.getInstance();
         var pickaxe = session.pickaxe();
         boolean hasEnchants = pickaxe != null && !pickaxe.enchantments().isEmpty();
@@ -119,7 +119,7 @@ public final class MineHud {
     private static void drawCounters(GuiGraphicsExtractor g, GuideSession session, int selected, boolean preview, boolean combat) {
         var layout = session.mineLayout();
         int w = g.guiWidth(), h = g.guiHeight();
-        var map = MinimapHud.settings().visible() ? MinimapHud.bounds(w, h) : null;
+        var map = (preview || session.active()) && MinimapHud.settings().visible() ? MinimapHud.bounds(w, h) : null;
         int mapRows = counterRows(session, CounterKind.MAP, preview);
         int contractRows = counterRows(session, CounterKind.CONTRACT, preview);
         int pickaxeRows = PickaxeHud.rows(session, preview);
@@ -140,21 +140,22 @@ public final class MineHud {
         }
     }
 
-    private static void draw(GuiGraphicsExtractor g, GuideSession session, MineEvent selected) {
+    private static void draw(GuiGraphicsExtractor g, GuideSession session, MineEvent selected, boolean mapVisible) {
         long now = System.currentTimeMillis();
         var art = new MenuArt.Native(Minecraft.getInstance().font, g);
         var layout = session.mineLayout();
+        var map = mapVisible ? MinimapHud.bounds(g.guiWidth(), g.guiHeight()) : null;
         for (var event : EVENTS) {
-            if (event != selected && layout.visible(event)) drawWidget(g, art, session, event, now, false);
+            if (event != selected && layout.visible(event)) drawWidget(g, art, session, event, now, false, map);
             else RESERVED[event.ordinal()] = null;
         }
-        if (selected != null) drawWidget(g, art, session, selected, now, true);
+        if (selected != null) drawWidget(g, art, session, selected, now, true, map);
     }
 
     private static void drawWidget(GuiGraphicsExtractor g, MenuArt art, GuideSession session,
-                                   MineEvent event, long now, boolean selected) {
+                                   MineEvent event, long now, boolean selected, MenuLayout.Box map) {
         var layout = session.mineLayout();
-        var b = HudPlacement.timerBounds(layout, event, g.guiWidth(), g.guiHeight());
+        var b = HudPlacement.timerBounds(layout, event, g.guiWidth(), g.guiHeight(), map);
         int x = b.x(), y = b.y(), end = x + b.width(), bottom = y + b.height();
         reserve(event.ordinal(), b);
         boolean compact = layout.compact(event);
