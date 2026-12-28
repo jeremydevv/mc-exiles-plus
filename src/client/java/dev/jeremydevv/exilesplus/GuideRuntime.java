@@ -52,7 +52,7 @@ public abstract class GuideRuntime {
     }
 
     static void observeMineNotice(Component message, boolean overlay) {
-        if (session.active() && session.level() == Minecraft.getInstance().level) {
+        if (session.hudActive(Minecraft.getInstance())) {
             session.mineTimers().observeMessage(message.getString(), System.currentTimeMillis());
         }
     }

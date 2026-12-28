@@ -22,6 +22,8 @@ Choose **Move widgets** here or under **M → Misc → Mine timers**. You can al
 
 Layout positions scale with the game window. The minimap uses `config/exiles-plus/minimap.json`. Timers use `config/exiles-plus/mines.properties`.
 
+In a MineBounds instance, your enabled timers, counters, pickaxe panel and combat warnings remain visible. The minimap and walking trail use the overworld map and stay hidden while you are in an instance.
+
 ## Pick a destination
 
 In **M → Navigation → World map**, drag to pan and scroll to zoom around the cursor. Choose **Me** to recenter or **Wide** for an overview. The terrain comes from the [MineBounds map](https://minebounds.com/worldmap). Both views share the same survey. A background worker upscales a local area by 4× for the minimap and close zoom levels, preserving paths and shorelines. The map keeps drawing from the survey while the detailed area updates.

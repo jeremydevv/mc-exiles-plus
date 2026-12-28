@@ -28,6 +28,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.Level;
 
@@ -59,6 +60,8 @@ public final class GuideSession implements AutoCloseable {
     private final MillenniumCache millennium;
     private PoiCatalog mineScheduleCatalog;
     private ClientLevel level;
+    private ClientLevel hudLevel;
+    private LocalPlayer hudPlayer;
     private String address;
     private boolean minebounds;
     private String selected;
@@ -92,11 +95,11 @@ public final class GuideSession implements AutoCloseable {
     CollectibleObserver observer() { return observer; }
 
     void attackPress(Minecraft client, int clicks) {
-        if (clicks > 0 && active() && level == client.level) attackPress++;
+        if (clicks > 0 && hudActive(client)) attackPress++;
     }
 
     void attackBlock(net.minecraft.world.entity.player.Player player, Level world) {
-        if (world == level && player == Minecraft.getInstance().player && !player.isSpectator())
+        if (hudLevel != null && world == hudLevel && player == hudPlayer && !player.isSpectator())
             miningPress = attackPress;
     }
 
@@ -119,12 +122,25 @@ public final class GuideSession implements AutoCloseable {
     public ClientLevel level() { return level; }
     public boolean active() { return level != null; }
 
+    /** The gameplay HUD follows the player into instances. Navigation stays on the public map. */
+    public boolean hudActive(Minecraft client) {
+        return hudLevel != null && hudLevel == client.level && hudPlayer == client.player;
+    }
+
+    static boolean supportsHud(boolean minebounds, boolean hasPlayer, ResourceKey<Level> dimension) {
+        return minebounds && hasPlayer && dimension != null;
+    }
+
+    static boolean supportsNavigation(ResourceKey<Level> dimension) {
+        return Level.OVERWORLD.equals(dimension);
+    }
+
     void observeDamage(Minecraft client, ClientboundDamageEventPacket packet) {
         var player = client.player;
-        if (!active() || client.level != level || player == null || player != combatPlayer
+        if (!hudActive(client) || player != combatPlayer
                 || !player.isAlive() || player.isSpectator()) return;
-        var victim = level.getEntity(packet.entityId());
-        combat.damage(player, victim, packet.getSource(level), Util.getMillis());
+        var victim = hudLevel.getEntity(packet.entityId());
+        combat.damage(player, victim, packet.getSource(hudLevel), Util.getMillis());
     }
 
     public int combatSeconds() { return combat.seconds(Util.getMillis()); }
@@ -189,33 +205,39 @@ public final class GuideSession implements AutoCloseable {
             address = ip;
             minebounds = accepts(ip);
         }
-        ClientLevel current = minebounds && client.player != null && client.level != null
-                && client.level.dimension().equals(Level.OVERWORLD) ? client.level : null;
-        var fighter = current != null && client.player.isAlive() && !client.player.isSpectator() ? client.player : null;
-        if (level != current || combatPlayer != fighter) {
+        var dimension = client.level == null ? null : client.level.dimension();
+        var gameplay = supportsHud(minebounds, client.player != null, dimension) ? client.level : null;
+        var current = gameplay != null && supportsNavigation(dimension) ? gameplay : null;
+        var fighter = gameplay != null && client.player.isAlive() && !client.player.isSpectator() ? client.player : null;
+        if (hudLevel != gameplay || combatPlayer != fighter) {
             combat.clear();
             combatHud.reset(attackPress);
             combatPlayer = fighter;
         }
         if (warpWalk != null && (client.getConnection() != warpWalk.connection || !minebounds
                 || System.nanoTime() >= warpWalk.expires || client.player != null && !client.player.isAlive())) warpWalk = null;
-        if (level != current || current != null && !collectibles.matches(client.player.getUUID())) {
-            if (level != null) millennium.update(mineTimers.millenniumOpening());
-            level = current;
-            selected = null;
-            journey.stop();
-            observer.reset();
-            mineTimers.clear();
-            mineObservations.reset();
+        if (hudLevel != gameplay || gameplay != null && hudPlayer != client.player) {
+            if (hudLevel != null) millennium.update(mineTimers.millenniumOpening());
+            hudLevel = gameplay;
+            hudPlayer = gameplay == null ? null : client.player;
             counters.clear();
             clearPickaxe();
-            if (current != null && millennium.opening() != null) {
+            mineObservations.reset();
+            mineTimers.clear();
+            if (gameplay != null && millennium.opening() != null) {
                 mineTimers.restoreMillenniumOpening(millennium.opening(), System.currentTimeMillis());
             }
         }
+        if (level != current || current != null && !collectibles.matches(client.player.getUUID())) {
+            level = current;
+            // A warp may replace the current level before its landing is observed.
+            selected = null;
+            journey.stop();
+            observer.reset();
+        }
         collectibles.player(current == null ? null : client.player.getUUID());
-        if (!active()) return;
-        if (warpWalk != null && warpWalk.via.distanceSquared(client.player.getX(), client.player.getY(), client.player.getZ()) <= 16 * 16) {
+        if (!hudActive(client)) return;
+        if (active() && warpWalk != null && warpWalk.via.distanceSquared(client.player.getX(), client.player.getY(), client.player.getZ()) <= 16 * 16) {
             var goal = warpWalk.goal;
             warpWalk = null;
             if (selected == null && !journey.active()) select(goal);
@@ -226,10 +248,12 @@ public final class GuideSession implements AutoCloseable {
         } else if (combatHud.attacked(client, attackPress)) {
             combat.hit(Util.getMillis());
         }
-        String claim = observer.tick(client);
-        if (journey.active() || claim != null) advance(client, false, claim);
-        if (selected != null && collectibles.found(selected)) stop();
-        repository.updateIfDue();
+        if (active()) {
+            String claim = observer.tick(client);
+            if (journey.active() || claim != null) advance(client, false, claim);
+            if (selected != null && collectibles.found(selected)) stop();
+            repository.updateIfDue();
+        }
         var catalog = repository.view().catalog();
         if (catalog != mineScheduleCatalog) {
             mineScheduleCatalog = catalog;
@@ -252,7 +276,7 @@ public final class GuideSession implements AutoCloseable {
             clearPickaxe();
         }
         counters.tick(client.player.getInventory());
-        mineObservations.tick(client, mineTimers);
+        if (active()) mineObservations.tick(client, mineTimers);
         millennium.update(mineTimers.millenniumOpening());
         if (selected != null && destination() == null) stop();
     }
@@ -266,7 +290,7 @@ public final class GuideSession implements AutoCloseable {
 
     @Override public void close() {
         updates.close();
-        if (active()) millennium.update(mineTimers.millenniumOpening());
+        if (hudLevel != null) millennium.update(mineTimers.millenniumOpening());
         repository.close();
         network.shutdownNow();
         files.shutdown();
