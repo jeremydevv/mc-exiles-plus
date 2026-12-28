@@ -23,6 +23,7 @@ public final class MapWarp {
         if (point == null) return null;
         if ("mines".equals(point.layer()) && LETTER.matcher(point.id()).matches()
                 && point.icon().equals(point.id().substring(9))) return point.icon();
+        if ("spawn".equals(point.layer()) && "warp:spawn".equals(point.id())) return "spawn";
         if (!"special".equals(point.layer())) return null;
         return switch (point.id()) {
             case "waystone:delve" -> "delve";

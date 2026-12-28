@@ -9,7 +9,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.LoggerFactory;
 
 /** One worker for the lifetime of the client. Menus only read immutable snapshots. */
@@ -37,8 +36,8 @@ public final class ModUpdates implements AutoCloseable {
 
     public View view() { return view; }
 
-    public void start(FabricLoader loader, Consumer<View> notify) {
-        var current = UpdateTarget.capture(loader);
+    public void start(Consumer<View> notify) {
+        var current = UpdateTarget.capture();
         start(current, Modrinth.client(current.installed(), current.minecraft()), notify);
     }
 

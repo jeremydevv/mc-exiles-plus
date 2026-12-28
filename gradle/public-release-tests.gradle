@@ -1,6 +1,7 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
@@ -74,10 +75,30 @@ def guardTests = tasks.register('testPublicReleaseGuard') {
             output.write(data, end, data.length - end)
             bytes.toByteArray()
         }
-        reject('entrypoint', 'fabric.mod.json') { byte[] data ->
-            def metadata = new JsonSlurper().parse(data)
-            metadata.entrypoints.client = ['dev.jeremydevv.exilesplus.LocalProbe']
-            JsonOutput.toJson(metadata).getBytes('UTF-8')
+        if (project.plugins.hasPlugin('net.minecraftforge.gradle')) {
+            reject('forge-metadata', 'META-INF/mods.toml') { byte[] data ->
+                (new String(data, 'UTF-8') + '\n').getBytes('UTF-8')
+            }
+        } else {
+            reject('entrypoint', 'fabric.mod.json') { byte[] data ->
+                def metadata = new JsonSlurper().parse(data)
+                metadata.entrypoints.client = ['dev.jeremydevv.exilesplus.LocalProbe']
+                JsonOutput.toJson(metadata).getBytes('UTF-8')
+            }
+            ['reversed', 'partial', 'duplicate'].each { scenario ->
+                reject("client-entries-${scenario}", 'META-INF/MANIFEST.MF') { byte[] data ->
+                    def manifest = new Manifest(new ByteArrayInputStream(data))
+                    def key = 'Fabric-Loom-Client-Only-Entries'
+                    def entries = manifest.mainAttributes.getValue(key).split(';').toList()
+                    if (scenario == 'reversed') Collections.reverse(entries)
+                    if (scenario == 'partial') entries.remove(0)
+                    if (scenario == 'duplicate') entries.add(entries.last())
+                    manifest.mainAttributes.putValue(key, entries.join(';'))
+                    def bytes = new ByteArrayOutputStream()
+                    manifest.write(bytes)
+                    bytes.toByteArray()
+                }
+            }
         }
     }
 }

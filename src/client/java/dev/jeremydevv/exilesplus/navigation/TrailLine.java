@@ -35,7 +35,7 @@ public final class TrailLine {
             boolean jump = (jumps & (1 << i)) != 0;
             if (i + 1 < path.size()) {
                 Position next = path.get(i + 1);
-                jump |= Math.max(Math.abs(p.x() - next.x()), Math.abs(p.z() - next.z())) == 2;
+                jump |= Math.max(Math.abs(p.x() - next.x()), Math.abs(p.z() - next.z())) >= 2;
             }
             result.add(new Knot(p.x() + .5, p.surfaceY(), p.z() + .5, jump));
         }
@@ -52,6 +52,9 @@ public final class TrailLine {
         TrailLine raw = raw(path, jumps);
         List<Knot> steps = raw.knots;
         if (steps.size() < 3) return raw;
+        // Keep the full straight approach when a sprint jump enters the visible trail.
+        for (int i = 1; i < steps.size(); i++)
+            if (steps.get(i - 1).jump && steps.get(i - 1).span(steps.get(i)) >= 3) return raw;
         var clearance = new Clearance(terrain);
         var pulled = new ArrayList<Knot>();
         for (int i = 0; i < steps.size();) {

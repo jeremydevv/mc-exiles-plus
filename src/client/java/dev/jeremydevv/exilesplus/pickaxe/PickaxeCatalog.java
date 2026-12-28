@@ -4,13 +4,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 
 /** Display names in the order of the official MineBounds wiki tables. */
 public final class PickaxeCatalog {
@@ -51,14 +48,23 @@ public final class PickaxeCatalog {
     // The server pack contains the same artwork as the wiki's 61 enchantment tiles.
     private static final Map<String, Identifier> ICONS = new HashMap<>();
 
-    public static void register() {
-        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
-                Identifier.fromNamespaceAndPath("exiles_plus", "enchantment_icons"),
-                (ResourceManagerReloadListener) resources -> release());
+    private static final Identifier SHARD_ICON = Identifier.fromNamespaceAndPath(
+            "minebounds", "textures/icons/scoreboard-shards.png");
+    private static Boolean shardAvailable;
+
+    public static boolean drawShard(GuiGraphicsExtractor g, int x, int y) {
+        if (g == null) return false;
+        if (shardAvailable == null) {
+            shardAvailable = Minecraft.getInstance().getResourceManager().getResource(SHARD_ICON).isPresent();
+        }
+        if (!shardAvailable) return false;
+        g.blit(GuiPipeline.TEXTURED, SHARD_ICON, x, y, 0, 0, 8, 8, 8, 8);
+        return true;
     }
 
     public static void release() {
         ICONS.clear();
+        shardAvailable = null;
     }
 
     /** Returns false when the server pack is unavailable or the enchantment is unknown. */

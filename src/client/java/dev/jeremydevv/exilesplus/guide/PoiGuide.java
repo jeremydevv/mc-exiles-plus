@@ -9,8 +9,10 @@ import dev.jeremydevv.exilesplus.navigation.WalkingGuide;
 import dev.jeremydevv.exilesplus.poi.PoiRepository;
 import dev.jeremydevv.exilesplus.poi.WikiMapData;
 import java.util.ArrayList;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -21,6 +23,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.effect.MobEffects;
 
 public class PoiGuide implements GuideModule {
     private static final Identifier ATTACK_VIGNETTE = Identifier.fromNamespaceAndPath("exiles_plus", "attack_warning");
@@ -80,6 +83,11 @@ public class PoiGuide implements GuideModule {
         var player = client.player;
         route.survey(MapBrowser.survey());
         route.catalog(session.repository().view().catalog());
+        route.sprintAvailable((player.getFoodData().getFoodLevel() > 6 || player.getAbilities().mayfly)
+                && !player.isShiftKeyDown() && !player.isUsingItem() && !player.isPassenger()
+                && !player.hasEffect(MobEffects.SLOWNESS)
+                && !player.hasEffect(MobEffects.JUMP_BOOST) && !player.hasEffect(MobEffects.LEVITATION)
+                && !player.hasEffect(MobEffects.SLOW_FALLING) && !player.hasEffect(MobEffects.BLINDNESS));
         route.tick(settings.trail() ? session.destination() : null, player.getX(), player.getY(), player.getZ(),
                 player.onGround() || player.onClimbable(), player.isInWater());
         var destination = GuideActions.checkArrival(session, client, route);
@@ -109,6 +117,7 @@ public class PoiGuide implements GuideModule {
     }
 
     @Override public void hud(GuiGraphicsExtractor g) { drawHud(g); }
+    @Override public void pickaxeUpgrades(GuiGraphicsExtractor g) { MineHud.renderUpgrades(g, session); }
 
     @Override public boolean dismissTurbo(Minecraft client) {
         if (!turboGameplay(client) || !turbo.dismiss(styles, session.miningPress())) return false;
@@ -142,13 +151,13 @@ public class PoiGuide implements GuideModule {
 
     int labelCount() { return hud.count(); }
 
-    @Override public void extract(LevelExtractionContext context) {
+    @Override public void extract(ClientLevel level, LevelRenderState state, float partialTick) {
         var gui = Minecraft.getInstance().gui;
-        if (route != null && level == context.level() && !gui.hud.isHidden() && !MapBrowser.isMap(gui.screen())) {
-            trail.extract(context, route.line(), styles.get().leadArrow(), collectible.highlight());
-        } else trail.hide(context);
+        if (route != null && this.level == level && !gui.hud.isHidden() && !MapBrowser.isMap(gui.screen())) {
+            trail.extract(state, partialTick, route.line(), styles.get().leadArrow(), collectible.highlight());
+        } else trail.hide(state);
     }
 
-    @Override public void submit(LevelSubmitContext context) { trail.submit(context); }
+    @Override public void submit(LevelRenderState state, PoseStack stack, SubmitNodeCollector collector) { trail.submit(state, stack, collector); }
     @Override public String status() { return route == null ? "OFF" : route.status().name(); }
 }

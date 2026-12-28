@@ -4,12 +4,13 @@
 
 # <img src="branding/modrinth-icon.webp" width="36" height="36" alt=""> Exiles+
 
-Exiles+ is a client-side Fabric mod for **MineBounds Exiles** that helps new players navigate the world. Find your way from spawn, see which mines are open and track your contracts while you play. [Download on Modrinth](https://modrinth.com/mod/exilesplus/versions) · [View the gallery](https://modrinth.com/mod/exilesplus/gallery)
+Exiles+ is a client-side Minecraft mod for **MineBounds Exiles** that helps new players navigate the world. Find your way from spawn, see which mines are open and track your contracts while you play. [Download on Modrinth](https://modrinth.com/mod/exilesplus/versions) · [View the gallery](https://modrinth.com/mod/exilesplus/gallery)
 
 <p align="center">
   <a href="https://modrinth.com/mod/exilesplus"><img src="https://img.shields.io/badge/Modrinth-Exiles%2B-1bd96a?logo=modrinth&amp;logoColor=white" alt="Exiles+ on Modrinth"></a>
   <a href="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.yml"><img src="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.yml/badge.svg?branch=main" alt="Fabric 26.4 CI on main"></a>
   <a href="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.1.yml"><img src="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/fabric-26.4.1.yml/badge.svg?branch=main" alt="Fabric 26.4.1 CI on main"></a>
+  <a href="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/forge.yml"><img src="https://github.com/jeremydevv/mc-exiles-plus/actions/workflows/forge.yml/badge.svg?branch=main" alt="Forge 26.4 and 26.4.1 CI on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/source-MIT-36583a" alt="MIT source license"></a>
 </p>
 
@@ -26,6 +27,10 @@ Exiles+ is a client-side Fabric mod for **MineBounds Exiles** that helps new pla
 3. [Mod Menu](https://modrinth.com/mod/modmenu/versions?l=fabric) is optional. It adds **Mods → Exiles+ → Configure**. Both maps work with the normal Minecraft renderer.
 4. Start the Fabric profile, join `play.minebounds.com` and accept the server resource pack. The [joining guide](https://minebounds.com/wiki/joining) recommends disabling shaders and Sodium.
 
+### Minecraft Forge
+
+Use Forge 67.0.8 on Minecraft 26.4 or Forge 68.0.2 on Minecraft 26.4.1, with Java 25. Put only the Forge edition of Exiles+ in the client profile’s `mods` folder. The Forge edition uses Forge directly. [CurseForge project](https://www.curseforge.com/minecraft/mc-mods/exiles-plus)
+
 ### Navigate
 
 Tap **M** for the Exiles+ menu. Choose **Edit GUI** to drag the minimap, pickaxe panel, mine timers and objective counters. Hold **M** until the bar below the minimap fills to open the world map around you. Hiding the minimap disables the hold shortcut. Release the key and the map stays open. Press **Esc** or click **Close** to return. The prompt follows the shortcut you set under **Controls → Key Binds → Exiles+**.
@@ -34,6 +39,7 @@ Tap **M** for the Exiles+ menu. Choose **Edit GUI** to drag the minimap, pickaxe
 - **Move widgets** opens the same editor from **Minimap**, **Misc → Mine timers** or **Misc → Map counters → Move**. Drag a minimap, timer or progress counter. **Tab** selects the next widget, the arrow keys nudge it and **R** resets its position. Choose **Done** or press **Esc** to save.
 - **Navigation → World map** and **Points of interest** share [autocomplete](docs/poi-guide.md#search-the-map-and-poi-list) for places, mobs, items and blocks. Try `k mine` or `mob: crystal elk`. Use **↑/↓** and **Tab** or click a suggestion.
 - **World map** makes small groups of results easier to hit. Left-click a pin to preview a route and return to play. Opening the map reads warp prices from the server in the background. Hover a mine to see its gem price, then right-click to warp. Exiles+ checks that same destination and price again before submitting one click to the server. A changed price needs a new click.
+- **Warp shortcuts** can appear in the walking preview for a long trip. Check the gem price and remaining walking distance. Hold **R** for 0.9 seconds to take the shortcut or press **Esc** to walk. The trail keeps your original destination.
 - **Navigation → Points of interest** lets you pick a place or hide individual pins and groups. In the world, aim at a visible waypoint and middle-click to follow it. Select the same destination again to stop.
 - **Waypoints** controls marker range, size and fade. **Trail guide** controls the ground arrows.
 
@@ -69,6 +75,10 @@ Press **M → Chat** to choose which new MineBounds messages appear. Each catego
 
 The pickaxe panel shows your held pickaxe, its skin and the enchantment names and levels the item reports. It follows the pickaxe in your inventory when you switch tools. The enchant icons match the [official wiki](https://minebounds.com/wiki/enchants) and load from the active MineBounds resource pack.
 
+Hold **Tab** to see upgrades for each equipped enchantment. Its first price is the next level. The line underneath shows how many consecutive levels your current shards could fund for that enchantment alone and their total cost. A rounded wallet balance can produce a range. When the balance is unavailable, the next price still appears. Release the key to collapse the panel. The hint follows your **List Players** key binding.
+
+Mutation rank changes the price. A label such as **Mut. 2** identifies a twice-mutated enchantment. Each new level on a mutated enchant also requires its mining quest. [Enchanting](https://minebounds.com/wiki/enchanting) · [Mutations](https://minebounds.com/wiki/mutations)
+
 Drag the panel in **M → Edit GUI**, then press **Done** or **Esc** to save. During play, **Esc** opens the pause menu with the HUD still visible behind it. **M → Misc → Pickaxe HUD** toggles the panel. When you have no pickaxe, the panel only appears in the editor.
 
 ### Map and contract counters
@@ -83,9 +93,9 @@ Press **Esc** to jump to the result or dismiss it. **M → Misc → Loot opening
 
 ### Turbo warning
 
-**M → Misc → Turbo warning** shows a purple side glow and “Turbo imminent” when you mine at 98% charge or higher. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
+**M → Misc → Turbo → Turbo warning** shows a purple side glow and “Turbo imminent” when you mine at or above the charge you choose. Type a percentage from 1 to 100 in the **Warn at** field and press Enter, or drag the slider. With the slider focused, the left and right arrows adjust it by one point. Your choice saves automatically and defaults to 98%. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
 
-Right-click the warning to dismiss it. Under **M → Misc → Turbo dismiss**, **Temporary** (the default) hides the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. **Permanent** turns off future warnings until you switch **Turbo warning** back on.
+Right-click the warning to dismiss it. Under **M → Misc → Turbo → Turbo dismiss**, **Temporary** (the default) hides the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. **Permanent** turns off future warnings until you switch **Turbo warning** back on.
 
 ### Mine countdowns
 
