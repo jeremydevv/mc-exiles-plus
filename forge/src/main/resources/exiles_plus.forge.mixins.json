@@ -1,7 +1,25 @@
 {
   "required": true,
   "package": "dev.jeremydevv.exilesplus.mixin",
-  "compatibilityLevel": "JAVA_25",
-  "client": ["ForgeSystemChat", "ForgeTrailExtraction", "ForgeTrailSubmission"],
-  "injectors": { "defaultRequire": 1 }
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "AuctionDialogMixin",
+    "BossHealthOverlayAccess",
+    "CombatDamageMixin",
+    "ExilesLogoMixin",
+    "ExilesLogoTextureMixin",
+    "OpeningHudMixin",
+    "OpeningInventoryMixin",
+    "OpeningKeysMixin",
+    "OpeningPacketsMixin",
+    "TextDisplayAccess",
+    "TurboMouseMixin",
+    "TutorialToastMixin",
+    "ForgeSystemChat",
+    "ForgeTrailExtraction",
+    "ForgeTrailSubmission"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

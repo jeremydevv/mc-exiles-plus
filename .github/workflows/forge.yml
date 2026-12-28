@@ -22,6 +22,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            forge/build.gradle
+            forge/settings.gradle
+            gradle/wrapper/gradle-wrapper.properties
       - run: ./tools/stage-public-release --forge --no-daemon --no-build-cache
       - id: player
         run: echo "digest=$(sha512sum forge/build/public-release/*.jar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
