@@ -6,6 +6,7 @@ ExilesLogo
 ExilesPlusModMenu
 GuideClient
 GuideModule
+GuideRuntime
 GuideSession
 MineObservations
 auction/AuctionBoard
@@ -116,6 +117,7 @@ mixin/OpeningHudMixin
 mixin/OpeningInventoryMixin
 mixin/OpeningKeysMixin
 mixin/OpeningPacketsMixin
+mixin/TextDisplayAccess
 mixin/TurboMouseMixin
 mixin/TutorialToastMixin
 navigation/MinecraftCells
@@ -149,5 +151,6 @@ poi/WikiMapData
 poi/WikiPoi
 update/ModUpdates
 update/Modrinth
+update/PlayerUpdateArchive
 update/UpdateSwap
 update/UpdateTarget

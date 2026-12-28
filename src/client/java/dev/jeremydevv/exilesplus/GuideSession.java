@@ -22,15 +22,12 @@ import java.nio.file.Path;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
-import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
-import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.util.Util;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.Level;
 
 /** The catalog, selection and settings survive screen closes and local guide rebuilds. */
@@ -82,19 +79,15 @@ public final class GuideSession implements AutoCloseable {
     public ModUpdates updates() { return updates; }
     public PoiRepository repository() { return repository; }
     public Collectibles collectibles() { return collectibles; }
-    void registerCollectibles() { observer.register(); }
-    void observeMining() {
-        // Holding attack can start several blocks. Only a new press starts another mining gesture.
-        ClientPreAttackCallback.EVENT.register((client, player, clicks) -> {
-            if (clicks > 0 && active() && level == client.level) attackPress++;
-            return false;
-        });
-        AttackBlockCallback.EVENT.register((player, world, hand, pos, face) -> {
-            if (world == level && player == Minecraft.getInstance().player && !player.isSpectator()) {
-                miningPress = attackPress;
-            }
-            return InteractionResult.PASS;
-        });
+    CollectibleObserver observer() { return observer; }
+
+    void attackPress(Minecraft client, int clicks) {
+        if (clicks > 0 && active() && level == client.level) attackPress++;
+    }
+
+    void attackBlock(net.minecraft.world.entity.player.Player player, Level world) {
+        if (world == level && player == Minecraft.getInstance().player && !player.isSpectator())
+            miningPress = attackPress;
     }
 
     public long miningPress() { return miningPress; }

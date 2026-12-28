@@ -75,37 +75,50 @@ def gate(source):
     output("release", str(eligible(version(previous), version(source))).lower())
 
 
-def artifact(source):
+def artifact(source, loader="fabric"):
+    require(loader in ("fabric", "forge"), "Unknown loader")
     number = property_value(source, "mod_version")
     parsed = version(source)
     channel = "release" if parsed[3] else ("alpha" if parsed[4][0][1] == "alpha" else "beta")
     game = property_value(source, "minecraft_version")
     require(game == "26.4", "Expected Minecraft 26.4 baseline")
     supported = ["26.4", "26.4.1"]
-    notes = Path("releases", number + ".md").read_text().strip()
+    notes_dir = Path("releases") if loader == "fabric" else Path("releases/forge")
+    notes = (notes_dir / (number + ".md")).read_text().strip()
     require(10 <= len(notes) <= 65536 and not re.search(
         r"(?i)\b(?:todo|tbd|placeholder)\b|mrp_|github_pat_|/Users/|/home/|localhost|[\w.+-]+@[\w.-]+", notes
     ), "Review release notes")
-    files = list(Path("build/public-release").iterdir())
+    root = Path(".") if loader == "fabric" else Path("forge")
+    files = list((root / "build/public-release").iterdir())
     require(len(files) == 1, "Expected exactly one staged artifact")
     jar = files[0]
     require(jar.is_file() and not jar.is_symlink() and re.fullmatch(
-        r"exiles-plus-" + re.escape(number) + r"\.jar", jar.name
+        ("exiles-plus-" if loader == "fabric" else "exiles-plus-forge-") + re.escape(number) + r"\.jar", jar.name
     ), "Invalid staged filename")
     with ZipFile(jar) as archive:
-        mod = json.loads(archive.read("fabric.mod.json"))
-        require(mod["id"] == "exiles_plus" and mod["version"] == number
-                and mod["environment"] == "client" and mod["depends"]["minecraft"] == supported
-                and "fabricloader" in mod["depends"] and "fabric-api" in mod["depends"],
-                "Unexpected Fabric metadata")
+        if loader == "fabric":
+            mod = json.loads(archive.read("fabric.mod.json"))
+            require(mod["id"] == "exiles_plus" and mod["version"] == number
+                    and mod["environment"] == "client" and mod["depends"]["minecraft"] == supported
+                    and "fabricloader" in mod["depends"] and "fabric-api" in mod["depends"],
+                    "Unexpected Fabric metadata")
+        else:
+            import tomllib
+            mod = tomllib.loads(archive.read("META-INF/mods.toml").decode())
+            require(mod["modLoader"] == "javafml" and mod["clientSideOnly"] is True
+                    and len(mod["mods"]) == 1 and mod["mods"][0]["modId"] == "exiles_plus"
+                    and mod["mods"][0]["version"] == number and "fabric.mod.json" not in archive.namelist(),
+                    "Unexpected Forge metadata")
     metadata = dict(name=f"Exiles+ {number}", version_number=number, changelog=notes,
-                    game_versions=supported, loaders=["fabric"], version_type=channel,
+                    game_versions=supported, loaders=[loader], version_type=channel,
                     status="listed", featured=False, dependencies=[dict(project_id="P7dR8mSH", dependency_type="required")],
                     file_parts=["jar"], primary_file="jar")
+    if loader == "forge":
+        metadata.update(name=f"Exiles+ {number} (Forge)", dependencies=[])
     return jar, metadata, hashlib.sha512(jar.read_bytes()).hexdigest()
 
 
-def confirm_accepted_jar(jar):
+def confirm_accepted_jar(jar, loader="fabric"):
     sha = os.environ["GITHUB_SHA"]
     require(re.fullmatch("[0-9a-f]{40}", sha), "Expected production commit")
     promotions = [pr for pr in github(f"commits/{sha}/pulls?per_page=100")
@@ -123,7 +136,8 @@ def confirm_accepted_jar(jar):
     body = (pr["body"] or "").replace("\r", "")
     require(re.findall(r"^Tested commit: ([a-f0-9]{40})[ \t]*$", body, re.M) == [head],
             "PR staging evidence is for a different head")
-    expected = re.findall(r"^Player JAR SHA-256: ([a-f0-9]{64})[ \t]*$", body, re.M)
+    field = "Forge JAR" if loader == "forge" else "Player JAR"
+    expected = re.findall("^" + field + r" SHA-256: ([a-f0-9]{64})[ \t]*$", body, re.M)
     require(expected == [hashlib.sha256(jar.read_bytes()).hexdigest()],
             "Staged JAR differs from the artifact the owner accepted")
 
@@ -162,7 +176,8 @@ def publish(jar, metadata, digest):
             and target["project_type"] == "mod", "Unexpected Modrinth project")
     versions = request("project/" + project + "/version")
     require(isinstance(versions, list), "Unexpected version list")
-    matches = [item for item in versions if item["version_number"] == metadata["version_number"]]
+    matches = [item for item in versions if item["version_number"] == metadata["version_number"]
+               and set(item["loaders"]).intersection(metadata["loaders"])]
     require(len(matches) <= 1, "Ambiguous existing version")
     if matches:
         check_match(matches[0], metadata, digest)

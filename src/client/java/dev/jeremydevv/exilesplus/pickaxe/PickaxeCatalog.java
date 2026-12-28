@@ -4,13 +4,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 
 /** Display names in the order of the official MineBounds wiki tables. */
 public final class PickaxeCatalog {
@@ -50,12 +47,6 @@ public final class PickaxeCatalog {
 
     // The server pack contains the same artwork as the wiki's 61 enchantment tiles.
     private static final Map<String, Identifier> ICONS = new HashMap<>();
-
-    public static void register() {
-        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
-                Identifier.fromNamespaceAndPath("exiles_plus", "enchantment_icons"),
-                (ResourceManagerReloadListener) resources -> release());
-    }
 
     public static void release() {
         ICONS.clear();
