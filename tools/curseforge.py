@@ -60,17 +60,22 @@ def candidates(versions, name):
     return [v for v in rows if isinstance(v.get("name"), str) and v["name"].strip() in labels]
 
 
+def minecraft_group(types):
+    # Other project types reuse both release names. Resolve the group by its
+    # Minecraft family, independently of the version labels and their order.
+    require(isinstance(types, list), "Invalid CurseForge version types")
+    matches = [row for row in types if isinstance(row, dict)
+               and row.get("slug") == "minecraft-26-4"
+               and row.get("name") in ("Minecraft 26.4", "26.4")]
+    require(len(matches) == 1 and positive(matches[0].get("id")),
+            "Expected one CurseForge Minecraft 26.4 group")
+    return matches[0]["id"]
+
+
 def version_ids(versions, names):
-    # Both supported Java releases are in the 26.4 group. A label can also be
-    # present in an unrelated group, so never take the first match by position.
-    groups = [candidates(versions, name) for name in names]
-    if any(len({v["id"] for v in group}) != 1 for group in groups):
-        common = set.intersection(*[{category(v) for v in group} - {None} for group in groups])
-        if len(common) == 1 and all(category(v) for group in groups for v in group):
-            groups = [[v for v in group if category(v) in common] for group in groups]
     result = []
-    for name, group in zip(names, groups):
-        ids = {v["id"] for v in group}
+    for name in names:
+        ids = {v["id"] for v in candidates(versions, name)}
         require(len(ids) == 1, f"Expected one CurseForge version ID for {name}, found {len(ids)}")
         result.append(ids.pop())
     return result
@@ -84,12 +89,14 @@ def report_catalog(versions):
         print(f"CurseForge {name}: {len(matches)} matches", *values, flush=True)
 
 
-def metadata(release, versions):
+def metadata(release, versions, group):
     loader, = release["loaders"]
     require(loader in ("fabric", "forge"), "Unexpected loader")
     require(isinstance(versions, list), "Invalid CurseForge version catalog")
     ids = version_ids(versions, ["Client"]) + version_ids(versions, [loader.title()])
-    ids.extend(version_ids(versions, release["game_versions"]))
+    require(positive(group), "Missing Minecraft version group")
+    minecraft = [v for v in versions if isinstance(v, dict) and category(v) == group]
+    ids.extend(version_ids(minecraft, release["game_versions"]))
     require(len(ids) == len(set(ids)), "Overlapping CurseForge version IDs")
     result = {
         "displayName": f"Exiles+ {release['version_number']} ({loader.title()})",
@@ -139,16 +146,18 @@ def main():
     token = os.environ["CURSEFORGE_TOKEN"]
     require(token and token.isascii() and token.isprintable() and not any(c.isspace() for c in token),
             "Invalid upload credential")
+    group = minecraft_group(request(token, "/game/version-types"))
+    print("Verified Minecraft 26.4 group", group, flush=True)
     versions = request(token, "/game/versions")
     require(isinstance(versions, list), "Invalid CurseForge version catalog")
     report_catalog(versions)
     if recovery == "check":
         for loader in ("fabric", "forge"):
-            info = metadata(dict(release, loaders=[loader]), versions)
+            info = metadata(dict(release, loaders=[loader]), versions, group)
             print(f"Verified {loader} tags", *info["gameVersions"])
         print("Read-only check complete. No file submitted.")
         return
-    data = metadata(release, versions)
+    data = metadata(release, versions, group)
     print("Verified CurseForge version IDs:", *data["gameVersions"], flush=True)
     response = request(token, f"/projects/{PROJECT}/upload-file", jar=jar, data=data)
     file_id = response.get("id") if isinstance(response, dict) else None
