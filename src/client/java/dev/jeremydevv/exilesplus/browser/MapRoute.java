@@ -108,7 +108,7 @@ final class MapRoute {
         int first = map.index(start.x, start.z), last = map.index(goal.x, goal.z);
         if (first < 0 || last < 0 || Thread.currentThread().isInterrupted()) return List.of();
         swimming &= map.waterDestination(first) || map.waterDestination(last);
-        if (!Double.isFinite(goalY) || map.waterDestination(last)) goalY = Double.NaN;
+        if (!Double.isFinite(goalY) || swimming && map.waterDestination(last)) goalY = Double.NaN;
         boolean matches = Double.isNaN(goalY) || Math.abs(map.height(last) + 1 - goalY) <= 7;
         if (first == last && matches && map.passable(first, swimming)) return List.of(start, goal);
         int root = spawn == null ? -1 : map.index(spawn.x, spawn.z);
@@ -146,6 +146,10 @@ final class MapRoute {
                 if (!map.passable(first, swimming)) return List.of();
                 // Away from spawn, find a direct route from the current cell without backtracking to the hub.
                 var excluded = exclusions(map, start, goal, avoid);
+                if (matches && map.passable(last, swimming) && remaining(first, last, map.grid.columns()) >= 240) {
+                    var route = between(map, first, last, start, goal, excluded, swimming);
+                    if (!route.isEmpty()) return route;
+                }
                 var tree = search(map, first, matches ? last : -1, excluded, swimming);
                 return tree.path(map, first, last, start, goal, goalY, matches);
             } finally {
@@ -231,6 +235,88 @@ final class MapRoute {
             }
         }
         return excluded;
+    }
+
+    /** Balanced A* potentials let the minimum keys of both frontiers bound the cost
+     * of every unfinished path. The reverse frontier prices each edge in walking order. */
+    private static List<Point> between(MapGround map, int first, int last, Point start, Point goal,
+                                       BitSet excluded, boolean swimming) throws InterruptedException {
+        int width = map.grid.columns(), rows = map.grid.rows();
+        var forward = new Side(first, last, width, rows);
+        var backward = new Side(last, first, width, rows);
+        int best = Integer.MAX_VALUE, meet = -1;
+        boolean forwards = true;
+        long began = System.nanoTime();
+        for (int iterations = 0; !forward.open.isEmpty() && !backward.open.isEmpty(); iterations++) {
+            if ((iterations & 255) == 0) {
+                if (Thread.interrupted()) throw new InterruptedException();
+                // Hand unusually wide or disconnected searches back to the partial-route planner.
+                if (System.nanoTime() - began >= 3_000_000_000L) return List.of();
+            }
+            int f = forward.minimum(), b = backward.minimum();
+            if (meet >= 0 && (long) f + b >= 2L * best) break;
+            forwards = f == b ? !forwards : f < b;
+            Side side = forwards ? forward : backward, other = forwards ? backward : forward;
+            long item = side.open.dequeueLong();
+            int cell = (int) item, cost = side.distance(cell);
+            if (side.key(cell, cost) != (int) (item >> 32)) continue;
+            int x = cell % width, z = cell / width;
+            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                if (dx == 0 && dz == 0 || x + dx < 0 || x + dx >= width || z + dz < 0 || z + dz >= rows) continue;
+                int next = cell + dx + dz * width;
+                if (excluded.get(next) || dx != 0 && dz != 0
+                        && (excluded.get(cell + dx) || excluded.get(cell + dz * width))) continue;
+                int step = forwards ? map.stepCost(cell, next, swimming) : map.stepCost(next, cell, swimming);
+                if (step == 0 || cost + step >= side.distance(next)) continue;
+                side.visit(next, cost + step, (byte) ((1 - dz) * 3 + 2 - dx));
+                long joined = (long) cost + step + other.distance(next);
+                if (joined < best) {
+                    best = (int) joined;
+                    meet = next;
+                }
+            }
+        }
+        if (meet < 0) return List.of();
+        // Keep the meeting cell in the polyline so each segment follows a single grid direction.
+        var head = new ArrayList<Point>();
+        forward.tree.branch(map, head, meet, first);
+        var result = new ArrayList<>(head.reversed());
+        var tail = new ArrayList<Point>();
+        backward.tree.branch(map, tail, meet, last);
+        for (Point p : tail) append(result, p);
+        result.set(0, start);
+        result.set(result.size() - 1, goal);
+        return List.copyOf(result);
+    }
+
+    private static final class Side {
+        final Tree tree;
+        final int target, width;
+        final LongHeapPriorityQueue open = new LongHeapPriorityQueue();
+        int[] costs;
+
+        Side(int root, int target, int width, int rows) {
+            this.target = target;
+            this.width = width;
+            tree = new Tree(root, width * rows, true);
+            visit(root, 0, (byte) 5);
+        }
+
+        int minimum() { return (int) (open.firstLong() >> 32); }
+        int key(int cell, int cost) {
+            return 2 * cost + remaining(cell, target, width) - remaining(cell, tree.root, width);
+        }
+        int distance(int cell) { return costs == null ? (int) (tree.sparse.get(cell) >>> 8) : costs[cell]; }
+        void visit(int cell, int cost, byte parent) {
+            if (costs == null) {
+                tree.sparse.put(cell, ((long) cost << 8) | parent);
+                if (tree.sparse.size() >= 65_536) costs = tree.distances();
+            } else {
+                costs[cell] = cost;
+                tree.parent[cell] = parent;
+            }
+            open.enqueue(((long) key(cell, cost) << 32) | cell);
+        }
     }
 
     /** Dijkstra for the reusable spawn tree, A* for a single destination. */
@@ -348,7 +434,8 @@ final class MapRoute {
                         if (!reached(cell)) continue;
                         double dx = map.x(cell) - goal.x, dz = map.z(cell) - goal.z;
                         double dy = Double.isNaN(goalY) ? 0 : map.height(cell) + 1 - goalY;
-                        double squared = dx * dx + dz * dz + dy * dy;
+                        // A close X/Z match high above a buried pin can lead onto its roof.
+                        double squared = dx * dx + dz * dz + dy * dy * (Math.abs(dy) > 7 ? 4 : 1);
                         if (squared < best) {
                             closest = cell;
                             best = squared;

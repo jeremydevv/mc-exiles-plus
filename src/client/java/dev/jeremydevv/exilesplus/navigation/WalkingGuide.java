@@ -14,15 +14,15 @@ public final class WalkingGuide {
     public enum Status { OFF, SEARCHING, FOLLOW, SWIM, PARTIAL, BLOCKED, ARRIVED }
     private static final int VISIBLE = 16;
     private static final int LOOK_AHEAD = 56;
-    private static final int MAX_NODES = 4096;
+    private static final int MAX_NODES = 12_288;
     static final int WIDE_HORIZON = 96;
-    private static final int WIDE_NODES = 16_384;
+    private static final int WIDE_NODES = 49_152;
     private static final int WIDE_COOLDOWN = 200;
     private static final int MAX_CONNECTOR = 6;
     private static final long SEARCH_NANOS = 350_000L;
     private final WalkingTerrain terrain;
     private final SurveyCorridor corridor = new SurveyCorridor();
-    private WikiPoi destination, spawn;
+    private WikiPoi destination, spawn, approach;
     private Position searchOrigin, searchGoal, routeGoal;
     private RoutePolicy routePolicy, searchPolicy;
     private boolean reachedLeg;
@@ -97,7 +97,9 @@ public final class WalkingGuide {
         if (catalog == current) return;
         catalog = current;
         WikiPoi nextSpawn = SurveyCorridor.spawn(current);
-        if (!Objects.equals(spawn, nextSpawn)) {
+        WikiPoi nextApproach = SurveyCorridor.walkingApproach(current, destination);
+        if (!Objects.equals(spawn, nextSpawn) || !Objects.equals(approach, nextApproach)) {
+            approach = nextApproach;
             spawn = nextSpawn;
             corridor.clear();
             if (destination != null) replan();
@@ -168,6 +170,7 @@ public final class WalkingGuide {
             tripStart = null;
             corridor.clear();
             int height = (int) Math.round(goal.y() * 16);
+            approach = SurveyCorridor.walkingApproach(catalog, goal);
             target = new Position((int) Math.floor(goal.x()), Math.floorDiv(height, 16),
                     (int) Math.floor(goal.z()), Math.floorMod(height, 16));
             reset(Status.SEARCHING);
@@ -196,7 +199,7 @@ public final class WalkingGuide {
         lastY = y;
         lastZ = z;
         long started = System.nanoTime();
-        if (corridor.update(x, y, z, target, spawn) && (route.isEmpty() || !full)) replan();
+        if (corridor.update(x, y, z, target, spawn, approach) && (route.isEmpty() || !full)) replan();
         if (delay > 0) delay--;
         if (wideCooldown > 0) wideCooldown--;
         if (!route.isEmpty()) {
@@ -216,7 +219,7 @@ public final class WalkingGuide {
         }
         // The first departure needs solid footing. Later segments may join a checked
         // landing while the player is airborne, including repeated sprint jumps.
-        if ((onGround || tripStart != null && (!hadTrail || !route.isEmpty())) && search == null && delay == 0 && (route.isEmpty() || refresh
+        if ((onGround || tripStart != null && (!hadTrail || !route.isEmpty())) && search == null && !corridor.pending() && delay == 0 && (route.isEmpty() || refresh
                 || !full && route.size() - step <= VISIBLE + 8)) {
             beginSearch(x, y, z, onGround);
         }
@@ -265,7 +268,7 @@ public final class WalkingGuide {
             finalFailures = wideCooldown = 0;
         }
         wideSearch = searchGoal.equals(target) && !corridor.joining() && distance(origin, target) <= 80
-                && finalFailures >= 2 && wideCooldown == 0;
+                && (corridor.localApproach() || finalFailures >= 2) && wideCooldown == 0;
         terrain.policy(searchPolicy = policy(origin, searchGoal, corridor.guided()));
         searchStart = System.nanoTime();
         search = new Search(terrain, origin, searchGoal, wideSearch ? WIDE_NODES : MAX_NODES,

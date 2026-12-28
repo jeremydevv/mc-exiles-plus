@@ -2,9 +2,12 @@ package dev.jeremydevv.exilesplus.browser;
 
 import dev.jeremydevv.exilesplus.browser.MapRoute.Point;
 import dev.jeremydevv.exilesplus.navigation.RoutePlanner;
+import dev.jeremydevv.exilesplus.navigation.SurveyCorridor;
 import dev.jeremydevv.exilesplus.navigation.RoutePlanner.Position;
 import dev.jeremydevv.exilesplus.navigation.WalkingTerrain;
 import dev.jeremydevv.exilesplus.poi.WikiMapData.Ground;
+import dev.jeremydevv.exilesplus.poi.PoiCatalog;
+import dev.jeremydevv.exilesplus.poi.WikiPoi;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -13,6 +16,61 @@ import static dev.jeremydevv.exilesplus.browser.MapGroundTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MapRouteTest {
+    @Test void buriedWikiPinsHandOffFromTheirAssociatedStopButKeepNearbyLandings() throws IOException {
+        var grid = new Ground("ground.test.bin", 128, 32, -192, -368);
+        var data = new byte[MapGround.byteLength(grid)];
+        for (int i = 0; i < grid.columns() * grid.rows(); i++) data[3 * i] = (byte) 168;
+        var end = new Position(-32, 86, -360);
+        int center = 4 * grid.columns() + 80;
+        data[3 * center] = (byte) 210;
+        var mine = new WikiPoi("waystone:delve", "Delve Mines", "special", "mine", -32, 86, -360, "", "");
+        var stop = new WikiPoi("flight:delve", "Delve Mines", "flight", "flight", -17.7, 105, -316.4, "", "");
+        var catalog = new PoiCatalog(List.of(mine, stop));
+        var map = MapGround.decode(grid, gzip(data));
+        assertEquals(stop, SurveyCorridor.walkingApproach(catalog, mine));
+        var flight = new Position(-18,105,-317);
+        var far = new Position(-185,105,-321);
+        assertNull(map.surveyGoal(flight, end, stop));
+        assertEquals(flight, map.surveyGoal(far, end, stop));
+        data[3 * (center + 1)] = (byte) 149;
+        var landing = MapGround.decode(grid, gzip(data));
+        assertEquals(end, landing.surveyGoal(far, end, stop));
+    }
+
+    @Test void bothDirectionsChooseTheContinuousRoadAndMatchTheFullTreeCost() throws IOException {
+        var grid = new Ground("ground.test.bin", 96, 32, 0, 0);
+        var data = new byte[MapGround.byteLength(grid)];
+        for (int i = 0; i < grid.columns() * grid.rows(); i++) {
+            data[i * 3] = 127;
+            if (i / grid.columns() == 10) data[i * 3 + 1] = (byte) 128;
+        }
+        var map = MapGround.decode(grid, gzip(data));
+        var left = new Position(5,64,11);
+        var right = new Position(181,64,11);
+        for (var start : List.of(left, right)) {
+            var end = start.equals(left) ? right : left;
+            var route = map.plan(start, end, null, List.of());
+            var root = new WikiPoi("warp:spawn", "Spawn", "spawn", "spawn",
+                    start.x(), start.y(), start.z(), "", "");
+            var reference = map.plan(start, end, root, List.of());
+            assertEquals(end, route.getLast());
+            assertTrue(route.stream().filter(p -> p.z() == 21).count() > 60);
+            assertEquals(walkCost(map, reference), walkCost(map, route));
+        }
+    }
+
+    private static int walkCost(MapGround map, List<Position> route) {
+        int total = 0;
+        for (int i = 1; i < route.size(); i++) {
+            var a = route.get(i - 1);
+            var b = route.get(i);
+            int step = map.stepCost(map.index(a.x(), a.z()), map.index(b.x(), b.z()));
+            assertTrue(step > 0);
+            total += step;
+        }
+        return total;
+    }
+
     @Test void aLongReturnCanStartAtARealDepartureOnTheOtherSideOfTheLoop() throws IOException {
         var data = land();
         for (int row = 0; row < 12; row++) {

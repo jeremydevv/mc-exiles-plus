@@ -92,12 +92,14 @@ public final class RoutePlanner {
         }
 
         private static Result compute(Frontier search) {
+            long began = System.nanoTime();
             while (!Thread.currentThread().isInterrupted()) {
                 var result = search.advance(64, Long.MAX_VALUE);
                 if (result != null) return result;
+                if (System.nanoTime() - began >= 8_000_000_000L) return search.finish(search.best, false);
                 // Reuse the same frontier when the normal road preference has fanned out
                 // over rough ground. Reweight only a detached search, within its original budget.
-                if (search.longTrip && !search.direct && search.expanded >= search.limit / 2)
+                if (search.longTrip && !search.direct && search.expanded >= search.limit * 3L / 4)
                     search.preferProgress();
             }
             return null;
@@ -177,7 +179,7 @@ public final class RoutePlanner {
             int distance = heuristic(p, goal);
             if (horizon == Integer.MAX_VALUE) return distance;
             if (direct) return (int) Math.min(Integer.MAX_VALUE / 2, distance * 4L);
-            return distance + (longTrip ? distance - distance / 10 : distance / 3);
+            return distance + (longTrip ? distance - distance / 10 : distance / 8);
         }
 
         private void preferProgress() {
