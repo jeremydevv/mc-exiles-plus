@@ -26,6 +26,8 @@ public final class RoutePlanner {
         T advance(long nanos);
     }
 
+    public record Runup(Position takeoff, Position landing) { }
+
     public interface Terrain {
         Iterable<Position> neighbors(Position position);
         default Iterable<Position> neighbors(Position position, Position goal) { return neighbors(position); }
@@ -36,6 +38,7 @@ public final class RoutePlanner {
         }
         default boolean allowsDiagonals() { return false; }
         default boolean canJump(Position from, Position to) { return false; }
+        default Iterable<Runup> runups(Position start) { return List.of(); }
         default boolean canStep(double rise) { return Math.abs(rise) <= 1; }
         default int penalty(Position from, Position to) { return 0; }
         default boolean unloadedAhead(Position position, Position goal) { return false; }
@@ -81,25 +84,29 @@ public final class RoutePlanner {
 
         private void dispatch(Terrain frozen) {
             // Capture only detached data. Nothing in this closure references the live Search or world.
-            Frontier copy = new Frontier(frozen, start, goal, limit, tolerance, horizon);
+            Position origin = start, destination = goal;
+            int nodeLimit = limit, radius = horizon;
+            double arrival = tolerance;
             var timer = time;
             task = new FutureTask<>(() -> {
                 long started = System.nanoTime();
-                try { return compute(copy); }
+                try { return detached(frozen, origin, destination, nodeLimit, arrival, radius, 8_000_000_000L); }
                 finally { timer.set(System.nanoTime() - started); }
             });
             Thread.ofVirtual().name("Exiles+ route").start(task);
         }
 
-        private static Result compute(Frontier search) {
+        static Result detached(Terrain terrain, Position start, Position goal, int limit, double tolerance,
+                               int horizon, long nanos) {
+            Frontier search = new Frontier(terrain, start, goal, limit, tolerance, horizon);
             long began = System.nanoTime();
             while (!Thread.currentThread().isInterrupted()) {
                 var result = search.advance(64, Long.MAX_VALUE);
                 if (result != null) return result;
-                if (System.nanoTime() - began >= 8_000_000_000L) return search.finish(search.best, false);
+                if (System.nanoTime() - began >= nanos) return search.finishBest();
                 // Reuse the same frontier when the normal road preference has fanned out
                 // over rough ground. Reweight only a detached search, within its original budget.
-                if (search.longTrip && !search.direct && search.expanded >= search.limit * 3L / 4)
+                if (search.incumbent == null && search.longTrip && !search.direct && search.expanded >= search.limit * 3L / 4)
                     search.preferProgress();
             }
             return null;
@@ -152,7 +159,7 @@ public final class RoutePlanner {
         private final PriorityQueue<Node> open = new PriorityQueue<>(Comparator.comparingInt(Node::estimate)
                 .thenComparing(Comparator.comparingInt(Node::cost).reversed()));
         private final Object2IntOpenHashMap<Position> distance = new Object2IntOpenHashMap<>(128);
-        private Node best;
+        private Node best, incumbent;
         private final int initialDistance;
         private int bestScore;
         private boolean direct;
@@ -177,13 +184,24 @@ public final class RoutePlanner {
 
         private int estimate(Position p) {
             int distance = heuristic(p, goal);
+            if (incumbent != null) {
+                // Octile horizontal distance is a lower bound for walking and jumping.
+                // The live arrival ring may accept a point within five blocks of a solid pin.
+                int radius = tolerance == 0 ? 0 : (int) Math.ceil(15 * Math.max(5, tolerance));
+                return Math.max(0, horizontal(p, goal) - radius);
+            }
             if (horizon == Integer.MAX_VALUE) return distance;
+            if (!longTrip && terrain instanceof WalkingTerrain) return Math.min(Integer.MAX_VALUE / 2, distance * 2);
             if (direct) return (int) Math.min(Integer.MAX_VALUE / 2, distance * 4L);
             return distance + (longTrip ? distance - distance / 10 : distance / 8);
         }
 
         private void preferProgress() {
             direct = true;
+            reorder();
+        }
+
+        private void reorder() {
             Node[] remaining = open.toArray(Node[]::new);
             open.clear();
             for (Node node : remaining) {
@@ -203,9 +221,15 @@ public final class RoutePlanner {
                 Node current = open.remove();
                 Position p = current.position;
                 if (current.cost != distance.getInt(p)) continue;
+                if (incumbent != null && current.estimate >= incumbent.cost) return finishBest();
                 expanded++;
                 if (terrain.isGoal(p, goal, tolerance)) {
-                    return finish(current, true);
+                    if (!(terrain instanceof WalkingTerrain) || horizon == Integer.MAX_VALUE)
+                        return finish(current, true);
+                    boolean first = incumbent == null;
+                    incumbent = current;
+                    if (first) reorder();
+                    continue;
                 }
                 boolean atHorizon = current.length >= (long) horizon * 10;
                 // Exhausting a loaded cul-de-sac or the node budget is not evidence of a route.
@@ -217,7 +241,7 @@ public final class RoutePlanner {
                 int remaining = heuristic(p, goal);
                 int penalty = (current.cost - current.length) / 5;
                 int progress = remaining + (longTrip ? Math.min(penalty, horizon * 2) : penalty);
-                if (boundary && remaining < initialDistance && (best.parent == null || progress < bestScore)
+                if (incumbent == null && boundary && remaining < initialDistance && (best.parent == null || progress < bestScore)
                         && terrain.canEndPartial(p)) {
                     if (longTrip && unloaded && current.length >= horizon * 5L) return finish(current, false);
                     if (atHorizon && (unloaded || hasExit(terrain, current.parent.position, p, goal))) {
@@ -242,8 +266,37 @@ public final class RoutePlanner {
                     distance.put(next, cost);
                     open.add(new Node(next, cost, current.length + step, cost + estimate(next), current));
                 }
+                for (Runup jump : terrain.runups(p)) addRunup(current, jump);
             }
-            return open.isEmpty() || expanded >= limit ? finish(best, false) : null;
+            return open.isEmpty() || expanded >= limit ? finishBest() : null;
+        }
+
+        private void addRunup(Node current, Runup jump) {
+            Position takeoff = jump.takeoff, end = jump.landing;
+            int dx = Integer.signum(takeoff.x - current.position.x);
+            int dz = Integer.signum(takeoff.z - current.position.z);
+            if ((dx == 0) == (dz == 0) || takeoff.surfaceY() != current.position.surfaceY()
+                    || Math.abs(takeoff.x - current.position.x) + Math.abs(takeoff.z - current.position.z) != 3)
+                return;
+            int flight = stepCost(terrain, takeoff, end);
+            if (flight < 0) return;
+            int landingCost = terrain.penalty(takeoff, end);
+            if (landingCost < 0) return;
+            while (!current.position.equals(takeoff)) {
+                Position p = current.position;
+                Position next = new Position(p.x + dx, p.y, p.z + dz, p.fraction);
+                int extra = terrain.penalty(p, next);
+                if (extra < 0) return;
+                current = new Node(next, current.cost + 10 + extra, current.length + 10, 0, current);
+            }
+            int cost = current.cost + flight + landingCost;
+            if (current.length >= (long) horizon * 10 || cost >= distance.getInt(end)) return;
+            distance.put(end, cost);
+            open.add(new Node(end, cost, current.length + flight, cost + estimate(end), current));
+        }
+
+        private Result finishBest() {
+            return incumbent == null ? finish(best, false) : finish(incumbent, true);
         }
 
         private Result finish(Node node, boolean reached) {
@@ -257,7 +310,8 @@ public final class RoutePlanner {
     private static int stepCost(Terrain terrain, Position from, Position to) {
         long dx = Math.abs((long) from.x - to.x), dz = Math.abs((long) from.z - to.z);
         if (dx == 0 && dz == 0) return terrain.canClimb(from, to) ? 16 : -1;
-        if (Math.max(dx, dz) == 2 && dx + dz == 2) return terrain.canJump(from, to) ? 20 : -1;
+        if (Math.max(dx, dz) > 1) return (dx == 0 || dz == 0) && dx + dz <= 4
+                && terrain.canJump(from, to) ? (int) (10 * (dx + dz)) : -1;
         if (Math.max(dx, dz) != 1 || !terrain.canStep(to.surfaceY() - from.surfaceY())) return -1;
         if (dx == 1 && dz == 1) return terrain.allowsDiagonals() ? 14 : -1;
         return 10;
@@ -283,9 +337,13 @@ public final class RoutePlanner {
         return result.reached ? Optional.of(result) : Optional.empty();
     }
 
-    private static int heuristic(Position a, Position b) {
+    private static int horizontal(Position a, Position b) {
         long dx = Math.abs((long) a.x - b.x), dz = Math.abs((long) a.z - b.z);
-        long horizontal = 10 * Math.max(dx, dz) + 4 * Math.min(dx, dz);
+        return (int) Math.min(10 * Math.max(dx, dz) + 4 * Math.min(dx, dz), Integer.MAX_VALUE / 2);
+    }
+
+    private static int heuristic(Position a, Position b) {
+        int horizontal = horizontal(a, b);
         return (int) Math.min(Math.max(horizontal, 10 * Math.ceil(Math.abs(a.surfaceY() - b.surfaceY()))),
                 Integer.MAX_VALUE / 2);
     }

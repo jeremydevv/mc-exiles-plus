@@ -26,6 +26,7 @@ public final class WalkingTerrain implements RoutePlanner.Terrain {
         default void beginTick() { }
         default boolean loaded(int x, int z) { return true; }
         default boolean uniformFloor(int x, int y, int z) { return true; }
+        default boolean sprintFloor(int x, int y, int z) { return true; }
         default int renderLift(int x, int y, int z, int fraction) { return 0; }
         default boolean stair(int x, int y, int z, int dx, int dz) { return false; }
         default Surface material(int x, int y, int z) { return Surface.PAVING; }
@@ -33,7 +34,7 @@ public final class WalkingTerrain implements RoutePlanner.Terrain {
 
     private final Cells cells;
     private RoutePolicy policy;
-    private boolean swimming;
+    private boolean swimming, sprintAvailable;
 
     public WalkingTerrain(Cells cells) { this.cells = cells; }
 
@@ -42,18 +43,21 @@ public final class WalkingTerrain implements RoutePlanner.Terrain {
         if (pending == null) return null;
         RoutePolicy rules = policy;
         boolean allowWater = swimming;
+        boolean allowSprint = sprintAvailable;
         return nanos -> {
             var copy = pending.advance(nanos);
             if (copy == null) return null;
             var terrain = new WalkingTerrain(copy);
             terrain.policy = rules;
             terrain.swimming = allowWater;
+            terrain.sprintAvailable = allowSprint;
             return terrain;
         };
     }
 
     void beginTick() { cells.beginTick(); }
     void policy(RoutePolicy policy) { this.policy = policy; }
+    void sprintAvailable(boolean enabled) { sprintAvailable = enabled; }
     void swimming(boolean enabled) { swimming = enabled; }
 
     private boolean water(int x, int y, int z) {
@@ -140,10 +144,19 @@ public final class WalkingTerrain implements RoutePlanner.Terrain {
         Surface material = cells.material(x, floor, z);
         int cost = policyCost(from, to, material);
         if (cost < 0) return -1;
-        if (Math.abs(to.x() - from.x()) == 2 || Math.abs(to.z() - from.z()) == 2) cost += 23;
+        int dx = to.x() - from.x(), dz = to.z() - from.z();
+        int span = Math.max(Math.abs(dx), Math.abs(dz));
+        if (span > 1) {
+            cost += 23 + (span - 2) * 22;
+            // A one-block landing with no level exit forces an immediate stop or turn.
+            if (!levelFooting(offset(to, Integer.signum(dx), Integer.signum(dz), 1))) cost += 28;
+            if (span == 2 && !levelFooting(offset(from, Integer.signum(dx), Integer.signum(dz), -1)))
+                cost += 16;
+        }
         double climb = Math.abs(to.surfaceY() - from.surfaceY());
-        if (climb > .6 && !stair(from, to)) cost += 19;
+        if (climb > .6 && !stair(from, to)) cost += to.surfaceY() > from.surfaceY() ? 30 : 20;
         else if (climb > .1) cost += 2;
+        if (!cells.uniformFloor(x, floor, z) && !stair(from, to)) cost += 8;
         // Prefer the middle of a continuous path. Penalize exposed edges and one-block ridges.
         int edges = edge(x - 1, to, z) + edge(x + 1, to, z)
                 + edge(x, to, z - 1) + edge(x, to, z + 1);
@@ -252,22 +265,73 @@ public final class WalkingTerrain implements RoutePlanner.Terrain {
         for (int y = floor(from); y <= Math.floor(peak + 1.799); y++) {
             if (cells.height(x,y,z) != CLEAR) return null;
         }
-        if (!clearAbove(from, peak)) return null;
+        if (!levelFooting(from) || !clearAbove(from, peak)) return null;
         var to = surface(x + dx, from.surfaceY(), z + dz, 1);
-        if (to == null || onClimb(to) || !clearAbove(to, peak)) return null;
+        if (to == null || !levelFooting(to) || !clearAbove(to, peak)) return null;
         // A downward jump can pass over hazards below the takeoff level.
         for (int y = floor(from) - 1; y >= Math.min(floor(from), floor(to)) - 1; y--) {
             if (cells.height(x, y, z) < 0) return null;
         }
-        Surface material = cells.material(to.x(), floor(to), to.z());
-        return material == Surface.CANOPY || material == Surface.OBSTACLE ? null : to;
+        return to;
+    }
+
+    private static Position offset(Position p, int dx, int dz, int steps) {
+        return new Position(p.x() + dx * steps, p.y(), p.z() + dz * steps, p.fraction());
+    }
+
+    private boolean levelFooting(Position p) {
+        return cells.loaded(p.x(), p.z()) && p.equals(surface(p.x(), p.surfaceY(), p.z(), 0))
+                && cells.uniformFloor(p.x(), floor(p), p.z()) && !onClimb(p)
+                && cells.material(p.x(), floor(p), p.z()).cost < Surface.CANOPY.cost;
+    }
+
+    // The sprint edge starts three level steps before takeoff. The search records every
+    // approach step, so arriving from the side cannot substitute for a straight runway.
+    private boolean sprintGap(Position takeoff, int dx, int dz, int span) {
+        if (!sprintAvailable || (span != 3 && span != 4)) return false;
+        double peak = takeoff.surfaceY() + 1.26;
+        for (int i = 1; i < span; i++) {
+            Position gap = offset(takeoff, dx, dz, i);
+            if (!cells.loaded(gap.x(), gap.z())) return false;
+            for (int y = floor(gap) - 1; y <= Math.floor(peak + 1.799); y++)
+                if (cells.height(gap.x(), y, gap.z()) != CLEAR) return false;
+        }
+        for (int n = -3; n <= 0; n++) {
+            Position runway = offset(takeoff, dx, dz, n);
+            if (!levelFooting(runway) || !cells.sprintFloor(runway.x(), floor(runway), runway.z())) return false;
+        }
+        Position end = offset(takeoff, dx, dz, span);
+        return levelFooting(end) && cells.sprintFloor(end.x(), floor(end), end.z())
+                && levelFooting(offset(end, dx, dz, 1))
+                && clearAbove(takeoff, peak) && clearAbove(end, peak);
+    }
+
+    @Override public Iterable<RoutePlanner.Runup> runups(Position start) {
+        if (!sprintAvailable) return List.of();
+        List<RoutePlanner.Runup> options = null;
+        for (int direction = 0; direction < 4; direction++) {
+            int dx = direction == 0 ? 1 : direction == 1 ? -1 : 0;
+            int dz = direction == 2 ? 1 : direction == 3 ? -1 : 0;
+            Position takeoff = offset(start, dx, dz, 3);
+            if (cells.height(takeoff.x() + dx, floor(start), takeoff.z() + dz) != CLEAR) continue;
+            for (int span = 3; span <= 4; span++) {
+                if (!sprintGap(takeoff, dx, dz, span)) continue;
+                if (options == null) options = new ArrayList<>(2);
+                options.add(new RoutePlanner.Runup(takeoff, offset(takeoff, dx, dz, span)));
+            }
+        }
+        return options == null ? List.of() : options;
     }
 
     @Override public boolean canJump(Position from, Position to) {
         int dx = to.x() - from.x(), dz = to.z() - from.z();
-        return Math.max(Math.abs(dx), Math.abs(dz)) == 2 && (dx == 0 || dz == 0)
-                && from.equals(surface(from.x(), from.surfaceY(), from.z(), 0))
-                && to.equals(landing(from, dx / 2, dz / 2));
+        int span = Math.max(Math.abs(dx), Math.abs(dz));
+        if (dx != 0 && dz != 0 || span < 2 || span > 4) return false;
+        dx = Integer.signum(dx);
+        dz = Integer.signum(dz);
+        if (span > 2) return from.surfaceY() == to.surfaceY() && sprintGap(from, dx, dz, span);
+        return from.equals(surface(from.x(), from.surfaceY(), from.z(), 0))
+                && to.equals(landing(from, dx, dz));
     }
 
     @Override public List<Position> neighbors(Position p) {
@@ -401,7 +465,7 @@ public final class WalkingTerrain implements RoutePlanner.Terrain {
     boolean requiresJump(Position from, Position to) {
         if (inWater(from) || inWater(to)) return false;
         int dx = Math.abs(to.x() - from.x()), dz = Math.abs(to.z() - from.z());
-        if (Math.max(dx, dz) == 2) return true;
+        if (Math.max(dx, dz) >= 2) return true;
         return dx + dz == 1 && to.surfaceY() - from.surfaceY() > .6 && !stair(from, to)
                 && !onClimb(from) && !onClimb(to);
     }

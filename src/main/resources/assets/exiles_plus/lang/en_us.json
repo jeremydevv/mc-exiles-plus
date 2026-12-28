@@ -40,6 +40,7 @@
   "exiles_plus.route.off": "Trail off",
   "exiles_plus.route.searching": "Finding path...",
   "exiles_plus.route.follow": "Follow trail",
+  "exiles_plus.route.sprint_jump": "Sprint along the trail and jump at the edge",
   "exiles_plus.route.swim": "Swim along trail",
   "exiles_plus.route.partial": "Partial path",
   "exiles_plus.route.blocked": "No path here",

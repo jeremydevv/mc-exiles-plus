@@ -94,6 +94,32 @@ class SurveyCorridorTest {
         assertFalse(corridor.joining());
     }
 
+    @Test void considersALoadedBankAcrossTheSurveyedBridgeDetour() throws Exception {
+        var cells = new ArrayList<Position>();
+        for (int z = 0; z <= 30; z++) cells.add(at(-5,z));
+        for (int x = -4; x <= 10; x++) cells.add(at(x,30));
+        for (int z = 29; z >= 0; z--) cells.add(at(10,z));
+        var corridor = new SurveyCorridor();
+        corridor.source((from, goal, spawn, avoid) -> cells);
+        var start = at(-5,0);
+        var end = at(10,0);
+        for (int i = 0; i < 1000 && !corridor.update(-4.5,1,.5,end,null); i++) Thread.sleep(1);
+        Position bridge = corridor.next(start,end);
+        assertNotEquals(end,bridge);
+        assertEquals(end,corridor.crossingProbe(start,bridge));
+        // A failed probe near this location immediately falls back to the bridge.
+        assertNull(corridor.crossingProbe(start,corridor.next(start,end)));
+    }
+
+    @Test void underpassCannotSkipTheFinalApproachOnTheDeckAbove() throws Exception {
+        var corridor = new SurveyCorridor();
+        Position start = at(0, 0), deck = new Position(12, 10, 0), goal = at(13, 0);
+        corridor.source((from, target, spawn, avoid) -> List.of(start, at(6,0), deck));
+        awaitPath(corridor, goal);
+        assertEquals(deck, corridor.next(at(11, 0), goal));
+        assertEquals(goal, corridor.next(deck, goal));
+    }
+
     @Test void replacingTheSurveyCancelsUnfinishedWork() throws Exception {
         var corridor = new SurveyCorridor();
         var running = new CountDownLatch(1);

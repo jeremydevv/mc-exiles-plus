@@ -11,7 +11,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 
 /** A short rolling route. ClientLevel is read only while advancing this object on a client tick. */
 public final class WalkingGuide {
-    public enum Status { OFF, SEARCHING, FOLLOW, SWIM, PARTIAL, BLOCKED, ARRIVED }
+    public enum Status { OFF, SEARCHING, FOLLOW, SPRINT_JUMP, SWIM, PARTIAL, BLOCKED, ARRIVED }
     private static final int VISIBLE = 16;
     private static final int LOOK_AHEAD = 56;
     private static final int MAX_NODES = 12_288;
@@ -36,7 +36,7 @@ public final class WalkingGuide {
     private int checks;
     private Position failedNear;
     private int finalFailures, wideCooldown;
-    private boolean wideSearch;
+    private boolean wideSearch, probing;
     private double lastX, lastY, lastZ;
     private List<Position> route = List.of();
     private List<Position> connector = List.of();
@@ -148,6 +148,8 @@ public final class WalkingGuide {
         refresh = trimmed = false;
         status = Status.SEARCHING;
     }
+
+    public void sprintAvailable(boolean enabled) { terrain.sprintAvailable(enabled); }
 
     public void tick(WikiPoi goal, double x, double y, double z) {
         tick(goal, x, y, z, true);
@@ -262,6 +264,10 @@ public final class WalkingGuide {
             origin = anchored.getLast();
         } else anchored = List.of();
         searchGoal = corridor.next(origin, target);
+        Position crossing = searchGoal.equals(target) ? null : corridor.crossingProbe(origin, searchGoal);
+        Position bank = crossing == null ? null : terrain.start(crossing.x() + .5, crossing.surfaceY(), crossing.z() + .5);
+        probing = bank != null && terrain.valid(bank, bank);
+        if (probing) searchGoal = bank;
         searchOrigin = origin;
         if (failedNear != null && distance(origin, failedNear) > 8) {
             failedNear = null;
@@ -272,7 +278,7 @@ public final class WalkingGuide {
         terrain.policy(searchPolicy = policy(origin, searchGoal, corridor.guided()));
         searchStart = System.nanoTime();
         search = new Search(terrain, origin, searchGoal, wideSearch ? WIDE_NODES : MAX_NODES,
-                searchGoal.equals(target) || corridor.joining() ? 1.5 : 3.0,
+                probing ? 0 : searchGoal.equals(target) || corridor.joining() ? 1.5 : 3.0,
                 wideSearch ? WIDE_HORIZON : LOOK_AHEAD);
         setupNanos = System.nanoTime() - searchStart;
         searchStarts++;
@@ -288,6 +294,12 @@ public final class WalkingGuide {
         var prefix = anchored;
         anchored = List.of();
         var candidate = result.positions();
+        if (probing && !result.reached()) {
+            // A partial path toward a far bank offers no evidence of a crossing.
+            // The next search resumes the original surveyed bridge approach.
+            delay = 0;
+            return;
+        }
         if (candidate.size() == 1 && result.reached() && searchGoal.equals(target) && grounded
                 && candidate.getFirst().equals(terrain.support(x, y, z, true))
                 && terrain.isGoal(candidate.getFirst(), target, 1.5)) {
@@ -340,6 +352,7 @@ public final class WalkingGuide {
             else if (terrain.requiresJump(a, b)) acceptedJumps++;
             else if (Math.abs(b.surfaceY() - a.surfaceY()) == .5) acceptedHalfSteps++;
         }
+        if (probing) corridor.crossed();
         route = candidate;
         finalFailures = 0;
         routePolicy = searchPolicy;
@@ -376,7 +389,18 @@ public final class WalkingGuide {
     private Link nearest(List<Position> path, int current, double x, double y, double z, boolean onGround) {
         int nearest = current;
         double best = path.get(current).distanceSquared(x, y, z);
-        for (int i = Math.max(0, current - 4); i < path.size(); i++) {
+        int first = Math.max(0, current - 4), lastJoin = path.size() - 1;
+        for (int i = current; i + 1 < path.size(); i++) {
+            Position a = path.get(i), b = path.get(i + 1);
+            if (Math.max(Math.abs(b.x() - a.x()), Math.abs(b.z() - a.z())) < 3) continue;
+            // A walker already at the lip may first have to turn back for a run-up.
+            // Joining a later overlapping point would skip that part of the instructions.
+            int runway = Math.max(0, i - 3);
+            if (current < runway) lastJoin = runway;
+            else first = Math.max(first, runway);
+            break;
+        }
+        for (int i = first; i <= lastJoin; i++) {
             double d = path.get(i).distanceSquared(x, y, z);
             if (d < best) {
                 nearest = i;
@@ -394,10 +418,11 @@ public final class WalkingGuide {
                 var a = path.get(i);
                 var b = path.get(i + 1);
                 int dx = b.x() - a.x(), dz = b.z() - a.z();
-                if (Math.max(Math.abs(dx), Math.abs(dz)) != 2) continue;
+                int span = Math.max(Math.abs(dx), Math.abs(dz));
+                if (span < 2) continue;
                 double px = x - a.x() - .5, pz = z - a.z() - .5;
-                double along = (px * dx + pz * dz) * .5;
-                if (along >= -.3 && along <= 1.85 && Math.abs(px * dz - pz * dx) <= 1.1
+                double along = (px * dx + pz * dz) / span;
+                if (along >= -.3 && along <= span - .15 && Math.abs(px * dz - pz * dx) <= .55 * span
                         && y >= Math.min(a.surfaceY(), b.surfaceY()) - .1
                         && y <= Math.max(a.surfaceY(), b.surfaceY()) + 1.6) return new Link(i, List.of());
             }
@@ -589,7 +614,13 @@ public final class WalkingGuide {
             visible = List.copyOf(points);
             line = TrailLine.smooth(terrain, visible, jumpMask);
         }
-        if (terrain.inWater(route.get(step))) status = Status.SWIM;
+        boolean sprintJump = false;
+        for (int i = step; connector.isEmpty() && i < Math.min(end - 1, step + 4); i++) {
+            Position a = route.get(i), b = route.get(i + 1);
+            if (Math.max(Math.abs(a.x() - b.x()), Math.abs(a.z() - b.z())) >= 3) sprintJump = true;
+        }
+        if (sprintJump) status = Status.SPRINT_JUMP;
+        else if (terrain.inWater(route.get(step))) status = Status.SWIM;
         else status = reachedLeg ? Status.FOLLOW : Status.PARTIAL;
     }
 }

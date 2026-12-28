@@ -105,6 +105,8 @@ final class RouteSnapshot implements WalkingTerrain.Cells {
     }
 
     @Override public int height(int x, int y, int z) { return sample(x,y,z).height(); }
+    @Override public boolean sprintFloor(int x, int y, int z) { return sample(x,y,z).sprintFloor(); }
+    @Override public boolean uniformFloor(int x, int y, int z) { return sample(x,y,z).uniform(); }
     @Override public Surface material(int x, int y, int z) { return sample(x,y,z).material(); }
     @Override public boolean climbable(int x, int y, int z) { return sample(x,y,z).climb(); }
     @Override public boolean water(int x, int y, int z) { return sample(x,y,z) == Sample.WATER; }
