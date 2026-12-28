@@ -70,6 +70,10 @@ Press **M → Chat** to choose which new MineBounds messages appear. Each catego
 
 **Phrases** lets you block individual words or phrases in public and private chat. Matching ignores capitalization and respects word boundaries. Exiles+ saves your choices in `config/exiles-plus/chat.json`. **Chat display** opens Minecraft’s settings for scale, width, focused and unfocused height, opacity and line spacing. Those display settings apply across servers.
 
+### Equipped enchantments
+
+In **/enchants**, hover over an equipped socket to see its price and right-mouse shortcut. Right-click for one level, or hold until the gold bar fills to buy as many levels as the server allows. Move off the socket before the bar fills to cancel. Left-click opens the usual enchant options.
+
 ### Pickaxe HUD
 
 The pickaxe panel shows your held pickaxe, its skin and the enchantment names and levels the item reports. It follows the pickaxe in your inventory when you switch tools. The enchant icons match the [official wiki](https://minebounds.com/wiki/enchants) and load from the active MineBounds resource pack.

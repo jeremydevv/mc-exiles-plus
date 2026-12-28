@@ -90,7 +90,7 @@ public final class PickaxeReader {
         return SPACES.matcher(value).replaceAll(" ").strip();
     }
 
-    private static String plain(String text) {
+    static String plain(String text) {
         String value = clean(text).toLowerCase(Locale.ROOT);
         var result = new StringBuilder(value.length());
         for (int i = 0; i < value.length(); i++) {
