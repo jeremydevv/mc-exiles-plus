@@ -10,6 +10,12 @@ on:
         description: Full SHA of the reviewed production merge
         required: true
         type: string
+      curseforge:
+        description: Check tags or recover one missing CurseForge file after checking the Files tab
+        required: false
+        default: skip
+        type: choice
+        options: [skip, check, fabric, forge]
   push:
     branches: [main]
 permissions:
@@ -49,6 +55,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/modrinth.py verify
+      - name: Compare recovery builds with the published GitHub release
+        if: steps.gate.outputs.release == 'true' && github.event_name == 'workflow_dispatch' && inputs.curseforge != 'skip'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/curseforge.py verify-recovery
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.gate.outputs.release == 'true'
         with:
@@ -77,7 +88,7 @@ jobs:
       release_digest: ${{ needs.stage.outputs.digest }}
   github-release:
     needs: [stage, smoke]
-    if: needs.stage.outputs.release == 'true'
+    if: needs.stage.outputs.release == 'true' && (github.event_name == 'push' || inputs.curseforge == 'skip')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -101,7 +112,7 @@ jobs:
           EXPECTED_FORGE_SHA512: ${{ needs.stage.outputs.forge_digest }}
   modrinth-release:
     needs: [stage, smoke]
-    if: needs.stage.outputs.release == 'true' && vars.MODRINTH_PUBLISH_ENABLED == 'true'
+    if: needs.stage.outputs.release == 'true' && (github.event_name == 'push' || inputs.curseforge == 'skip') && vars.MODRINTH_PUBLISH_ENABLED == 'true'
     runs-on: ubuntu-24.04
     environment: modrinth
     concurrency: modrinth-${{ github.sha }}
@@ -121,19 +132,30 @@ jobs:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
   curseforge-release:
     needs: [stage, smoke]
-    if: needs.stage.outputs.release == 'true' && github.event_name == 'push'
+    if: >-
+      needs.stage.outputs.release == 'true' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["check","fabric","forge"]'), inputs.curseforge)))
     runs-on: ubuntu-24.04
     environment: curseforge
-    concurrency: curseforge-publication
+    concurrency: ${{ inputs.curseforge == 'forge' && 'forge-curseforge-publication' || 'curseforge-publication' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.curseforge != 'forge'
         with:
           name: player-${{ github.sha }}
           path: build/public-release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: inputs.curseforge == 'forge'
+        with:
+          name: github-forge-${{ github.sha }}
+          path: forge/build/public-release
       - run: python3 -B tools/curseforge.py
         env:
-          EXPECTED_SHA512: ${{ needs.stage.outputs.digest }}
+          EXPECTED_SHA512: ${{ inputs.curseforge == 'forge' && needs.stage.outputs.forge_digest || needs.stage.outputs.digest }}
+          RELEASE_LOADER: ${{ inputs.curseforge == 'forge' && 'forge' || 'fabric' }}
+          CURSEFORGE_RECOVERY: ${{ inputs.curseforge }}
           CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
