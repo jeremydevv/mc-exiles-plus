@@ -61,6 +61,17 @@ class MapWarpMenuTest {
         assertTrue(MapWarpPrices.listedPrice("spawn", List.of("Price: Free", "Locked", "Left-click to warp")).isEmpty());
     }
 
+    @Test void incompleteAndReversePagesCannotEstablishAbsence() {
+        assertFalse(page.complete(true, -1));
+        listing(server, 8, "b", "1,406", "Left-click to warp");
+        assertFalse(page.complete(true, 3));
+        assertFalse(page.complete(false, -1));
+        assertTrue(page.complete(true, -1));
+        assertTrue(page.complete(false, 3));
+        page.add(9, "a", java.util.OptionalLong.empty());
+        assertFalse(page.complete(true, -1));
+    }
+
     @Test void duplicateAndLockedEntriesFailClosed() {
         listing(server, 1, "a", "1,406", "Left-click to warp");
         listing(server, 2, "a", "1,406", "Left-click to warp");

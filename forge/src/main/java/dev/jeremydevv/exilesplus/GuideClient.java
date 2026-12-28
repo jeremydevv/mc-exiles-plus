@@ -1,6 +1,7 @@
 package dev.jeremydevv.exilesplus;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.jeremydevv.exilesplus.browser.MapBrowser;
 import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
@@ -35,6 +36,8 @@ public final class GuideClient extends GuideRuntime {
                 InputConstants.KEY_M, KeyMapping.Category.register(id("general")))));
         RegisterClientReloadListenersEvent.BUS.addListener(event -> event.registerReloadListener(
                 (ResourceManagerReloadListener) manager -> PickaxeCatalog.release()));
+        RegisterClientReloadListenersEvent.BUS.addListener(event -> event.registerReloadListener(
+                (ResourceManagerReloadListener) MapBrowser::reloadWarps));
         AddGuiOverlayLayersEvent.BUS.addListener(event -> event.getLayeredDraw().addBelow(
                 ForgeLayeredDraw.PRE_SLEEP_STACK, id("waypoints"), ForgeLayeredDraw.CROSSHAIR,
                 (graphics, delta) -> module.hud(graphics)));

@@ -11,6 +11,7 @@ import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.InteractionResult;
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.jeremydevv.exilesplus.browser.MapBrowser;
 import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
@@ -35,6 +36,8 @@ public final class GuideClient extends GuideRuntime implements ClientModInitiali
         session = new GuideSession(FabricLoader.getInstance().getGameDir());
         ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 id("enchantment_icons"), (ResourceManagerReloadListener) resources -> PickaxeCatalog.release());
+        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+                id("warp_glyphs"), (ResourceManagerReloadListener) MapBrowser::reloadWarps);
         var openings = LootOpenings.create(session);
         UseItemCallback.EVENT.register(openings::use);
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
