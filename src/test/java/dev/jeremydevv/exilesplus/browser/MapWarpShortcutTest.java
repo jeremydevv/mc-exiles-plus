@@ -35,6 +35,24 @@ class MapWarpShortcutTest {
         assertTrue(MapWarpPrices.listedPrice(List.of("Locked", "Price: 5 gems", "Distance: 170 blocks", "Left-click to warp")).isEmpty());
     }
 
+    @Test void aMineGoalNeverSubstitutesAnotherMineEvenWithAReachableApproach() throws Exception {
+        var grid = new Ground("ground.test.bin", 128, 16, 0, 0);
+        byte[] data = new byte[MapGround.byteLength(grid)];
+        for (int i = 0; i < grid.columns() * grid.rows(); i++) data[3*i] = 127;
+        var ground = MapGround.decode(grid, MapGroundTest.gzip(data));
+        var p = new WikiPoi("waystone:p", "P", "mines", "p", 145, 64, 1, "", "");
+        var q = new WikiPoi("waystone:q", "Q", "mines", "q", 175, 64, 1, "", "");
+        var unlocked = new MapWarpShortcut.Candidate(p, new MapWarp.Offer(OptionalLong.of(15), "p"));
+        var locked = new MapWarpShortcut.Candidate(q, new MapWarp.Offer(OptionalLong.empty(), "q", MapWarp.Status.LOCKED));
+        assertFalse(MapWarp.permits(q, p));
+        assertNull(MapWarpShortcut.choose(ground, List.of(unlocked, locked), q, 1, 1));
+        assertNull(MapWarpShortcut.choose(ground, List.of(unlocked), q, 1, 1));
+        var exact = new MapWarpShortcut.Candidate(q, new MapWarp.Offer(OptionalLong.of(35), "q"));
+        var suggestion = MapWarpShortcut.choose(ground, List.of(unlocked, exact), q, 1, 1);
+        assertEquals(exact, suggestion.candidate());
+        assertEquals(0, suggestion.walkingBlocks());
+    }
+
     @Test void releaseCancelsTheHoldAndCompletionCanOnlyFireOnce() {
         var shortcut = new MapWarpShortcut(null, PoiCatalog.EMPTY, place("goal", 0), 0, 0);
         shortcut.press(100);

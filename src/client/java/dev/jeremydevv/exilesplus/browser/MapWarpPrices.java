@@ -26,7 +26,7 @@ public final class MapWarpPrices {
             "(?:[^\\p{ASCII}\\p{N}]|[> -])*left[- ‑]click to warp[.!]?");
     private static final Pattern FORMATTING = Pattern.compile("(?i)§[0-9a-fk-orx]");
     private static final Pattern CUSTOM_TITLE = Pattern.compile("[\\p{Co}\\p{S}\\p{P}\\s]*");
-    private static final Pattern LOCKED = Pattern.compile("\\b(?:locked|undiscovered|unavailable)\\b");
+    private static final Pattern LOCKED = Pattern.compile("\\b(?:locked|undiscovered)\\b");
     private static final Pattern DISTANCE = Pattern.compile("distance: *" + NUMBER + " blocks?");
     private static final String SMALL_CAPS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ";
 
@@ -74,6 +74,7 @@ public final class MapWarpPrices {
 
     static OptionalLong listedPrice(String key, List<String> lore) {
         // Wardenfall lists an explicit free warp without a distance field.
+        if (blocked(lore) != MapWarp.Status.UNKNOWN) return OptionalLong.empty();
         if ("spawn".equals(key) && lore.stream().map(MapWarpPrices::clean)
                 .anyMatch(line -> WARP_ACTION.matcher(line).matches())) {
             var price = cost(lore);
@@ -82,13 +83,23 @@ public final class MapWarpPrices {
         return listedPrice(lore);
     }
 
+    static MapWarp.Status blocked(List<String> lore) {
+        for (String line : lore) {
+            String label = clean(line);
+            if (label.contains("not unlocked") || label.contains("not activated")
+                    || LOCKED.matcher(label).find()) return MapWarp.Status.LOCKED;
+            if (label.contains("unavailable")) return MapWarp.Status.UNAVAILABLE;
+        }
+        return MapWarp.Status.UNKNOWN;
+    }
+
     private static boolean warpDetails(List<String> lore) {
+        if (blocked(lore) != MapWarp.Status.UNKNOWN) return false;
         boolean distance = false;
         boolean action = false;
         for (String line : lore) {
             String label = clean(line);
-            if (LOCKED.matcher(label).find()
-                    || label.contains("not unlocked") || label.contains("not activated")) return false;
+
             if (DISTANCE.matcher(label).matches()) distance = true;
             if (WARP_ACTION.matcher(label).matches()) action = true;
         }

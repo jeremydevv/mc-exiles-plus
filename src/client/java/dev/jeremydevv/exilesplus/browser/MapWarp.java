@@ -15,8 +15,35 @@ public final class MapWarp {
 
     private MapWarp() { }
 
-    public record Offer(OptionalLong gems, String key) {
-        public boolean direct() { return gems.isPresent(); }
+    public enum Status { PRICED, LOCKED, UNAVAILABLE, NOT_LISTED, UNKNOWN }
+
+    public record Offer(OptionalLong gems, String key, Status status) {
+        public Offer(OptionalLong gems, String key) {
+            this(gems, key, gems.isPresent() ? Status.PRICED : Status.UNKNOWN);
+        }
+
+        public boolean direct() { return status == Status.PRICED && gems.isPresent(); }
+
+        public String blockedReason() {
+            return switch (status) {
+                case LOCKED -> "Locked";
+                case UNAVAILABLE -> "Unavailable";
+                case NOT_LISTED -> "Not listed";
+                case UNKNOWN -> "Unverified";
+                case PRICED -> "";
+            };
+        }
+
+        String warning() {
+            String label = key.length() == 1 ? "Mine " + key.toUpperCase(java.util.Locale.ROOT) : key;
+            return label + " · " + blockedReason();
+        }
+    }
+
+    // A mine is itself a destination. Only non-warp landmarks can use an approach warp.
+    static boolean permits(WikiPoi goal, WikiPoi via) {
+        return goal == null || !(goal.id().startsWith("waystone:") || key(goal) != null
+                || goal.id().startsWith("config:mine-")) || goal.equals(via);
     }
 
     static String key(WikiPoi point) {
@@ -35,7 +62,7 @@ public final class MapWarp {
 
     static Offer offer(WikiPoi point) {
         String key = key(point);
-        return key == null ? null : new Offer(menu.price(key), key);
+        return key == null ? null : menu.offer(key);
     }
 
     static void inspect(Minecraft client, GuideSession session) {
@@ -50,10 +77,14 @@ public final class MapWarp {
     }
 
     static boolean send(Minecraft client, GuideSession session, WikiPoi point, Offer pressed) {
-        if (pressed == null || !pressed.direct() || !pressed.equals(offer(point))
+        if (pressed == null || !pressed.equals(offer(point))
                 || !session.active() || client.player == null || client.level != session.level()
                 || !point.equals(session.repository().view().catalog().get(point.id()))
                 || !(client.gui.screen() instanceof WikiScreen map)) return false;
+        if (!pressed.direct()) {
+            client.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal(pressed.warning()), false);
+            return false;
+        }
         return MapWarpRefresh.start(client, session, map, point, pressed.gems().getAsLong());
     }
 

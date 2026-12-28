@@ -33,7 +33,7 @@ public final class PoiTooltip {
     record WarpPanel(String price, String action) {
         static WarpPanel from(MapWarp.Offer offer, boolean checking) {
             if (offer == null) return null;
-            if (!offer.direct()) return new WarpPanel(checking ? "Checking…" : "Not listed", null);
+            if (!offer.direct()) return new WarpPanel(checking ? "Checking…" : offer.blockedReason(), null);
             long gems = offer.gems().getAsLong();
             String price = gems == 0 ? "Free" : String.format(Locale.ROOT, "%,d gems", gems);
             return new WarpPanel(price, MapWarp.changed(offer) ? "Confirm warp" : "Instant warp");

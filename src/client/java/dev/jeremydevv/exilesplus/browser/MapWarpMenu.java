@@ -20,7 +20,8 @@ import net.minecraft.world.phys.Vec3;
 final class MapWarpMenu {
     private static final Identifier RANK_FONT = Identifier.fromNamespaceAndPath("minebounds", "letter_rank");
     private static final Identifier GLYPH_FONT = Identifier.fromNamespaceAndPath("nexo", "glyphs");
-    private final Map<String, OptionalLong> prices = new HashMap<>();
+    private final Map<String, MapWarp.Offer> offers = new HashMap<>();
+    private boolean complete;
     private ClientLevel level;
     private Vec3 origin;
     private AbstractContainerScreen<?> screen;
@@ -29,10 +30,20 @@ final class MapWarpMenu {
     private int revision = -1;
     private ItemStack[] items = new ItemStack[0];
 
-    OptionalLong price(String key) { return prices.getOrDefault(key, OptionalLong.empty()); }
+    MapWarp.Offer offer(String key) {
+        return offers.getOrDefault(key, new MapWarp.Offer(OptionalLong.empty(), key,
+                complete ? MapWarp.Status.NOT_LISTED : MapWarp.Status.UNKNOWN));
+    }
+
+    void completeVisit() { complete = true; }
+
+    private void clearOffers() {
+        offers.clear();
+        complete = false;
+    }
 
     void clear() {
-        prices.clear();
+        clearOffers();
         refreshing = false;
         level = null;
         origin = null;
@@ -53,7 +64,7 @@ final class MapWarpMenu {
         // Keep the quoted price visible while the map is open, even if the player is settling.
         // A warp click requests a fresh listing and checks the exact amount before spending.
         if (!(client.gui.screen() instanceof WikiScreen) && origin != null && !origin.equals(player.position())) {
-            prices.clear();
+            clearOffers();
             origin = null;
             confirmedPage = false;
         }
@@ -84,7 +95,7 @@ final class MapWarpMenu {
     private void observe(Minecraft client, AbstractContainerScreen<?> current, boolean force) {
         var player = client.player;
         if (!refreshing && origin != null && !origin.equals(player.position())) {
-            prices.clear();
+            clearOffers();
             origin = null;
             confirmedPage = false;
         }
@@ -137,24 +148,24 @@ final class MapWarpMenu {
             var price = MapWarpPrices.listedPrice(key, lines);
             if (rank != null && price.isPresent()) verifiedRankEntry = true;
             // Two different listings for the same destination cannot establish an exact price.
-            page.add(index, key, price);
+            page.add(index, key, price, MapWarpPrices.blocked(lines));
         }
         if (!confirmedPage) {
             if (!namedMenu && !verifiedRankEntry) return;
-            if (page.prices.values().stream().noneMatch(OptionalLong::isPresent)) return;
+            if (page.offers.values().stream().noneMatch(offer -> offer.status() != MapWarp.Status.UNKNOWN)) return;
             confirmedPage = true;
-            if (newVisit) prices.clear();
+            if (newVisit) clearOffers();
             newVisit = false;
         }
-        prices.putAll(page.prices);
+        offers.putAll(page.offers);
     }
 
-    java.util.Set<String> pageKeys() { return java.util.Set.copyOf(liveSlots.prices.keySet()); }
+    java.util.Set<String> pageKeys() { return java.util.Set.copyOf(liveSlots.offers.keySet()); }
 
     private Listings liveSlots = new Listings();
 
     static final class Listings {
-        private final Map<String, OptionalLong> prices = new HashMap<>();
+        private final Map<String, MapWarp.Offer> offers = new HashMap<>();
         private final Map<String, Integer> slots = new HashMap<>();
 
         static boolean serverSlot(Object container, Object inventory) {
@@ -162,12 +173,23 @@ final class MapWarpMenu {
         }
 
         void add(int index, String key, OptionalLong price) {
-            prices.merge(key, price, (a, b) -> OptionalLong.empty());
+            add(index, key, price, MapWarp.Status.UNKNOWN);
+        }
+
+        void add(int index, String key, OptionalLong price, MapWarp.Status blocked) {
+            var offer = price.isPresent() && blocked == MapWarp.Status.UNKNOWN
+                    ? new MapWarp.Offer(price, key) : new MapWarp.Offer(OptionalLong.empty(), key, blocked);
+            offers.merge(key, offer, (a, b) -> new MapWarp.Offer(OptionalLong.empty(), key));
             slots.put(key, index);
         }
 
+        MapWarp.Offer offer(String key) {
+            return offers.getOrDefault(key, new MapWarp.Offer(OptionalLong.empty(), key));
+        }
+
         int exact(String key, long expected) {
-            return expected >= 0 && prices.getOrDefault(key, OptionalLong.empty()).orElse(-1) == expected
+            var offer = offers.get(key);
+            return expected >= 0 && offer != null && offer.direct() && offer.gems().getAsLong() == expected
                     ? slots.get(key) : -1;
         }
     }
@@ -189,7 +211,7 @@ final class MapWarpMenu {
             var lore = stack.get(DataComponents.LORE);
             if (!MapWarpPrices.navigation(stack.getHoverName().getString(),
                     lore == null ? java.util.List.of() : lore.lines().stream().map(Component::getString).toList(), next)) continue;
-            if (result != -1) return -1;
+            if (result != -1) return -2;
             result = slot.index;
         }
         return result;
