@@ -182,7 +182,7 @@ public final class WalkingGuide {
             hadTrail = false;
         }
         destination = goal;
-        boolean swimming = corridor.swimsTo(target);
+        boolean swimming = playerInWater || corridor.swimsTo(target);
         terrain.swimming(swimming);
         onGround |= swimming && playerInWater;
         terrain.beginTick();
@@ -267,7 +267,7 @@ public final class WalkingGuide {
             origin = anchored.getLast();
         } else anchored = List.of();
         searchGoal = corridor.next(origin, target);
-        Position crossing = searchGoal.equals(target) ? null : corridor.crossingProbe(origin, searchGoal);
+        Position crossing = searchGoal.equals(target) ? null : corridor.crossingProbe(origin, searchGoal, target);
         Position bank = crossing == null ? null : terrain.start(crossing.x() + .5, crossing.surfaceY(), crossing.z() + .5);
         probing = bank != null && terrain.valid(bank, bank);
         if (probing) searchGoal = bank;

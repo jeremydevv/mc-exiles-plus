@@ -27,7 +27,8 @@ final class MapTrace {
         this.goal = to;
         this.start = System.nanoTime();
         int target = ground == null ? -1 : ground.index(to.x(), to.z());
-        boolean swimming = target >= 0 && ground.swimsTo(position(to, goalY));
+        boolean wetStart = ground != null && ground.swimsTo(position(from, startY));
+        boolean swimming = wetStart || target >= 0 && ground.swimsTo(position(to, goalY));
         matchingHeight = target >= 0 && Math.abs(ground.height(target) + 1 - goalY) <= 7;
         worker = new FutureTask<>(() -> {
             if (ground == null) return List.of();
@@ -36,7 +37,7 @@ final class MapTrace {
             if (leg == null) return List.of();
             if (leg.equals(end)) return MapRoute.preview(ground, from, to, spawn, swimming, goalY, startY);
             return MapRoute.preview(ground, from, new Point(leg.x() + .5, leg.z() + .5), spawn,
-                    false, leg.surfaceY(), startY);
+                    wetStart, leg.surfaceY(), startY);
         });
         Thread.ofVirtual().name("Exiles+ map route").start(worker);
     }
@@ -63,7 +64,7 @@ final class MapTrace {
         ready = true;
         began = now;
         if (worker.state() == Future.State.SUCCESS) path = worker.resultNow();
-        complete = matchingHeight && !path.isEmpty() && path.getLast().equals(goal);
+        complete = matchingHeight && !path.isEmpty() && path.getFirst().equals(origin) && path.getLast().equals(goal);
         project(view);
     }
 

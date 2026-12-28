@@ -24,10 +24,13 @@ final class MapGround implements SurveyCorridor.Source {
     /** A buried wiki pin may share a map column with an unrelated roof or hillside.
      * Approach from its associated public stop, then leave the descent to loaded blocks. */
     @Override public Position surveyGoal(Position start, Position destination, WikiPoi approach) {
+        int here = index(start.x() + .5, start.z() + .5);
+        boolean swimming = swimsTo(start) || swimsTo(destination);
+        if (here >= 0 && departureCell(here, start.x() + .5, start.z() + .5, start.surfaceY(), swimming) < 0)
+            return null;
         int cell = index(destination.x() + .5, destination.z() + .5);
         if (cell < 0 || height(cell) + 1 - destination.surfaceY() <= 7)
             return destination;
-        int here = index(start.x() + .5, start.z() + .5);
         double remaining = Math.hypot(start.x() - destination.x(), start.z() - destination.z());
         if (here >= 0 && remaining <= 80 && height(here) + 1 - start.surfaceY() > 7) return null;
         if (approach == null) return destination;
@@ -57,7 +60,7 @@ final class MapGround implements SurveyCorridor.Source {
         var turns = MapRoute.estimate(this, new MapRoute.Point(start.x() + .5, start.z() + .5),
                 new MapRoute.Point(goal.x() + .5, goal.z() + .5),
                 spawn == null ? null : new MapRoute.Point(spawn.x(), spawn.z()),
-                avoid.stream().map(p -> new MapRoute.Point(p.x(), p.z())).toList(), swimsTo(goal), goal.surfaceY(), start.surfaceY());
+                avoid.stream().map(p -> new MapRoute.Point(p.x(), p.z())).toList(), swimsTo(start) || swimsTo(goal), goal.surfaceY(), start.surfaceY());
         var cells = new ArrayList<Position>();
         int previous = -1;
         for (var turn : turns) {
@@ -115,6 +118,28 @@ final class MapGround implements SurveyCorridor.Source {
 
     boolean passable(int cell, boolean swimming) {
         return cost(cell) != 0 || (swimming && waterDestination(cell));
+    }
+
+    // The same X/Z can mean a cave floor, bridge deck or rooftop. A displaced
+    // departure is a waypoint for the live guide to join, never an inferred edge.
+    int departureCell(int first, double x, double z, double y, boolean swimming) {
+        if (!Double.isFinite(y)) return first;
+        if (passable(first, swimming) && Math.abs(waypoint(first).surfaceY() - y) <= 7) return first;
+        int best = -1;
+        double bestDistance = 12 * 12;
+        for (int dz = -6; dz <= 6; dz++) for (int dx = -6; dx <= 6; dx++) {
+            int cell = index(x + dx * CELL, z + dz * CELL);
+            if (cell < 0 || !passable(cell, swimming)) continue;
+            double dy = waypoint(cell).surfaceY() - y;
+            if (Math.abs(dy) > 3) continue;
+            double sx = x(cell) - x, sz = z(cell) - z;
+            double distance = sx * sx + sz * sz + dy * dy;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = cell;
+            }
+        }
+        return best;
     }
 
     /** Adjacent cells only. Both sides of a diagonal must also admit the two cardinal steps. */

@@ -106,9 +106,22 @@ class SurveyCorridorTest {
         for (int i = 0; i < 1000 && !corridor.update(-4.5,1,.5,end,null); i++) Thread.sleep(1);
         Position bridge = corridor.next(start,end);
         assertNotEquals(end,bridge);
-        assertEquals(end,corridor.crossingProbe(start,bridge));
+        assertEquals(end,corridor.crossingProbe(start,bridge,end));
         // A failed probe near this location immediately falls back to the bridge.
-        assertNull(corridor.crossingProbe(start,corridor.next(start,end)));
+        assertNull(corridor.crossingProbe(start,corridor.next(start,end),end));
+    }
+
+    @Test void aPartialSurveyCanProbeTheActualPinAcrossAMissingBank() throws Exception {
+        var corridor = new SurveyCorridor();
+        var origin = at(0,0);
+        var end = at(12,0);
+        corridor.source((from, target, spawn, avoid) -> List.of(origin, at(0,12), at(6,12)));
+        awaitPath(corridor,end);
+        var fallback = corridor.next(origin,end);
+        assertNotEquals(end,fallback);
+        assertEquals(end,corridor.crossingProbe(origin,fallback,end));
+        assertNull(corridor.crossingProbe(origin,fallback,end));
+        assertEquals(fallback,corridor.next(origin,end));
     }
 
     @Test void underpassCannotSkipTheFinalApproachOnTheDeckAbove() throws Exception {

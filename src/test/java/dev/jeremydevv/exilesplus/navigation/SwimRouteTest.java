@@ -78,6 +78,19 @@ class SwimRouteTest {
         assertEquals(1, player.y());
     }
 
+    @Test void aSubmergedWalkerCanReturnToADryWaypoint() {
+        var bay = new Bay();
+        var guide = new WalkingGuide(new WalkingTerrain(bay));
+        var target = new WikiPoi("shore", "Shore", "safe", "camp", .5, START.y(), .5, "", "");
+        Position p = PIN;
+        for (int tick = 0; tick < 1000 && guide.status() != WalkingGuide.Status.ARRIVED; tick++) {
+            boolean wet = bay.water(p.x(), p.y(), p.z());
+            guide.tick(target, p.x() + .5, p.y(), .5, !wet, wet);
+            if (guide.visible().size() >= 2) p = guide.visible().get(1);
+        }
+        assertEquals(WalkingGuide.Status.ARRIVED, guide.status());
+    }
+
     @Test void aDetachedSearchRetainsTheOptInAndChecksThePinDepth() {
         var bay = new Bay() {
             @Override public RoutePlanner.Capture<Cells> capture(Position start, Position goal, int horizon) {

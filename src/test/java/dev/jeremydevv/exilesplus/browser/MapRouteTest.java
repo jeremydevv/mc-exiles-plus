@@ -37,6 +37,38 @@ class MapRouteTest {
         assertEquals(end, landing.surveyGoal(far, end, stop));
     }
 
+    @Test void aMineExitJoinsItsOwnFloorOrHandsOffToLocalBlocks() throws IOException {
+        var data = land();
+        var start = new Position(1, 64, 1);
+        var end = new Position(15, 64, 1);
+        int roofCell = 6 * GRID.columns() + 4;
+        data[3 * roofCell] = (byte) 188;
+        var map = MapGround.decode(GRID, gzip(data));
+        var route = map.plan(start, end, null, List.of());
+        assertFalse(route.isEmpty());
+        assertEquals(64, route.getFirst().y());
+        assertNotEquals(start, route.getFirst());
+        assertTrue(route.getFirst().distanceSquared(1.5,64,1.5) <= 144);
+        for (int i = 0; i < GRID.columns() * GRID.rows(); i++) data[3*i] = (byte) 188;
+        var buried = MapGround.decode(GRID, gzip(data));
+        var surfaceGoal = new Position(15,125,1);
+        assertNull(buried.surveyGoal(start, surfaceGoal, null));
+        assertTrue(buried.plan(start, surfaceGoal, null, List.of()).isEmpty());
+    }
+
+    @Test void submergedDepartureCanReachShoreAndReturn() throws IOException {
+        var data = land();
+        for (int row = 0; row < GRID.rows(); row++)
+            for (int col = 7; col <= 9; col++) data[3 * (row * GRID.columns() + col) + 1] = 4;
+        var map = MapGround.decode(GRID, gzip(data));
+        var reef = new Position(11,59,1);
+        var shore = new Position(1,64,1);
+        assertEquals(shore, map.plan(reef,shore,null,List.of()).getLast());
+        assertEquals(map.height(map.index(reef.x(),reef.z())), map.plan(shore,reef,null,List.of()).getLast().y());
+        assertFalse(map.plan(shore, new Position(17,64,1), null, List.of()).stream()
+                .anyMatch(p -> map.waterDestination(map.index(p.x(),p.z()))));
+    }
+
     @Test void bothDirectionsChooseTheContinuousRoadAndMatchTheFullTreeCost() throws IOException {
         var grid = new Ground("ground.test.bin", 96, 32, 0, 0);
         var data = new byte[MapGround.byteLength(grid)];

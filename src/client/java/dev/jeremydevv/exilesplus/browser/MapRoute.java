@@ -108,6 +108,12 @@ final class MapRoute {
         int first = map.index(start.x, start.z), last = map.index(goal.x, goal.z);
         if (first < 0 || last < 0 || Thread.currentThread().isInterrupted()) return List.of();
         swimming &= map.waterDestination(first) || map.waterDestination(last);
+        int departureCell = map.departureCell(first, start.x, start.z, startY, swimming);
+        if (departureCell < 0) return List.of();
+        if (departureCell != first) {
+            first = departureCell;
+            start = new Point(map.x(first), map.z(first));
+        }
         if (!Double.isFinite(goalY) || swimming && map.waterDestination(last)) goalY = Double.NaN;
         boolean matches = Double.isNaN(goalY) || Math.abs(map.height(last) + 1 - goalY) <= 7;
         if (first == last && matches && map.passable(first, swimming)) return List.of(start, goal);
@@ -177,6 +183,7 @@ final class MapRoute {
                 if (!tree.reached(cell)) continue;
                 double dx = map.x(cell) - start.x, dz = map.z(cell) - start.z;
                 double dy = Double.isFinite(startY) ? map.height(cell) + 1 - startY : 0;
+                if (Math.abs(dy) > 7) continue;
                 double distance = dx * dx + dy * dy + dz * dz;
                 if (distance <= 12 * 12 && distance < best) {
                     best = distance;
@@ -454,6 +461,17 @@ final class MapRoute {
             int width = map.grid.columns();
             int end = reached(last) && matches ? last : approach(map, last, goal, goalY);
             if (end == first) return List.of();
+            if ((end != last || !matches) && Double.isFinite(goalY)) {
+                double startHeight = Math.abs(map.height(first) + 1 - goalY);
+                double endHeight = Math.abs(map.height(end) + 1 - goalY);
+                double before = Math.hypot(Math.hypot(start.x - goal.x, start.z - goal.z), startHeight);
+                double after = Math.hypot(Math.hypot(map.x(end) - goal.x, map.z(end) - goal.z), endHeight);
+                // Near the pin, a disconnected ledge can yield a tiny survey segment
+                // pointed sideways. Hand it to local collision routing if it gains
+                // less than one sample in both distance and elevation.
+                if (before <= 64 && before - after < MapGround.CELL && startHeight - endHeight < MapGround.CELL)
+                    return List.of();
+            }
             int join = commonAncestor(first, end, width);
             var path = new ArrayList<Point>();
             path.add(start);
