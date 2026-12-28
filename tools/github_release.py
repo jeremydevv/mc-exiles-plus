@@ -53,13 +53,21 @@ def publish(fabric, forge):
         require(digest == os.environ[variable] == hashlib.sha512(data).hexdigest(), "Artifact digest mismatch")
         expected[jar.name] = (jar, len(data), "sha256:" + hashlib.sha256(data).hexdigest())
     require(len(expected) == 2, "Expected distinct Fabric and Forge files")
-    body = metadata["changelog"].split("\n### Installation\n", 1)[0].rstrip()
-    body = body.removeprefix(f"## Exiles+ {number} for Fabric").lstrip()
+
+    def player_notes(details, loader):
+        heading = f"## Exiles+ {number} for {loader}\n"
+        notes, section, installation = details["changelog"].partition("\n### Installation\n")
+        require(notes.startswith(heading) and section and installation.strip()
+                and notes[len(heading):].strip(), "Missing release notes or installation instructions")
+        return notes[len(heading):].strip()
+
+    body = player_notes(metadata, "Fabric")
+    require(body == player_notes(forge[1], "Minecraft Forge"), "Loader change lists differ")
     body += ("\n\n### Installation\n\nChoose **one** client JAR for Minecraft Java 26.4 or 26.4.1. "
              "Remove the previous Exiles+ JAR from your mods folder before updating.\n\n"
              f"- **Fabric** · `{fabric[0].name}` requires Fabric Loader 0.20.1 or later and the matching Fabric API.\n"
              f"- **Forge** · `{forge[0].name}` uses Forge 67.0.8 for 26.4 or 68.0.2 for 26.4.1.")
-    fields = dict(tag_name=tag, target_commitish=sha, name=metadata["name"], body=body, prerelease=not stable)
+    fields = dict(tag_name=tag, target_commitish=sha, name=f"Exiles+ {number}", body=body, prerelease=not stable)
 
     def verify_release(release, allow_partial=False):
         require(all(release[key] == value for key, value in fields.items()), "Conflicting GitHub release metadata")

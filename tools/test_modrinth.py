@@ -88,6 +88,7 @@ class ReleaseTest(unittest.TestCase):
 
     def test_publish_retry_and_conflict(self):
         jar, metadata, digest = modrinth.artifact(self.source)
+        self.assertEqual(metadata["name"], "Exiles+ 0.2.1 (Fabric)")
         project = dict(id="nCnT51Bp", title="Exiles+", project_type="mod")
         remote = dict(metadata, project_id=project["id"],
                       files=[dict(primary=True, hashes=dict(sha512=digest))])

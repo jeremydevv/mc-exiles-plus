@@ -57,12 +57,22 @@ class Publication(unittest.TestCase):
             self.releases[0]["assets"].append(dict(name=jar.name, size=len(data), state="uploaded",
                 digest="sha256:" + hashlib.sha256(data).hexdigest()))
 
-    def publish(self):
-        metadata = dict(name="Exiles+ 1.2.3", version_number="1.2.3", version_type="release",
+    def publish(self, forge_changes="- Changes"):
+        metadata = dict(name="Exiles+ 1.2.3 (Fabric)", version_number="1.2.3", version_type="release",
                         game_versions=["26.4", "26.4.1"],
                         changelog="## Exiles+ 1.2.3 for Fabric\n\n- Changes\n\n### Installation\n\nFabric only")
+        forge = dict(metadata, loaders=["forge"], name="Exiles+ 1.2.3 (Forge)",
+                     changelog=f"## Exiles+ 1.2.3 for Minecraft Forge\n\n{forge_changes}\n\n### Installation\n\nForge only")
         github_release.publish((self.jar, dict(metadata, loaders=["fabric"]), self.digest),
-                               (self.forge, dict(metadata, loaders=["forge"]), self.forge_digest))
+                               (self.forge, forge, self.forge_digest))
+
+    def test_different_change_lists_are_rejected_before_tagging(self):
+        with self.assertRaisesRegex(SystemExit, "change lists differ"):
+            self.publish("- Different")
+        self.assertEqual(self.calls, [])
+        with self.assertRaisesRegex(SystemExit, "Missing release notes"):
+            self.publish("")
+        self.assertEqual(self.calls, [])
 
     def test_resume_partial_draft(self):
         self.publish()
@@ -103,6 +113,7 @@ class Publication(unittest.TestCase):
         self.publish()
         self.assertEqual(self.calls, ["git/refs", "releases", "upload", "releases/1"])
         self.assertFalse(self.latest["draft"])
+        self.assertEqual(self.latest["name"], "Exiles+ 1.2.3")
         self.assertEqual(len(self.latest["assets"]), 2)
         for jar in (self.jar, self.forge):
             self.assertIn(jar.name, self.latest["body"])

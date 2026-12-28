@@ -22,6 +22,10 @@ Exiles+ is a client-side Minecraft mod for **MineBounds Exiles** that helps new 
 
 ## Play on Minecraft Java 26.4 and 26.4.1
 
+[Download the latest release](https://github.com/jeremydevv/mc-exiles-plus/releases/latest) and choose **one** file for your loader. Remove your previous Exiles+ JAR before placing the new one in the same profile’s `mods` folder.
+
+### Fabric
+
 1. Install [Fabric Loader](https://fabricmc.net/use/installer/) 0.20.1 or later for **26.4** or **26.4.1**. Use the launcher’s Java 25 runtime.
 2. Put **one** copy of the matching Exiles+ JAR and [Fabric API](https://modrinth.com/mod/fabric-api/versions?l=fabric) in the profile’s `mods` directory. Use the API for your Minecraft version. The startup checks use 0.169.4+26.4 and 0.170.1+26.4.1.
 3. [Mod Menu](https://modrinth.com/mod/modmenu/versions?l=fabric) is optional. It adds **Mods → Exiles+ → Configure**. Both maps work with the normal Minecraft renderer.
@@ -29,7 +33,7 @@ Exiles+ is a client-side Minecraft mod for **MineBounds Exiles** that helps new 
 
 ### Minecraft Forge
 
-Use Forge 67.0.8 on Minecraft 26.4 or Forge 68.0.2 on Minecraft 26.4.1, with Java 25. Put only the Forge edition of Exiles+ in the client profile’s `mods` folder. The Forge edition uses Forge directly. [CurseForge project](https://www.curseforge.com/minecraft/mc-mods/exiles-plus)
+Use Forge 67.0.8 on Minecraft 26.4 or Forge 68.0.2 on Minecraft 26.4.1, with Java 25. Put only the Forge edition of Exiles+ in the client profile’s `mods` folder. Fabric API is only needed for the Fabric edition. [CurseForge project](https://www.curseforge.com/minecraft/mc-mods/exiles-plus)
 
 ### Navigate
 
