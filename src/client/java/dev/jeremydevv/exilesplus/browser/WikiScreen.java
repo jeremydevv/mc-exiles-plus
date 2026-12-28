@@ -1,5 +1,6 @@
 package dev.jeremydevv.exilesplus.browser;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.jeremydevv.exilesplus.GuideSession;
 import dev.jeremydevv.exilesplus.browser.MapRoute.Point;
 import dev.jeremydevv.exilesplus.browser.MapSelection.Pin;
@@ -39,6 +40,9 @@ final class WikiScreen extends Screen {
     private Object facts;
     private MapTrace trace;
     private MapWarp.Offer rightPress;
+    private MapWarpShortcut shortcut;
+    private long choiceStarted, offeredAt;
+    private boolean submitted;
     private final PoiAutocomplete autocomplete = new PoiAutocomplete();
     private PoiSearch.Results results;
     private EditBox search;
@@ -168,7 +172,7 @@ final class WikiScreen extends Screen {
     @Override public void tick() {
         super.tick();
         if (trace != null) {
-            if (trace.finished(System.nanoTime()) || !session.active()) leaveTo(null);
+            tickPreview();
             return;
         }
         locate.active = session.active();
@@ -196,6 +200,52 @@ final class WikiScreen extends Screen {
                 && y < 45 + autocomplete.height();
     }
 
+    private void tickPreview() {
+        if (!session.active() || minecraft.player == null || !chosen.equals(session.destination())) {
+            leaveTo(null);
+            return;
+        }
+        long now = System.nanoTime();
+        if (submitted) {
+            if (!MapWarp.checking()) leaveTo(null);
+            return;
+        }
+        if (shortcut == null && !MapWarp.checking()) {
+            shortcut = new MapWarpShortcut(ground, catalog, chosen, minecraft.player.getX(), minecraft.player.getZ());
+        }
+        var suggestion = currentOffer();
+        if (suggestion != null) {
+            if (offeredAt == 0) offeredAt = now;
+            if (!minecraft.isWindowActive() || minecraft.gui.overlay() != null
+                    || !InputConstants.isKeyDown(InputConstants.KEY_R)) shortcut.release();
+            if (shortcut.confirm(now)) {
+                var via = suggestion.candidate();
+                submitted = MapWarp.send(minecraft, session, via.mine(), via.offer());
+                if (!submitted) leaveTo(null);
+                return;
+            }
+            if (now - offeredAt < 6_000_000_000L || shortcut.holding()) return;
+        } else {
+            if (shortcut != null) shortcut.release();
+            if ((shortcut == null || !shortcut.ready()) && now - choiceStarted < 8_000_000_000L) return;
+        }
+        if (trace.finished(now)) leaveTo(null);
+    }
+
+    boolean acceptWarpClick(WikiPoi via) {
+        if (!submitted) return true;
+        if (!session.active() || !chosen.equals(session.destination()) || session.combatSeconds() > 0) return false;
+        session.continueWalkAfterWarp(minecraft, chosen, via);
+        return true;
+    }
+
+    private MapWarpShortcut.Suggestion currentOffer() {
+        var suggestion = shortcut == null ? null : shortcut.suggestion();
+        if (suggestion == null || submitted || session.combatSeconds() > 0) return null;
+        var via = suggestion.candidate();
+        return via.offer().equals(MapWarp.offer(via.mine())) ? suggestion : null;
+    }
+
     private void choose(WikiPoi point) {
         if (point == null || !session.active() || minecraft.player == null) return;
         boolean stop = GuideActions.isSelected(session.destination(), point);
@@ -203,6 +253,7 @@ final class WikiScreen extends Screen {
         if (stop) { leaveTo(null); return; }
         MapBrowser.notify(MapBrowser.Event.CHOICE);
         chosen = point;
+        choiceStarted = System.nanoTime();
         var player = minecraft.player;
         var spawn = SurveyCorridor.spawn(catalog);
         trace = new MapTrace(ground, new Point(player.getX(), player.getZ()), new Point(point.x(), point.z()),
@@ -311,6 +362,8 @@ final class WikiScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent e) {
         if (trace != null) {
             if (e.isEscape()) leaveTo(null);
+            else if (e.key() == InputConstants.KEY_R && !e.repeat() && currentOffer() != null)
+                shortcut.press(System.nanoTime());
             return true;
         }
         if (parent == null && !search.isFocused()) {
@@ -332,9 +385,18 @@ final class WikiScreen extends Screen {
         return super.keyPressed(e);
     }
 
+    @Override public boolean keyReleased(KeyEvent event) {
+        if (trace != null && event.key() == InputConstants.KEY_R && shortcut != null) {
+            shortcut.release();
+            return true;
+        }
+        return super.keyReleased(event);
+    }
+
     @Override public void onClose() { leaveTo(trace == null ? parent : null); }
 
     private void leaveTo(Screen next) {
+        if (shortcut != null) shortcut.cancel();
         MapWarpRefresh.leaving(this, next);
         minecraft.gui.setScreen(next);
     }
@@ -345,7 +407,11 @@ final class WikiScreen extends Screen {
 
     @Override public void removed() {
         MapWarpRefresh.removed(this);
-        if (trace != null) trace.cancel();
+        if (shortcut != null) shortcut.release();
+        if (!MapWarpRefresh.busy()) {
+            if (trace != null) trace.cancel();
+            if (shortcut != null) shortcut.cancel();
+        }
         super.removed();
     }
 
@@ -516,7 +582,17 @@ final class WikiScreen extends Screen {
         g.outline(x-size,y-size,2*size+1,2*size+1,0xc0ffdf7a);
         pin(g, new Pin(chosen,x,y,false,true,7),true);
         edge(g, goal, GOLD);
-        caption(g, trace.caption() + " · " + PoiNames.display(chosen), width - 7);
+        var suggestion = currentOffer();
+        if (suggestion != null) {
+            var via = suggestion.candidate();
+            String label = PoiNames.display(via.mine()) + " · " + via.offer().gems().getAsLong() + " gems";
+            String walk = "Then walk ~" + suggestion.walkingBlocks() + " blocks";
+            int x0 = Math.max(4, (width - Math.max(font.width(label), font.width(walk)) - 16) / 2);
+            g.fill(x0, height - 58, width - x0, height - 32, PANEL);
+            g.centeredText(font, font.plainSubstrByWidth(label, width - 2*x0 - 6), width / 2, height - 54, GOLD);
+            g.centeredText(font, walk, width / 2, height - 43, BLUE);
+            caption(g, shortcut.holding() ? "Keep holding R to warp" : "Hold R to warp · Esc to walk", width - 7);
+        } else caption(g, submitted ? "Checking warp price" : trace.caption() + " · " + PoiNames.display(chosen), width - 7);
     }
 
     private void edge(GuiGraphicsExtractor g, MapViewport.Marker m, int color) {

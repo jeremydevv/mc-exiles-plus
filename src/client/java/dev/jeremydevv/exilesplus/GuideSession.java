@@ -63,6 +63,14 @@ public final class GuideSession implements AutoCloseable {
     private String address;
     private boolean minebounds;
     private String selected;
+    private record WarpWalk(WikiPoi goal, WikiPoi via, net.minecraft.client.multiplayer.ClientPacketListener connection,
+                            long expires) { }
+    private WarpWalk warpWalk;
+
+    public void continueWalkAfterWarp(Minecraft client, WikiPoi goal, WikiPoi via) {
+        if (goal.equals(destination()) && client.player != null)
+            warpWalk = new WarpWalk(goal, via, client.player.connection, System.nanoTime() + 15_000_000_000L);
+    }
     private long attackPress;
     private long miningPress;
 
@@ -131,6 +139,7 @@ public final class GuideSession implements AutoCloseable {
         return poi != null ? poi : collectibles.point(selected);
     }
     public void stop() {
+        warpWalk = null;
         selected = null;
         journey.stop();
     }
@@ -144,6 +153,7 @@ public final class GuideSession implements AutoCloseable {
         if (!active() || p == null || !collectibles.matches(p.getUUID())
                 || !journey.start(region, type, p.getX(), p.getY(), p.getZ())) return false;
         selected = null;
+        warpWalk = null;
         return true;
     }
 
@@ -165,6 +175,7 @@ public final class GuideSession implements AutoCloseable {
 
     public boolean select(WikiPoi point) {
         if (!active() || point == null || !(point.equals(repository.view().catalog().get(point.id())) || point.equals(collectibles.point(point.id())))) return false;
+        warpWalk = null;
         // An explicit destination takes priority over passive marker filters.
         journey.stop();
         selected = point.id();
@@ -190,10 +201,13 @@ public final class GuideSession implements AutoCloseable {
             combatHud.reset(attackPress);
             combatPlayer = fighter;
         }
+        if (warpWalk != null && (client.getConnection() != warpWalk.connection || !minebounds
+                || System.nanoTime() >= warpWalk.expires || client.player != null && !client.player.isAlive())) warpWalk = null;
         if (level != current || current != null && !collectibles.matches(client.player.getUUID())) {
             if (level != null) millennium.update(mineTimers.millenniumOpening());
             level = current;
-            stop();
+            selected = null;
+            journey.stop();
             observer.reset();
             mineTimers.clear();
             mineObservations.reset();
@@ -205,6 +219,11 @@ public final class GuideSession implements AutoCloseable {
         }
         collectibles.player(current == null ? null : client.player.getUUID());
         if (!active()) return;
+        if (warpWalk != null && warpWalk.via.distanceSquared(client.player.getX(), client.player.getY(), client.player.getZ()) <= 16 * 16) {
+            var goal = warpWalk.goal;
+            warpWalk = null;
+            if (selected == null && !journey.active()) select(goal);
+        }
         if (fighter == null || client.gui.screen() != null || client.gui.overlay() != null
                 || !client.isWindowActive() || !client.mouseHandler.isMouseGrabbed()) {
             combatHud.reset(attackPress);
