@@ -29,7 +29,18 @@ public final class PoiTooltip {
 
     record Line(String label, String value, int rightWidth, int color, int labelColor, int y,
                 boolean heading, String image, boolean block) { }
-    record Card(String icon, int width, int height, List<Line> lines) { }
+    record WarpPanel(String price, String action) {
+        static WarpPanel from(MapWarp.Offer offer, boolean checking) {
+            if (offer == null) return null;
+            if (!offer.direct()) return new WarpPanel(checking ? "Checking…" : "Not listed", null);
+            long gems = offer.gems().getAsLong();
+            String price = gems == 0 ? "Free" : String.format(Locale.ROOT, "%,d gems", gems);
+            return new WarpPanel(price, MapWarp.changed(offer) ? "Warp at new price" : "Instant warp");
+        }
+
+        int height() { return action == null ? 17 : 36; }
+    }
+    record Card(String icon, int width, int height, List<Line> lines, WarpPanel warp) { }
     record Anchor(int x, int y, int width, float scale) { }
 
     public void clear() { hovered = null; card = null; pages = 0; expanded = null; }
@@ -121,7 +132,8 @@ public final class PoiTooltip {
         add(lines, a, width - 13, PoiNames.display(point), metres < 0 ? "" : metres + " m", 12, WHITE, GOLD, false);
         String xyz = Math.round(point.x()) + "  " + Math.round(point.y()) + "  " + Math.round(point.z());
         add(lines, a, width, point.type(), xyz, 25, MUTED, SILVER, false);
-        int y = 38;
+        var panel = connected && !hud ? WarpPanel.from(warp, checking) : null;
+        int y = 38 + (panel == null ? 0 : panel.height());
         for (var mob : info.mobs()) {
             String name = mob.name();
             int count = name.indexOf("× ");
@@ -143,7 +155,7 @@ public final class PoiTooltip {
             } else {
                 boolean blocks = info.title().equals("Blocks");
                 int spacing = blocks ? 16 : ROW_HEIGHT;
-                int limit = Math.max(1, Math.min(12, (height - y - 48 - (warp == null ? 0 : 34)) / spacing));
+                int limit = Math.max(1, Math.min(12, (height - y - 48) / spacing));
                 if (capacity == 0) page = matchPage(info.items(), query, limit);
                 capacity = limit;
                 pages = Math.ceilDiv(size, limit);
@@ -161,20 +173,13 @@ public final class PoiTooltip {
             }
         }
         if (!hud) {
-            if (connected && warp != null) {
-                String cost = warp.gems().isPresent() ? String.format(Locale.ROOT, "%,d gems", warp.gems().getAsLong())
-                        : MapWarp.checking() ? "Checking…" : "Not listed";
-                add(lines, a, width, "Warp price", cost, y + 2, SILVER, MINT, false);
-                if (warp.direct()) add(lines, a, width, MapWarp.changed(warp) ? "Warp at new price" : "Instant warp", "Right-click", y + 15, BLUE, SILVER, true);
-                y += 28;
-            }
             String action = !connected ? "Join MineBounds to guide" : selected ? "Stop path" : "Path";
             String paging = pages > 1 ? "Shift + scroll  " + (page + 1) + "/" + pages
                     : drops && point.id().equals(expanded) ? "Right-click to hide" : "";
             add(lines, a, width, action, paging, y + 4, selected ? CORAL : GOLD, MUTED, true);
             y += 17;
         }
-        return new Card(point.icon(), width, y + 1, List.copyOf(lines));
+        return new Card(point.icon(), width, y + 1, List.copyOf(lines), panel);
     }
 
     static int matchPage(List<Row> rows, String query, int size) {
@@ -208,6 +213,7 @@ public final class PoiTooltip {
         a.fill(2, 2, w - 2, 31, 0xff262e32);
         a.fill(2, 2, 4, 31, GOLD);
         a.poi(card.icon, 8, 8, 1);
+        if (card.warp != null) paintWarp(a, w, card.warp);
         for (var line : card.lines) {
             if (line.heading) a.fill(3, line.y - 7, w - 3, line.y + 6, 0xff283035);
             int left = line.y == 12 ? 21 : 8;
@@ -219,5 +225,33 @@ public final class PoiTooltip {
             a.text(line.label, left, line.y, line.labelColor);
             if (line.rightWidth > 0) a.text(line.value, w - 8 - line.rightWidth, line.y, line.color);
         }
+    }
+
+    private static void paintWarp(MenuArt art, int width, WarpPanel panel) {
+        int top = 32, bottom = top + panel.height(), right = width - 9;
+        art.fill(3, top, width - 3, bottom, 0xff172b2c);
+        art.fill(3, top, 5, bottom, 0xff72bba9);
+        art.fill(5, bottom - 1, width - 3, bottom, 0xff34504d);
+        int priceY = top + 8;
+        int priceX = right - art.width(panel.price);
+        boolean priced = panel.action != null;
+        if (priced) MenuIcon.GEM.draw(art, priceX - 9, priceY, 1, MINT);
+        art.text(art.fit("Warp price", priceX - (priced ? 26 : 14)), 10, priceY, SILVER);
+        art.text(panel.price, priceX, priceY, priced ? MINT : MUTED);
+        if (!priced) return;
+
+        int actionY = top + 25;
+        int keyLeft = right - art.width("Right-click") - 17;
+        art.fill(keyLeft, actionY - 7, right + 2, actionY + 7, 0xff344143);
+        art.fill(keyLeft, actionY + 6, right + 2, actionY + 7, 0xff61706f);
+        // Pixel mouse with a bright right button and a dark split between buttons.
+        int x = keyLeft + 3, y = actionY - 5;
+        art.fill(x + 1, y, x + 8, y + 11, SILVER);
+        art.fill(x, y + 2, x + 9, y + 9, SILVER);
+        art.fill(x + 1, y + 1, x + 8, y + 9, 0xff253035);
+        art.fill(x + 5, y + 1, x + 8, y + 5, GOLD);
+        art.fill(x + 1, y + 5, x + 8, y + 6, SILVER);
+        art.text("Right-click", keyLeft + 15, actionY, WHITE);
+        art.text(art.fit(panel.action, keyLeft - 14), 10, actionY, WHITE);
     }
 }
