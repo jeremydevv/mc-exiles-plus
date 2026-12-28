@@ -46,6 +46,10 @@ public abstract class GuideRuntime {
         return current != null && current.dismissTurbo(client);
     }
 
+    public static boolean confirmInventoryPickups() {
+        return session != null && session.settings().ghostCursorFix() && onMineBounds();
+    }
+
     public static boolean onMineBounds() {
         var server = Minecraft.getInstance().getCurrentServer();
         return server != null && GuideSession.accepts(server.ip);
