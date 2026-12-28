@@ -17,6 +17,8 @@ auction/AuctionCanvas
 auction/AuctionDeepPanel
 auction/AuctionDeepSearch
 auction/AuctionLayout
+auction/AuctionNavigation
+auction/AuctionPageCache
 auction/AuctionSale
 auction/AuctionScreen
 auction/AuctionSearch

@@ -45,6 +45,44 @@ class AuctionDeepSearchTest {
     }
 
     @Test
+    void emptyQueryLoadsMissingPagesWithoutRetainingListingsAsMatches() {
+        var scan = new AuctionDeepSearch.Scan();
+        scan.attach(page(1, 10, "500"));
+        scan.start(" ");
+        assertEquals("Visited 1/3 pages", scan.status);
+        assertEquals(action(10), scan.next(2000).orElseThrow());
+        scan.attach(page(2, 11, "500"));
+        assertEquals(action(11), scan.next(2500).orElseThrow());
+        scan.attach(page(3, 12, "500"));
+        assertFalse(scan.busy());
+        assertEquals("Visited 3/3 pages", scan.status);
+        assertTrue(scan.matches.isEmpty());
+        assertTrue(scan.next(3000).isEmpty());
+    }
+
+    @Test
+    void localQueryFindsAllCachedPagesAndGoChecksFreshPrice() {
+        var scan = new AuctionDeepSearch.Scan();
+        scan.attach(page(1, 10, "400"));
+        scan.attach(page(2, 11, "500"));
+        scan.attach(page(3, 12, "400"));
+        var pages = scan.pages.pages(scan.context, scan.total, System.nanoTime() / 1_000_000);
+        var local = AuctionDeepSearch.Scan.localResults(pages, "400");
+        assertEquals(List.of(1, 1, 3, 3), local.stream().map(AuctionDeepSearch.Result::page).toList());
+        assertTrue(scan.matches.isEmpty());
+        assertTrue(scan.next(2000).isEmpty());
+        assertTrue(scan.go(local.getFirst()));
+        assertEquals(action(1012), scan.next(2000).orElseThrow());
+        scan.attach(page(2, 13, "500"));
+        assertEquals(action(1013), scan.next(2500).orElseThrow());
+        scan.attach(page(1, 14, "401"));
+        assertTrue(scan.status.contains("changed"));
+        scan.pages.clear();
+        assertFalse(scan.go(local.getFirst()));
+        assertFalse(scan.busy());
+    }
+
+    @Test
     void traversesLargePageCountsAndUsesLatestServerTotal() {
         var scan = new AuctionDeepSearch.Scan();
         assertTrue(scan.attach(page(1, 500, 10, "500")));
@@ -60,7 +98,7 @@ class AuctionDeepSearchTest {
     }
 
     @Test
-    void startingFromLastPageRewindsWithFreshCallbacksBeforeScanning() {
+    void startingFromLastPageScansBackwardsWithoutRepeatingPages() {
         var scan = new AuctionDeepSearch.Scan();
         assertTrue(scan.attach(page(3, 12, "500")));
         scan.start("diamond");
@@ -68,11 +106,6 @@ class AuctionDeepSearchTest {
         assertTrue(scan.attach(page(2, 13, "500")));
         assertEquals(action(1013), scan.next(3500).orElseThrow());
         assertTrue(scan.attach(page(1, 14, "500")));
-        assertEquals(2, scan.matches.size());
-        assertEquals(action(14), scan.next(5000).orElseThrow());
-        assertTrue(scan.attach(page(2, 15, "500")));
-        assertEquals(action(15), scan.next(6500).orElseThrow());
-        assertTrue(scan.attach(page(3, 16, "500")));
         assertEquals(6, scan.matches.size());
         assertFalse(scan.busy());
         assertTrue(scan.next(8000).isEmpty());
@@ -88,12 +121,49 @@ class AuctionDeepSearchTest {
         assertTrue(scan.next(3999).isEmpty());
         assertFalse(scan.attach(page(3, 11, "2,000")));
         assertTrue(scan.attach(page(2, 11, "2,000")));
-        assertTrue(scan.next(3499).isEmpty());
-        assertEquals(action(11), scan.next(3500).orElseThrow());
+        assertTrue(scan.next(2499).isEmpty());
+        assertEquals(action(11), scan.next(2500).orElseThrow());
         assertTrue(scan.attach(page(3, 12, "2,000")));
         assertFalse(scan.busy());
         assertEquals(6, scan.matches.size());
         assertTrue(scan.next(6000).isEmpty());
+    }
+
+    @Test
+    void reusesRecentPagesAcrossScreensAndChecksLivePriceOnReturn() {
+        var cache = new AuctionPageCache();
+        var first = new AuctionDeepSearch.Scan(cache);
+        first.attach(page(1, 10, "500"));
+        first.attach(page(2, 11, "500"));
+        var scan = new AuctionDeepSearch.Scan(cache);
+        scan.attach(page(3, 12, "500"));
+        scan.start("diamond");
+        assertEquals(6, scan.matches.size());
+        assertFalse(scan.busy());
+        assertTrue(scan.next(2000).isEmpty());
+        scan.go(scan.matches.values().iterator().next());
+        assertEquals(action(1012), scan.next(2000).orElseThrow());
+        scan.attach(page(2, 13, "500"));
+        assertEquals(action(1013), scan.next(2500).orElseThrow());
+        scan.attach(page(1, 14, "501"));
+        assertTrue(scan.status.contains("changed"));
+    }
+
+    @Test
+    void skipsCachedPagesWithAnExplicitNumberedLink() {
+        var scan = new AuctionDeepSearch.Scan();
+        scan.attach(page(2, 11, "500"));
+        var first = page(1, 10, "500");
+        scan.attach(new AuctionCanvas(first.tabs(), first.controls(), first.entries(),
+                List.of(button("Page 3", 77)), first.page(), first.heading(), first.note(),
+                first.actions(), first.review()));
+        scan.start("diamond");
+        assertEquals(4, scan.matches.size());
+        assertEquals(action(77), scan.next(2000).orElseThrow());
+        assertFalse(scan.attach(page(2, 12, "500")));
+        assertTrue(scan.attach(page(3, 13, "500")));
+        assertEquals(6, scan.matches.size());
+        assertFalse(scan.busy());
     }
 
     @Test

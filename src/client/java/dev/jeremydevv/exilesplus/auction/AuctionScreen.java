@@ -92,7 +92,7 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         AuctionScreen old = predecessor instanceof AuctionScreen other ? other : null;
         // Transport adapters are created per packet. The listener identifies the game connection.
         AuctionSpread prior = old != null && old.server == server ? old.spread : null;
-        spread = AuctionSpread.attach(board, prior, now());
+        spread = AuctionSpread.attach(board, prior, now(), AuctionPageCache.forConnection(server));
         if (spread != null && prior != null)
             suggestions.inheritDismissal(old.suggestions);
         if (spread != null && spread == prior) {
@@ -239,10 +239,10 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         if (actionTime != 0) return;
         AuctionBrowse.tick(this);
         boolean sorting = AuctionBrowse.busy(this);
-        if (!AuctionSearch.expired(this)) search.ifPresent(field -> field.setEditable(!sorting));
-        if (!sorting) deep.tick();
+        if (!sorting && !AuctionSearch.busy(this)) deep.tick();
         boolean deepBusy = deep.open() || AuctionDeepSearch.busy(this) || AuctionDeepSearch.pending(this);
         if (spread != null && !sorting && !deepBusy) {
+            if (!AuctionSearch.busy(this) && spread.refresh(now())) refreshView();
             spread.resolveSelection().ifPresent(click -> runAction(Optional.of(click)));
             if (actionTime == 0 && (!AuctionSearch.busy(this) || spread.waiting())) {
                 var field = search.orElse(null);
@@ -250,7 +250,10 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
                         .ifPresent(click -> transport.sendCustomAction(click.id(), click.payload()));
             }
         }
-        if (!sorting && !deepBusy && (spread == null || !spread.waiting())) AuctionSearch.tick(this);
+        if (!AuctionSearch.expired(this)) {
+            search.ifPresent(field -> field.setEditable(!sorting && (spread == null || !spread.busy())));
+        }
+        if (!sorting && !deepBusy && (spread == null || !spread.busy())) AuctionSearch.tick(this);
         if (deepToggle != null) {
             boolean open = deep.open();
             String label = open ? "Browse" : "Deep search";
@@ -280,14 +283,16 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         if (spread == null) {
             if (entry.click() != null) runAction(Optional.of(entry.click()));
         } else if (!AuctionSearch.busy(this) && !AuctionBrowse.busy(this) && !deep.open()
+                && !AuctionDeepSearch.pending(this) && !AuctionDeepSearch.busy(this)
                 && (!spread.busy() || spread.waiting())) {
-            spread.select(entry);
+            spread.select(entry, now());
+            if (spread.busy()) search.ifPresent(field -> field.setEditable(false));
             spread.resolveSelection().ifPresent(click -> runAction(Optional.of(click)));
         }
     }
 
     @Override public void runAction(Optional<ClickEvent> event) {
-        if (actionTime != 0 || AuctionBrowse.busy(this) || spread != null && (spread.waiting() || spread.expired()) || AuctionSearch.busy(this) || AuctionDeepSearch.pending(this) || AuctionDeepSearch.busy(this)) return;
+        if (actionTime != 0 || AuctionBrowse.busy(this) || spread != null && spread.busy() || AuctionSearch.busy(this) || AuctionDeepSearch.pending(this) || AuctionDeepSearch.busy(this)) return;
         AuctionDeepSearch.cancel(this);
         AuctionSearch.cancel(this);
         AuctionBrowse.manual(this, event);
@@ -414,9 +419,16 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
     private AuctionButton spreadButton(int direction) {
         var b = new AuctionButton(font, new CommonButtonData(Component.literal(direction < 0 ? "‹" : "›"),
                 Optional.of(Component.literal(direction < 0 ? "Previous listings" : "Next listings")), 22), 22,
-                AuctionButton.Kind.CONTROL, () -> spread.turn(direction));
+                AuctionButton.Kind.CONTROL, () -> turnSpread(direction));
         b.active = spread.canTurn(direction);
         return b;
+    }
+
+    private void turnSpread(int direction) {
+        if (actionTime != 0 || AuctionSearch.busy(this) || AuctionBrowse.busy(this) || deep.open()
+                || AuctionDeepSearch.busy(this) || AuctionDeepSearch.pending(this)) return;
+        if (spread.turn(direction, now())) refreshView();
+        if (spread.busy()) search.ifPresent(field -> field.setEditable(false));
     }
 
     private boolean previous(AuctionCanvas.Entry entry) {
@@ -441,7 +453,7 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         }
         if (spread != null && vertical != 0) {
             long current = now();
-            if (current - lastWheel > 220 && !spread.busy()) spread.turn(vertical < 0 ? 1 : -1);
+            if (current - lastWheel > 220 && !spread.busy()) turnSpread(vertical < 0 ? 1 : -1);
             lastWheel = current;
             return true;
         }

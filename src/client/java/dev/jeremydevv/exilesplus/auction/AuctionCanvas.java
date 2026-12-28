@@ -171,7 +171,8 @@ public record AuctionCanvas(List<Entry> tabs, List<Entry> controls, List<Entry> 
             } else {
                 String hint = label(hover);
                 Component name = AuctionText.display(title).isBlank() ? Component.literal(hint) : title;
-                var target = hint.toUpperCase(Locale.ROOT).endsWith(" PAGE") ? pagination : controls;
+                var target = (hint.toUpperCase(Locale.ROOT).endsWith(" PAGE") || AuctionNavigation.numbered(hint))
+                        ? pagination : controls;
                 if (confirmation && offset > 48) target = buttons;
                 if ((glyph == 0xe00c || glyph == 0xe00d) && click != null && !controls.isEmpty()
                         && hint.equalsIgnoreCase("SEARCH AND FILTER")
