@@ -40,7 +40,7 @@ public final class MapWarp {
         }
     }
 
-    // A mine is itself a destination. Only non-warp landmarks can use an approach warp.
+    // Direct warps always retain the exact mine. Nearby shortcuts require a separate confirmation.
     static boolean permits(WikiPoi goal, WikiPoi via) {
         return goal == null || !(goal.id().startsWith("waystone:") || key(goal) != null
                 || goal.id().startsWith("config:mine-")) || goal.equals(via);
@@ -77,6 +77,11 @@ public final class MapWarp {
     }
 
     static boolean send(Minecraft client, GuideSession session, WikiPoi point, Offer pressed) {
+        return send(client, session, point, pressed, null);
+    }
+
+    static boolean send(Minecraft client, GuideSession session, WikiPoi point, Offer pressed,
+                        MapWarpShortcut.Suggestion confirmed) {
         if (pressed == null || !pressed.equals(offer(point))
                 || !session.active() || client.player == null || client.level != session.level()
                 || !point.equals(session.repository().view().catalog().get(point.id()))
@@ -85,7 +90,8 @@ public final class MapWarp {
             client.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal(pressed.warning()), false);
             return false;
         }
-        return MapWarpRefresh.start(client, session, map, point, pressed.gems().getAsLong());
+        if (confirmed != null && !confirmed.valid(session.destination(), point, pressed)) return false;
+        return MapWarpRefresh.start(client, session, map, point, pressed.gems().getAsLong(), confirmed);
     }
 
     static void request(Minecraft client) {

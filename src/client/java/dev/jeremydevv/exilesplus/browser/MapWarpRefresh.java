@@ -29,6 +29,7 @@ final class MapWarpRefresh {
     private final Set<Set<String>> pages = new HashSet<>();
     private WikiPoi destination;
     private long expected;
+    private MapWarpShortcut.Suggestion confirmed;
     private AbstractContainerScreen<?> view;
     private Set<String> turningFrom;
     private boolean abandoned, restoring, clicked;
@@ -52,18 +53,21 @@ final class MapWarpRefresh {
         focus = map.getFocused();
     }
 
-    static boolean start(Minecraft client, GuideSession session, WikiScreen map, WikiPoi destination, long expected) {
+    static boolean start(Minecraft client, GuideSession session, WikiScreen map, WikiPoi destination, long expected,
+                         MapWarpShortcut.Suggestion confirmed) {
         if (!session.active() || client.level != session.level() || client.player == null || client.gameMode == null
                 || client.gui.screen() != map || client.gui.overlay() != null) return false;
         if (current != null && current.map == map && !current.abandoned && !current.clicked) {
             if (destination == null || current.destination != null) return false;
             current.destination = destination;
             current.expected = expected;
+            current.confirmed = confirmed;
             return true;
         }
         if (client.player.containerMenu != client.player.inventoryMenu || !client.player.inventoryMenu.getCarried().isEmpty()) return false;
         if (current != null) current.drop();
         current = new MapWarpRefresh(client, map, destination, expected);
+        current.confirmed = confirmed;
         MapWarp.menu.beginRefresh();
         MapWarp.request(client);
         return true;
@@ -181,7 +185,7 @@ final class MapWarpRefresh {
                 return;
             }
             if (!view.getMenu().getCarried().isEmpty()) { finish(true); return; }
-            if (!dispatch(slot, () -> map.acceptWarpClick(destination), index -> {
+            if (!dispatch(slot, () -> map.acceptWarpClick(destination, confirmed), index -> {
                 clicked = true;
                 MapBrowser.notify(MapBrowser.Event.WARP_ACTION);
                 turnDeadline = now + 2_000_000_000L;

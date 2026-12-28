@@ -54,7 +54,7 @@ public final class MapBrowser {
         var client = Minecraft.getInstance();
         var map = new WikiScreen(parent, session, point);
         client.gui.setScreen(map);
-        MapWarpRefresh.start(client, session, map, null, -1);
+        MapWarpRefresh.start(client, session, map, null, -1, null);
         notify(Event.OPEN);
         if (parent == null) notify(Event.SHORTCUT);
     }
