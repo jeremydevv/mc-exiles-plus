@@ -160,6 +160,7 @@ pickaxe/EquippedUpgradeScreen
 pickaxe/PickaxeCatalog
 pickaxe/PickaxeReader
 pickaxe/ShardBalance
+pickaxe/ShardWallet
 pickaxe/UpgradeHint
 pickaxe/UpgradeRequest
 poi/CollectibleJourney

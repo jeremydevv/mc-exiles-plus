@@ -31,7 +31,7 @@ public final class ShardBalance {
     }
 
     record Amount(String display, long low, long high) {}
-    private static final String NUMBER = "((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,18})(?:\\.[0-9]{1,3})?[KMBT]?)";
+    static final String NUMBER = "((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,18})(?:\\.[0-9]{1,3})?[KMBT]?)";
     private static final Pattern CURRENCY_FONT = Pattern.compile("hud_text_plain_h6_am[0-9]+");
     private static final Pattern HUD_NUMBER = Pattern.compile(NUMBER, Pattern.CASE_INSENSITIVE);
     private static final Pattern LABEL = Pattern.compile(
@@ -52,6 +52,8 @@ public final class ShardBalance {
     private static final Pattern DECORATION = Pattern.compile("§[0-9a-fk-orx]|[\\p{Cf}\\p{Co}]", Pattern.CASE_INSENSITIVE);
     private final Map<PickaxeReader.Enchantment, Upgrade> quotes = new HashMap<>();
     private Amount amount;
+    private ShardWallet wallet = new ShardWallet();
+    private Amount live;
     private Amount lastMenu;
     private long observedAt;
 
@@ -59,9 +61,30 @@ public final class ShardBalance {
     public boolean exact() { return amount != null && amount.low() == amount.high(); }
 
     public void reset() {
+        wallet = new ShardWallet();
+        clearReadings();
+    }
+
+    public void clearReadings() {
+        live = null;
         amount = null;
         lastMenu = null;
         quotes.clear();
+    }
+
+    public boolean request(long now) {
+        if (live == null) useLastMenu(now);
+        return amount == null && wallet.request(now);
+    }
+
+    public void manualRequest(long now) {
+        wallet.manualRequest(now);
+    }
+
+    public boolean receive(Component message, String playerName, long now) {
+        boolean hide = wallet.receive(message.getString(), playerName, now);
+        if (live == null) useLastMenu(now);
+        return hide;
     }
 
     public void poll(Minecraft client) {
@@ -75,7 +98,8 @@ public final class ShardBalance {
             Amount next = parse(bar.getName());
             if (next == null) continue;
             if (found != null && !found.equals(next)) {
-                reset();
+                clearReadings();
+                useLastMenu(System.nanoTime());
                 return;
             }
             found = next;
@@ -93,7 +117,8 @@ public final class ShardBalance {
                     }
                     if (next == null) continue;
                     if (found != null && !found.equals(next)) {
-                        reset();
+                        clearReadings();
+                        useLastMenu(System.nanoTime());
                         return;
                     }
                     found = next;
@@ -102,6 +127,7 @@ public final class ShardBalance {
         }
         if (found != null) {
             lastMenu = null;
+            live = found;
             update(found);
             return;
         }
@@ -114,6 +140,7 @@ public final class ShardBalance {
     }
 
     void observeMenu(Amount found, long now) {
+        live = found;
         if (found != null) {
             lastMenu = found;
             observedAt = now;
@@ -124,8 +151,10 @@ public final class ShardBalance {
     }
 
     private void useLastMenu(long now) {
-        Amount found = null;
-        if (lastMenu != null && now - observedAt < 30_000_000_000L) {
+        live = null;
+        Amount found = wallet.recent(now);
+        if (lastMenu != null && now - observedAt < ShardWallet.FRESHNESS
+                && (found == null || wallet.olderThan(observedAt))) {
             found = new Amount("Last: " + lastMenu.display(), lastMenu.low(), lastMenu.high());
         } else {
             lastMenu = null;
@@ -147,7 +176,7 @@ public final class ShardBalance {
                 Amount next = parse(line);
                 if (next == null) continue;
                 if (found != null && !found.equals(next)) {
-                    reset();
+                    clearReadings();
                     return null;
                 }
                 found = next;
@@ -162,7 +191,10 @@ public final class ShardBalance {
         quotes.clear();
     }
 
-    void observe(Component line) { update(parse(line)); }
+    void observe(Component line) {
+        live = parse(line);
+        update(live);
+    }
 
     static Amount parse(Component line) {
         String raw = line.getString();
@@ -236,7 +268,7 @@ public final class ShardBalance {
         return amount(values[1]);
     }
 
-    private static Amount amount(String value) {
+    static Amount amount(String value) {
         String digits = value.replace(",", "").toUpperCase(Locale.ROOT);
         int exponent = switch (digits.charAt(digits.length() - 1)) {
             case 'K' -> 3;
