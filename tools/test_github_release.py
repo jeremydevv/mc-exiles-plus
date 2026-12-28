@@ -15,12 +15,15 @@ class Publication(unittest.TestCase):
         self.jar = Path(folder.name, "exiles-plus-1.2.3.jar")
         self.jar.write_bytes(b"player")
         self.digest = hashlib.sha512(b"player").hexdigest()
+        self.forge = Path(folder.name, "exiles-plus-forge-1.2.3.jar")
+        self.forge.write_bytes(b"forge")
+        self.forge_digest = hashlib.sha512(b"forge").hexdigest()
         self.sha = "a" * 40
         self.tags, self.releases, self.latest = [], [], None
         self.calls = []
         for mock in [
             patch.dict(os.environ, GITHUB_SHA=self.sha, EXPECTED_SHA512=self.digest,
-                       GITHUB_REPOSITORY="owner/repo"),
+                       GITHUB_REPOSITORY="owner/repo", EXPECTED_FORGE_SHA512=self.forge_digest),
             patch.object(github_release, "api", self.api),
             patch.object(github_release.subprocess, "run", self.upload),
         ]:
@@ -45,19 +48,67 @@ class Publication(unittest.TestCase):
 
     def upload(self, args, check):
         self.calls.append("upload")
-        self.assertEqual(args[3:5], ["v1.2.3", str(self.jar)])
-        self.releases[0]["assets"].append(dict(name=self.jar.name, size=6, state="uploaded",
-            digest="sha256:" + hashlib.sha256(b"player").hexdigest()))
+        self.assertEqual(args[3], "v1.2.3")
+        self.assertNotIn("--clobber", args)
+        for filename in args[4:args.index("--repo")]:
+            jar = Path(filename)
+            self.assertIn(jar, (self.jar, self.forge))
+            data = jar.read_bytes()
+            self.releases[0]["assets"].append(dict(name=jar.name, size=len(data), state="uploaded",
+                digest="sha256:" + hashlib.sha256(data).hexdigest()))
 
     def publish(self):
-        github_release.publish(self.jar, dict(name="Exiles+ 1.2.3", version_number="1.2.3",
-                               version_type="release", changelog="Changes"), self.digest)
+        metadata = dict(name="Exiles+ 1.2.3", version_number="1.2.3", version_type="release",
+                        game_versions=["26.4", "26.4.1"],
+                        changelog="## Exiles+ 1.2.3 for Fabric\n\n- Changes\n\n### Installation\n\nFabric only")
+        github_release.publish((self.jar, dict(metadata, loaders=["fabric"]), self.digest),
+                               (self.forge, dict(metadata, loaders=["forge"]), self.forge_digest))
+
+    def test_resume_partial_draft(self):
+        self.publish()
+        self.releases[0]["draft"] = True
+        self.releases[0]["assets"].pop()
+        self.calls.clear()
+        self.publish()
+        self.assertEqual(self.calls, ["upload", "releases/1"])
+        self.assertEqual({a["name"] for a in self.latest["assets"]}, {self.jar.name, self.forge.name})
+
+    def test_incomplete_published_release_is_not_changed(self):
+        self.publish()
+        self.releases[0]["assets"].pop()
+        self.calls.clear()
+        with self.assertRaisesRegex(SystemExit, "Incomplete"):
+            self.publish()
+        self.assertEqual(self.calls, [])
+
+    def test_wrong_forge_bytes(self):
+        self.forge.write_bytes(b"changed")
+        with self.assertRaisesRegex(SystemExit, "digest"):
+            self.publish()
+        self.assertEqual(self.calls, [])
+
+    def test_unexpected_and_duplicate_assets(self):
+        self.publish()
+        assets = self.releases[0]["assets"]
+        self.calls.clear()
+        for extra in (assets[0], dict(assets[0], name="wrong.jar")):
+            assets.append(extra)
+            with self.assertRaisesRegex(SystemExit, "Unexpected"):
+                self.publish()
+            assets.pop()
+        self.assertEqual(self.calls, [])
 
     def test_retry(self):
         self.publish()
         self.publish()
         self.assertEqual(self.calls, ["git/refs", "releases", "upload", "releases/1"])
         self.assertFalse(self.latest["draft"])
+        self.assertEqual(len(self.latest["assets"]), 2)
+        for jar in (self.jar, self.forge):
+            self.assertIn(jar.name, self.latest["body"])
+        self.assertEqual(1, self.latest["body"].count("### Installation"))
+        self.assertNotIn("Fabric only", self.latest["body"])
+        self.assertNotIn("for Fabric", self.latest["body"])
 
     def test_resume_draft(self):
         self.publish()

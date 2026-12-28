@@ -4,7 +4,7 @@
 
 # <img src="branding/modrinth-icon.webp" width="36" height="36" alt=""> Exiles+
 
-Exiles+ is a client-side Minecraft mod for **MineBounds Exiles** that helps new players navigate the world. Find your way from spawn, see which mines are open and track your contracts while you play. [Download on Modrinth](https://modrinth.com/mod/exilesplus/versions) · [View the gallery](https://modrinth.com/mod/exilesplus/gallery)
+Exiles+ is a client-side Minecraft mod for **MineBounds Exiles** that helps new players navigate the world. Find your way from spawn, see which mines are open and track your contracts while you play. [Download on GitHub](https://github.com/jeremydevv/mc-exiles-plus/releases/latest) · [Modrinth](https://modrinth.com/mod/exilesplus/versions) · [Gallery](https://modrinth.com/mod/exilesplus/gallery)
 
 <p align="center">
   <a href="https://modrinth.com/mod/exilesplus"><img src="https://img.shields.io/badge/Modrinth-Exiles%2B-1bd96a?logo=modrinth&amp;logoColor=white" alt="Exiles+ on Modrinth"></a>
@@ -119,7 +119,7 @@ Echo and Shimmer are optional widgets. An Echo shift announcement starts a four-
 
 ### Updates and network access
 
-Exiles+ fetches public map and wiki content from MineBounds. The update checker queries Modrinth for compatible releases by Minecraft version and Fabric loader. Automatic checks start on. Auto-install starts off. Use **M → Updates** to change these preferences. On supported installations, an explicitly requested or opted-in update is verified and applied when the game closes. Update downloads come from Modrinth.
+Exiles+ fetches public map and wiki content from MineBounds. The update checker queries Modrinth for releases matching your Minecraft version and mod loader. Automatic checks start on. Auto-install starts off. Use **M → Updates** to change these preferences. On supported installations, an explicitly requested or opted-in update is verified and applied when the game closes. Update downloads come from Modrinth.
 
 ## Build and compatibility
 
@@ -129,7 +129,9 @@ Use Java 25 and run:
 ./tools/stage-public-release
 ```
 
-The release task tests and inspects the single player JAR it names in `build/public-release/`. On Windows use `gradlew.bat stagePublicRelease`. Each badge shows the latest GitHub Actions result on main for its Minecraft version. After the repository becomes public, both hosted checks launch the player JAR with Java 25, Fabric Loader 0.20.1 and the matching Fabric API.
+This tests and inspects the Fabric JAR in `build/public-release/`. Use `./tools/stage-public-release --forge` for the Forge JAR in `forge/build/public-release/`. On Windows use `gradlew.bat stagePublicRelease` or `gradlew.bat -p forge stagePublicRelease`.
+
+Each [GitHub release](https://github.com/jeremydevv/mc-exiles-plus/releases/latest) from 0.3.0 includes both editions. Install **one** Exiles+ JAR per client profile. CI launches the same verified build of each edition on Minecraft Java 26.4 and 26.4.1.
 
 ## Contribute
 

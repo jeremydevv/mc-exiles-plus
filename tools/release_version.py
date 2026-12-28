@@ -38,9 +38,23 @@ def next_version(source, entries):
 
 
 def notes(number, entries):
-    body = "".join(f"- {note}\n" for _, note in entries)
-    return {Path("releases") / folder / f"{number}.md": f"## Exiles+ {number}{suffix}\n\n{body}"
-            for folder, suffix in [("", ""), ("forge", " for Minecraft Forge")]}
+    sections = []
+    for kind, title in [("major", "Breaking changes"), ("minor", "What's new"), ("patch", "Fixes")]:
+        lines = [f"- {note}" for category, note in entries if category == kind]
+        if lines:
+            sections.append(f"### {title}\n\n" + "\n".join(lines))
+    body = "\n\n".join(sections)
+    install = {
+        "": "Use Fabric Loader 0.20.1 or later and the matching Fabric API on Minecraft Java 26.4 or 26.4.1.",
+        "forge": "Use Forge 67.0.8 on Minecraft Java 26.4 or Forge 68.0.2 on 26.4.1.",
+    }
+    return {
+        Path("releases") / folder / f"{number}.md": (
+            f"## Exiles+ {number} for {loader}\n\n{body}\n\n### Installation\n\n"
+            f"{install[folder]} Install only one edition of Exiles+ per client profile.\n"
+        )
+        for folder, loader in [("", "Fabric"), ("forge", "Minecraft Forge")]
+    }
 
 
 def prepare():

@@ -205,7 +205,10 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["verify"]:
         jar, _, digest = artifact(source)
         confirm_accepted_jar(jar)
+        forge, _, forge_digest = artifact(source, "forge")
+        confirm_accepted_jar(forge, "forge")
         output("digest", digest)
+        output("forge_digest", forge_digest)
     elif sys.argv[1:] == ["publish"]:
         publish(*artifact(source))
     else:

@@ -10,4 +10,4 @@ Use GitHub as the source of truth. For each new feature or bug, open its issue, 
 
 Run `./tools/stage-public-release` on the current head or `gradlew.bat stagePublicRelease` on Windows. Review new player classes and changed resources before updating the release allowlists. Keep feature-use telemetry out of player builds and review new outbound requests. See [Build and compatibility](README.md#build-and-compatibility).
 
-The Release workflow attaches the verified player JAR to GitHub Releases. Modrinth uses its main-only GitHub environment. Keep publishing credentials and review clips private.
+The Release workflow attaches both reviewed player JARs to GitHub Releases. Keep both SHA-256 values in the production PR. Modrinth uses its main-only GitHub environment. Keep publishing credentials and review clips private.
