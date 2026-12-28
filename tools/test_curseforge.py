@@ -7,15 +7,19 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import curseforge
 
 
 @patch.dict(os.environ, GITHUB_EVENT_NAME="push", CURSEFORGE_RECOVERY="", RELEASE_LOADER="fabric")
 class CurseForgeTest(unittest.TestCase):
-    versions = [dict(name=name, id=i) for i, name in enumerate(
-        ["Client", "Fabric", "Forge", "26.4", "26.4.1"], 1)]
+    types = [dict(name="Minecraft 26.4", slug="minecraft-26-4", id=41)]
+    versions = [
+        dict(name="Client", id=1), dict(name="Fabric", id=2), dict(name="Forge", id=3),
+        dict(name="26.4", id=4, gameVersionTypeID=41),
+        dict(name="26.4.1", id=5, gameVersionTypeID=41),
+    ]
 
     @staticmethod
     def release(loader):
@@ -24,18 +28,18 @@ class CurseForgeTest(unittest.TestCase):
 
     def test_loader_metadata(self):
         for loader, loader_id in [("forge", 3), ("fabric", 2)]:
-            data = curseforge.metadata(self.release(loader), self.versions)
+            data = curseforge.metadata(self.release(loader), self.versions, 41)
             self.assertEqual(data["gameVersions"], [1, loader_id, 4, 5])
             self.assertEqual(data["displayName"], f"Exiles+ 0.3.0 ({loader.title()})")
             self.assertEqual(data.get("relations", {}).get("projects", []),
                              [{"slug": "fabric-api", "type": "requiredDependency"}] if loader == "fabric" else [])
 
     def test_missing_ambiguous_or_invalid_version(self):
-        for versions in (self.versions[:-1], self.versions + [dict(name="26.4", id=44)],
-                         self.versions[:-1] + [dict(name="26.4.1", id=i) for i in (0, False, -1)],
-                         self.versions[:-1] + [dict(name="26.4.1", id=4)]):
+        for versions in (self.versions[:-1], self.versions + [dict(name="26.4", id=44, gameVersionTypeID=41)],
+                         self.versions[:-1] + [dict(name="26.4.1", id=i, gameVersionTypeID=41) for i in (0, False, -1)],
+                         self.versions[:-1] + [dict(name="26.4.1", id=4, gameVersionTypeID=41)]):
             with self.assertRaises(SystemExit):
-                curseforge.metadata(self.release("fabric"), versions)
+                curseforge.metadata(self.release("fabric"), versions, 41)
 
     @patch.dict(os.environ, CURSEFORGE_TOKEN="fixture-credential", EXPECTED_SHA512="verified")
     @patch("curseforge.subprocess.run")
@@ -43,11 +47,14 @@ class CurseForgeTest(unittest.TestCase):
     def test_verify_versions_before_single_upload(self, artifact, run):
         artifact.return_value = Path("build/public-release/file.jar"), self.release("fabric"), "verified"
         run.side_effect = [
+            subprocess.CompletedProcess([], 0, json.dumps(self.types).encode() + b"\n200"),
             subprocess.CompletedProcess([], 0, json.dumps(self.versions).encode() + b"\n200"),
             subprocess.CompletedProcess([], 0, b'{"id":41}\n201')]
         with patch.object(Path, "read_text", return_value="fixture"):
             curseforge.main()
-        get, post = run.call_args_list
+        types, get, post = run.call_args_list
+        self.assertEqual(types.args[0][-1], "https://minecraft.curseforge.com/api/game/version-types")
+        self.assertNotIn("--form", types.args[0])
         self.assertEqual(get.args[0][-1], "https://minecraft.curseforge.com/api/game/versions")
         self.assertNotIn("--form", get.args[0])
         self.assertEqual(post.args[0][-1], "https://minecraft.curseforge.com/api/projects/1910773/upload-file")
@@ -79,48 +86,83 @@ class CurseForgeTest(unittest.TestCase):
         request.assert_not_called()
 
     def test_same_label_in_another_group(self):
-        versions = self.versions[:3] + [
+        versions = self.versions + [
             dict(name="26.4", id=17, gameVersionTypeID=400),
-            dict(name="26.4", id=4, gameVersionTypeID=41),
-            dict(name="26.4.1", id=5, gameVersionTypeID=41),
+            dict(name="26.4.1", id=7, gameVersionTypeID=400),
         ]
         for order in (versions, list(reversed(versions))):
-            self.assertEqual(curseforge.metadata(self.release("forge"), order)["gameVersions"], [1, 3, 4, 5])
+            self.assertEqual(curseforge.metadata(self.release("forge"), order, 41)["gameVersions"], [1, 3, 4, 5])
+        conflict = dict(name="26.4", id=9, gameVersionTypeID=41)
         with self.assertRaises(SystemExit):
-            curseforge.metadata(self.release("forge"), versions + [dict(name="26.4.1", id=7, gameVersionTypeID=400)])
-        with self.assertRaises(SystemExit):
-            curseforge.metadata(self.release("forge"), versions + [dict(name="26.4", id=7, gameVersionTypeID=41)])
+            curseforge.metadata(self.release("forge"), versions + [conflict], 41)
+
+    def test_duplicate_release_pairs_in_live_catalog(self):
+        # The 0.3.0 read-only check returned three 26.4 and two 26.4.1 records.
+        types = [dict(name="Minecraft 26.4", slug="minecraft-26-4", id=90730),
+                 dict(name="Addons", slug="addons", id=615)]
+        versions = self.versions[:3] + [
+            dict(name="26.4", id=17534, gameVersionTypeID=615),
+            dict(name="26.4", id=17552, gameVersionTypeID=90730),
+            dict(name="26.4", id=17557, gameVersionTypeID=1),
+            dict(name="26.4.1", id=17636, gameVersionTypeId=90730),
+            dict(name="26.4.1", id=17662, gameVersionTypeID=1),
+        ]
+        for loader, loader_id in (("fabric", 2), ("forge", 3)):
+            for rows in (versions, list(reversed(versions))):
+                result = curseforge.metadata(self.release(loader), rows, curseforge.minecraft_group(types))
+                self.assertEqual(result["gameVersions"], [1, loader_id, 17552, 17636])
+
+    def test_missing_minecraft_version_never_uses_another_group(self):
+        for group in (1, 615, None, "41", False):
+            wrong = dict(name="26.4.1", id=7, gameVersionTypeID=group)
+            with self.assertRaises(SystemExit):
+                curseforge.metadata(self.release("fabric"), self.versions[:-1] + [wrong], 41)
+
+    @patch.dict(os.environ, CURSEFORGE_TOKEN="fixture", EXPECTED_SHA512="verified")
+    @patch("curseforge.request")
+    @patch("curseforge.artifact")
+    def test_ambiguous_or_invalid_group_stops_before_submission(self, artifact, request):
+        artifact.return_value = Path("file.jar"), self.release("fabric"), "verified"
+        row = self.types[0]
+        for types in (None, [], [row, dict(row, id=88)], [dict(row, id=True)], [dict(row, id=-1)],
+                      [dict(row, name="Minecraft 26.40")], [dict(row, slug="minecraft-26-4-snapshot")]):
+            request.reset_mock()
+            request.return_value = types
+            with patch.object(Path, "read_text", return_value="fixture"), self.assertRaises(SystemExit):
+                curseforge.main()
+            request.assert_called_once_with("fixture", "/game/version-types")
 
     def test_exact_release_labels_only(self):
-        versions = self.versions[:3] + [dict(name="Minecraft 26.4 ", id=4), self.versions[4]]
-        self.assertEqual(curseforge.metadata(self.release("fabric"), versions)["gameVersions"], [1, 2, 4, 5])
+        versions = self.versions[:3] + [dict(name="Minecraft 26.4 ", id=4, gameVersionTypeID=41), self.versions[4]]
+        self.assertEqual(curseforge.metadata(self.release("fabric"), versions, 41)["gameVersions"], [1, 2, 4, 5])
         for name in ("26.40", "26.4 Pre-Release 1", "26.4-snapshot", "26.4.0", "26.4.1", None):
             versions[3]["name"] = name
             with self.assertRaises(SystemExit):
-                curseforge.metadata(self.release("fabric"), versions)
+                curseforge.metadata(self.release("fabric"), versions, 41)
 
     @patch("curseforge.request")
     @patch("curseforge.artifact")
     def test_read_only_catalog_and_explicit_recovery(self, artifact, request):
         artifact.return_value = (Path("file.jar"), self.release("fabric"), "digest")
-        request.return_value = self.versions + [dict(name="private-response", id=123)]
+        request.side_effect = [self.types, self.versions + [dict(name="private-response", id=123)]]
         with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch", CURSEFORGE_TOKEN="fixture",
                         EXPECTED_SHA512="digest", CURSEFORGE_RECOVERY="check"), \
                 patch.object(Path, "read_text", return_value="fixture"), redirect_stdout(io.StringIO()) as log:
             curseforge.main()
-            request.assert_called_once_with("fixture", "/game/versions")
+            self.assertEqual(request.call_args_list, [
+                call("fixture", "/game/version-types"), call("fixture", "/game/versions")])
             self.assertNotIn("private-response", log.getvalue())
             self.assertNotIn("fixture", log.getvalue())
             self.assertIn("Verified forge tags", log.getvalue())
             for bad in ("", "skip", "forge", "arbitrary"):
                 with patch.dict(os.environ, CURSEFORGE_RECOVERY=bad), self.assertRaises(SystemExit):
                     curseforge.main()
-            request.assert_called_once()
+            self.assertEqual(request.call_count, 2)
             request.reset_mock()
-            request.side_effect = [self.versions, {"id": 44}]
+            request.side_effect = [self.types, self.versions, {"id": 44}]
             with patch.dict(os.environ, CURSEFORGE_RECOVERY="fabric"):
                 curseforge.main()
-            self.assertEqual(request.call_count, 2)
+            self.assertEqual(request.call_count, 3)
             self.assertEqual(request.call_args.kwargs["data"]["gameVersions"], [1, 2, 4, 5])
 
     @patch("curseforge.subprocess.run")
