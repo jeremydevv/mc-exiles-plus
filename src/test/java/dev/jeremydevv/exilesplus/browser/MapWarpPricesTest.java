@@ -6,13 +6,80 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MapWarpPricesTest {
+    private static MapWarpPrices.Glyphs glyphs(int offset) {
+        return MapWarpPrices.Glyphs.read(new java.io.StringReader(tableJson(offset)));
+    }
+
+    private static String tableJson(int offset) {
+        String first = ranks(0xA7C1 + offset);
+        String second = ranks(0xA8F2 + offset);
+        return """
+                {"providers":[
+                {"file":"minebounds:ranks/prison_ranks.png","chars":["%s"]},
+                {"file":"minebounds:ranks/prison_ranks.png","chars":["%s"]},
+                {"file":"minebounds:gui/warps/mine_warps_gui.png","chars":["%c"]},
+                {"file":"minebounds:gui/warps/special_warps_gui.png","chars":["%c"]},
+                {"file":"minebounds:gui/sprites/hud/locator_bar_dot/deadlands.png","chars":["%c"]},
+                {"file":"minebounds:gui/sprites/hud/locator_bar_dot/delves.png","chars":["%c"]},
+                {"file":"minebounds:gui/sprites/hud/locator_bar_dot/echo.png","chars":["%c"]},
+                {"file":"minebounds:gui/sprites/hud/locator_bar_dot/spawn.png","chars":["%c"]}]}
+                """.formatted(first, second, 0xA991 + offset, 0xA992 + offset, 0xA91C + offset,
+                        0xA91D + offset, 0xA91E + offset, 0xA91F + offset);
+    }
+
+    private static String ranks(int first) {
+        var result = new StringBuilder();
+        for (int i = 0; i < 26; i++) result.append((char) (first + i));
+        return result.toString();
+    }
+
+    @Test void reloadReadsTheCurrentPackStackEvenWithTheSameManager() {
+        var stack = new java.util.ArrayList<net.minecraft.server.packs.resources.Resource>();
+        var type = net.minecraft.server.packs.resources.ResourceManager.class;
+        var manager = type.cast(java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(),
+                new Class<?>[]{type}, (proxy, method, args) -> {
+                    if (method.getName().equals("getResourceStack")) return stack;
+                    throw new AssertionError(method);
+                }));
+        var menu = new MapWarpMenu();
+        menu.loadGlyphs(manager);
+        assertFalse(menu.namedMenu("\uA991"));
+        stack.add(resource(tableJson(0)));
+        menu.loadGlyphs(manager);
+        assertTrue(menu.namedMenu("\uA991"));
+        menu.completeVisit();
+        stack.set(0, resource(tableJson(1)));
+        menu.loadGlyphs(manager);
+        assertFalse(menu.namedMenu("\uA991"));
+        assertTrue(menu.namedMenu("\uA993"));
+        assertEquals(MapWarp.Status.UNKNOWN, menu.offer("a").status());
+        stack.clear();
+        menu.loadGlyphs(manager);
+        assertFalse(menu.namedMenu("\uA993"));
+    }
+
+    private static net.minecraft.server.packs.resources.Resource resource(String json) {
+        return new net.minecraft.server.packs.resources.Resource(null, () ->
+                new java.io.ByteArrayInputStream(json.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    @Test void higherPackOverridesOnlyTheGlyphsItProvides() {
+        var higher = MapWarpPrices.Glyphs.read(new java.io.StringReader("""
+                {"providers":[{"file":"other:rank.png","chars":["\uA8F2"]}]}
+                """));
+        var merged = glyphs(0).overlay(higher);
+        assertNull(merged.rank('\uA8F2'));
+        assertEquals("b", merged.rank('\uA8F3'));
+        assertTrue(merged.namedMenu("\uA991"));
+    }
+
     @Test void onlyWarpMenus() {
-        assertTrue(MapWarpPrices.namedMenu("\uE158\uE156\uA991"));
-        assertTrue(MapWarpPrices.namedMenu("\uA992\uAA92"));
-        assertTrue(MapWarpPrices.namedMenu("\uE110\uE101\uA991\uE122"));
-        assertTrue(MapWarpPrices.namedMenu("\uE201\uA992\uE121"));
-        assertFalse(MapWarpPrices.namedMenu("\uA991 Shop"));
-        assertFalse(MapWarpPrices.namedMenu("\uA990"));
+        assertTrue(glyphs(0).namedMenu("\uE158\uE156\uA991"));
+        assertTrue(glyphs(0).namedMenu("\uA992\uAA92"));
+        assertTrue(glyphs(0).namedMenu("\uE110\uE101\uA991\uE122"));
+        assertTrue(glyphs(0).namedMenu("\uE201\uA992\uE121"));
+        assertFalse(glyphs(0).namedMenu("\uA991 Shop"));
+        assertFalse(glyphs(0).namedMenu("\uA990"));
         assertEquals(OptionalLong.of(1406), MapWarpPrices.listedPrice(
                 List.of("Price: \uA45B1,406", "Distance: 281 blocks", "LEFT-CLICK TO WARP")));
         assertTrue(MapWarpPrices.navigation("Next Page", List.of("Click to view the next page"), true));
@@ -35,7 +102,7 @@ class MapWarpPricesTest {
         for (char letter = 'a'; letter <= 'z'; letter++) {
             int index = letter - 'a';
             String name = (char) ('\uA8F2' + index) + " ᴍɪɴᴇ";
-            String key = MapWarpPrices.key(name, List.of());
+            String key = MapWarpPrices.key(name, List.of(), glyphs(0));
             assertEquals(String.valueOf(letter), key);
             var lore = List.of("ᴘʀɪᴄᴇ:\uE114\uA45B2,050", "ᴅɪꜱᴛᴀɴᴄᴇ:\uE114410 ʙʟᴏᴄᴋꜱ",
                     "→\uE114ʟᴇꜰᴛ-ᴄʟɪᴄᴋ ᴛᴏ ᴡᴀʀᴘ");
@@ -43,10 +110,30 @@ class MapWarpPricesTest {
             assertEquals(index, page.exact(key, 2050));
             assertEquals(-1, page.exact(key, 2049));
         }
-        assertNull(MapWarpPrices.key("\uA90C ᴍɪɴᴇ", List.of()));
-        assertNull(MapWarpPrices.key("\uA8F2 ᴍɪɴᴇ", List.of("Destination: B Mine")));
-        assertEquals("echo", MapWarpPrices.key("\uA91E Echo Mines", List.of()));
-        assertNull(MapWarpPrices.key("\uA91D Echo Mines", List.of()));
+        assertNull(MapWarpPrices.key("\uA90C ᴍɪɴᴇ", List.of(), glyphs(0)));
+        assertNull(MapWarpPrices.key("\uA8F2 ᴍɪɴᴇ", List.of("Destination: B Mine"), glyphs(0)));
+        assertEquals("echo", MapWarpPrices.key("\uA91E Echo Mines", List.of(), glyphs(0)));
+        assertNull(MapWarpPrices.key("\uA91D Echo Mines", List.of(), glyphs(0)));
+    }
+
+    @Test void activeAtlasBindsMineAAndBToTheirOwnSlotsEvenWhenGlyphsShift() {
+        for (int offset : List.of(-1, 0, 1)) {
+            var table = glyphs(offset);
+            var page = new MapWarpMenu.Listings();
+            assertTrue(table.namedMenu(String.valueOf((char) (0xA991 + offset))));
+            assertEquals("a", table.rank((char) (0xA7C1 + offset)));
+            for (int i = 0; i < 2; i++) {
+                String name = (char) (0xA8F2 + offset + i) + " ᴍɪɴᴇ";
+                var lore = List.of("Price: 1406 gems", "Distance: 281 blocks", "Left-click to warp");
+                String key = MapWarpPrices.key(name, lore, table);
+                page.add(8 + i, key, MapWarpPrices.listedPrice(key, lore));
+            }
+            assertEquals(8, page.exact("a", 1406));
+            assertEquals(9, page.exact("b", 1406));
+            assertEquals(-1, page.exact("a", 1405));
+        }
+        assertNull(MapWarpPrices.key("\uA8F2 ᴍɪɴᴇ", List.of()));
+        assertEquals("a", MapWarpPrices.key("Mine A", List.of()));
     }
 
     @Test void readsTheFinalGemPriceWithAnInlineFrequencyPenalty() {
@@ -58,7 +145,7 @@ class MapWarpPricesTest {
 
     @Test void readsTheFreeWardenfallListingWithoutADistance() {
         var lore = List.of("Return to Wardenfall.", "ᴘʀɪᴄᴇ:\uE114Free", "→\uE114ʟᴇꜰᴛ-ᴄʟɪᴄᴋ ᴛᴏ ᴡᴀʀᴘ");
-        var key = MapWarpPrices.key("\uA91F ᴡᴀʀᴅᴇɴꜰᴀʟʟ", lore);
+        var key = MapWarpPrices.key("\uA91F ᴡᴀʀᴅᴇɴꜰᴀʟʟ", lore, glyphs(0));
         assertEquals("spawn", key);
         assertEquals(OptionalLong.of(0), MapWarpPrices.listedPrice(key, lore));
         assertTrue(MapWarpPrices.listedPrice("a", lore).isEmpty());

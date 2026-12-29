@@ -11,6 +11,124 @@ class ShardBalanceTest {
     private final ShardBalance balance = new ShardBalance();
     private final PickaxeReader.Enchantment blast = new PickaxeReader.Enchantment("Blast", 1);
 
+    private static Component balances(String player, String shards) {
+        return Component.literal("Balances (" + player + ")\n• ꑛ2.5K\n• ꑝ" + shards);
+    }
+
+    private boolean receive(Component message, long now) {
+        return balance.receive(message, "Example", alias -> !alias.equals("Other"), now);
+    }
+
+    @Test void backgroundWalletExpiresAndRequotes() {
+        assertTrue(balance.request(0));
+        assertFalse(balance.request(1));
+        assertTrue(receive(balances("Example", "4,300"), 2));
+        assertEquals("4,300", balance.display());
+        assertEquals(2, balance.upgrade(blast).count());
+        balance.observeMenu(null, ShardWallet.FRESHNESS + 1);
+        assertFalse(balance.request(ShardWallet.FRESHNESS + 1));
+        balance.observeMenu(null, ShardWallet.FRESHNESS + 2);
+        assertEquals(-1, balance.upgrade(blast).count());
+        assertTrue(balance.request(ShardWallet.FRESHNESS + 2));
+    }
+
+    @Test void switchingPickaxesRetainsFreshAccountReplyAndPendingCooldown() {
+        assertTrue(balance.request(0));
+        balance.clearReadings();
+        assertFalse(balance.request(1));
+        assertTrue(receive(balances("Example", "5K"), 2));
+        balance.clearReadings();
+        assertNull(balance.display());
+        balance.observeMenu(null, 3);
+        assertEquals("5K", balance.display());
+        assertFalse(balance.request(3));
+        balance.reset();
+        balance.observeMenu(null, 4);
+        assertNull(balance.display());
+        assertTrue(balance.request(4));
+    }
+
+    @Test void onlyOwnCompleteWalletCanSatisfyBackgroundRequest() {
+        assertTrue(balance.request(0));
+        assertFalse(receive(balances("Other", "5K"), 1));
+        for (String value : new String[]{"+500", "-10", "5,00", "500 shards", "5K\nCost: 20"}) {
+            assertFalse(receive(balances("Example", value), 1));
+        }
+        assertFalse(receive(Component.literal("Shards: 400"), 1));
+        assertNull(balance.display());
+        assertTrue(receive(balances("Example", "1.2K"), 2));
+        assertFalse(balance.exact());
+        assertEquals("1.2K", balance.display());
+        assertFalse(receive(balances("Example", "0"), 3));
+        assertEquals("0", balance.display());
+    }
+
+    @Test void lateAndManualResponsesStayVisible() {
+        assertTrue(balance.request(0));
+        assertFalse(receive(balances("Example", "1"), ShardWallet.TIMEOUT));
+        assertEquals("1", balance.display());
+        balance.reset();
+        assertTrue(balance.request(0));
+        balance.manualRequest("bal", 1);
+        assertFalse(receive(balances("Example", "2"), 2));
+        assertEquals("2", balance.display());
+        balance.reset();
+        assertNull(balance.display());
+        assertFalse(receive(balances("Example", "3"), 3));
+    }
+
+    @Test void freshAutomaticQueryLearnsOnlyAnExclusiveSelfAlias() {
+        var reply = balances("Alias", "25K");
+        assertFalse(balance.receive(reply, "Example", name -> true, 0));
+        assertNull(balance.display());
+        assertTrue(balance.request(1));
+        assertFalse(balance.receive(balances("Other", "99K"), "Example", name -> false, 2));
+        assertNull(balance.display());
+        assertTrue(balance.receive(reply, "Example", name -> true, 3));
+        assertEquals("25K", balance.display());
+        assertFalse(balance.receive(balances("Other", "99K"), "Example", name -> true, 4));
+        assertEquals("25K", balance.display());
+    }
+
+    @Test void bareSelfQueryLearnsWalletAliasForThisConnectionOnly() {
+        var reply = Component.literal("Balances (Alias)\n• ꑛ1.25M\n• ꑝ25K");
+        balance.manualRequest("bal", 1);
+        assertFalse(receive(reply, 2));
+        assertEquals("25K", balance.display());
+        assertTrue(balance.upgrade(blast).count() > 0);
+        assertTrue(balance.request(ShardWallet.FRESHNESS + 2));
+        assertTrue(receive(reply, ShardWallet.FRESHNESS + 3));
+        balance.reset();
+        assertFalse(receive(reply, 4));
+        assertNull(balance.display());
+    }
+
+    @Test void otherCommandsAndLateSelfQueriesCannotTeachAnAlias() {
+        for (String command : new String[]{"bal Other", "balance Other", "ah"}) {
+            balance.manualRequest(command, 0);
+            assertFalse(balance.receive(balances("Other", "5K"), "Example", alias -> true, 1));
+            assertNull(balance.display());
+        }
+        balance.manualRequest("balance", 0);
+        assertFalse(balance.receive(balances("Other", "5K"), "Example", alias -> true, ShardWallet.TIMEOUT));
+        assertNull(balance.display());
+        balance.manualRequest("bal", 1);
+        balance.manualRequest("bal Other", 2);
+        assertFalse(balance.receive(balances("Other", "5K"), "Example", alias -> true, 3));
+        assertNull(balance.display());
+    }
+
+    @Test void failedRequestsBackOffAndLiveMenuTakesPriority() {
+        assertTrue(balance.request(0));
+        assertFalse(balance.request(ShardWallet.BACKOFF - 1));
+        assertTrue(balance.request(ShardWallet.BACKOFF));
+        balance.observeMenu(ShardBalance.parse(Component.literal("Shards: 0")), ShardWallet.BACKOFF + 1);
+        assertTrue(receive(balances("Example", "5K"), ShardWallet.BACKOFF + 2));
+        assertEquals("0", balance.display());
+        balance.observeMenu(null, ShardWallet.BACKOFF + 3);
+        assertEquals("5K", balance.display());
+    }
+
     @Test void zeroIsDistinctFromUnknownAndClearsOnWorldChange() {
         assertNull(balance.display());
         assertEquals(ShardBalance.Status.UNKNOWN, balance.upgrade(blast).status());
@@ -93,6 +211,43 @@ class ShardBalanceTest {
                 .append(hud(digits, "345K")).append(hud("hud", "\ue010")).append(hud(digits, "12.3K")));
         assertNull(balance.display());
         balance.observe(Component.empty().append(Component.literal("\uefcd")).append(hud(digits, "345K 12.3K 17")));
+        assertNull(balance.display());
+    }
+
+    @Test void readsAlternateHudFontsAndRefreshesAffordabilityWhenShardsChange() {
+        var bar = Component.empty()
+                .append(hud("hud_glyphs_6", "\uefcd"))
+                .append(hud("hud", "\uf066"))
+                .append(hud("hud_text_plain_h6_am752500", "345K"))
+                .append(hud("hud", "\ue010"))
+                .append(hud("hud_text_plain_h6_am753500", "1,900"))
+                .append(hud("hud", "\ue017"))
+                .append(hud("hud_text_plain_h6_am754500", "17"));
+        balance.observe(bar);
+        assertEquals("1,900", balance.display());
+        assertEquals(1, balance.upgrade(blast).count());
+        balance.observe(Component.literal("Shards: 0"));
+        assertEquals(0, balance.upgrade(blast).count());
+        balance.observe(Component.literal("Shards: 4,300"));
+        assertEquals(2, balance.upgrade(blast).count());
+        balance.observe(Component.empty().append(hud("hud_glyphs_6", "\uefcd"))
+                .append(hud("hud_text_plain_h6_am752500", "345K 1,900 17 888")));
+        assertNull(balance.display());
+    }
+
+    @Test void unrelatedMenusDoNotEraseOrExtendAnObservedBalance() {
+        var amount = ShardBalance.parse(Component.literal("Shard balance: 4,300"));
+        balance.observeMenu(amount, 100);
+        assertEquals(2, balance.upgrade(blast).count());
+        balance.observeMenu(null, 1_000_000_000L);
+        assertEquals("Last: 4,300", balance.display());
+        assertEquals(2, balance.upgrade(blast).count());
+        balance.observeMenu(null, 30_000_000_100L);
+        assertNull(balance.display());
+        assertEquals(-1, balance.upgrade(blast).count());
+        balance.observeMenu(amount, 40_000_000_000L);
+        balance.reset();
+        balance.observeMenu(null, 41_000_000_000L);
         assertNull(balance.display());
     }
 

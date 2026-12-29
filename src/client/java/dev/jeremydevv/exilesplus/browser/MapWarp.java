@@ -1,12 +1,13 @@
 package dev.jeremydevv.exilesplus.browser;
 
 import dev.jeremydevv.exilesplus.GuideSession;
+import dev.jeremydevv.exilesplus.GuideRuntime;
 import dev.jeremydevv.exilesplus.poi.WikiPoi;
 import java.util.OptionalLong;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
 
-/** Only a deliberate map-pin click submits a destination from the server's priced inventory. */
+/** A deliberate map-pin click can request a priced warp or the fixed Wardenfall command. */
 public final class MapWarp {
     private static final Pattern LETTER = Pattern.compile("waystone:[a-z]");
     static final MapWarpMenu menu = new MapWarpMenu();
@@ -15,15 +16,42 @@ public final class MapWarp {
 
     private MapWarp() { }
 
-    public record Offer(OptionalLong gems, String key) {
-        public boolean direct() { return gems.isPresent(); }
+    public enum Status { PRICED, LOCKED, UNAVAILABLE, NOT_LISTED, UNKNOWN, SPAWN_COMMAND }
+
+    public record Offer(OptionalLong gems, String key, Status status) {
+        public Offer(OptionalLong gems, String key) {
+            this(gems, key, gems.isPresent() ? Status.PRICED : Status.UNKNOWN);
+        }
+
+        public boolean direct() { return status == Status.PRICED && gems.isPresent(); }
+
+        public String blockedReason() {
+            return switch (status) {
+                case LOCKED -> "Locked";
+                case UNAVAILABLE -> "Unavailable";
+                case NOT_LISTED -> "Not listed";
+                case UNKNOWN -> "Unverified";
+                case PRICED, SPAWN_COMMAND -> "";
+            };
+        }
+
+        String warning() {
+            String label = key.length() == 1 ? "Mine " + key.toUpperCase(java.util.Locale.ROOT) : key;
+            return label + " · " + blockedReason();
+        }
+    }
+
+    // Direct warps always retain the exact mine. Nearby shortcuts require a separate confirmation.
+    static boolean permits(WikiPoi goal, WikiPoi via) {
+        return goal == null || !(goal.id().startsWith("waystone:") || key(goal) != null
+                || goal.id().startsWith("config:mine-")) || goal.equals(via);
     }
 
     static String key(WikiPoi point) {
         if (point == null) return null;
         if ("mines".equals(point.layer()) && LETTER.matcher(point.id()).matches()
                 && point.icon().equals(point.id().substring(9))) return point.icon();
-        if ("spawn".equals(point.layer()) && "warp:spawn".equals(point.id())) return "spawn";
+        if ("warp:spawn".equals(point.id()) && "spawn".equals(point.layer()) && "spawn".equals(point.icon())) return "spawn";
         if (!"special".equals(point.layer())) return null;
         return switch (point.id()) {
             case "waystone:delve" -> "delve";
@@ -35,7 +63,8 @@ public final class MapWarp {
 
     static Offer offer(WikiPoi point) {
         String key = key(point);
-        return key == null ? null : new Offer(menu.price(key), key);
+        if ("spawn".equals(key)) return new Offer(OptionalLong.empty(), key, Status.SPAWN_COMMAND);
+        return key == null ? null : menu.offer(key);
     }
 
     static void inspect(Minecraft client, GuideSession session) {
@@ -50,11 +79,28 @@ public final class MapWarp {
     }
 
     static boolean send(Minecraft client, GuideSession session, WikiPoi point, Offer pressed) {
-        if (pressed == null || !pressed.direct() || !pressed.equals(offer(point))
+        return send(client, session, point, pressed, null);
+    }
+
+    static boolean send(Minecraft client, GuideSession session, WikiPoi point, Offer pressed,
+                        MapWarpShortcut.Suggestion confirmed) {
+        if (pressed == null || !pressed.equals(offer(point))
                 || !session.active() || client.player == null || client.level != session.level()
                 || !point.equals(session.repository().view().catalog().get(point.id()))
                 || !(client.gui.screen() instanceof WikiScreen map)) return false;
-        return MapWarpRefresh.start(client, session, map, point, pressed.gems().getAsLong());
+        if (pressed.status() == Status.SPAWN_COMMAND) {
+            if (confirmed != null || !GuideRuntime.onMineBounds() || client.getConnection() != client.player.connection
+                    || client.player.level() != client.level || !client.player.isAlive() || client.player.isSpectator()
+                    || client.gui.overlay() != null) return false;
+            map.goToSpawn();
+            return true;
+        }
+        if (!pressed.direct()) {
+            client.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal(pressed.warning()), false);
+            return false;
+        }
+        if (confirmed != null && !confirmed.valid(session.destination(), point, pressed)) return false;
+        return MapWarpRefresh.start(client, session, map, point, pressed.gems().getAsLong(), confirmed);
     }
 
     static void request(Minecraft client) {

@@ -20,6 +20,17 @@ public final class MapBrowser {
         if (listener != null) listener.accept(event);
     }
 
+    public static void warpContents(net.minecraft.client.multiplayer.ClientPacketListener connection,
+                                    int containerId, int size) {
+        var player = Minecraft.getInstance().player;
+        if (player != null && player.connection == connection && player.containerMenu.containerId == containerId)
+            MapWarp.menu.contents(player.containerMenu, size);
+    }
+
+    public static void reloadWarps(net.minecraft.server.packs.resources.ResourceManager resources) {
+        MapWarp.menu.loadGlyphs(resources);
+    }
+
     public static void disconnect(Minecraft client) {
         MapWarpRefresh.disconnect();
         MapWarp.menu.clear();
@@ -54,7 +65,7 @@ public final class MapBrowser {
         var client = Minecraft.getInstance();
         var map = new WikiScreen(parent, session, point);
         client.gui.setScreen(map);
-        MapWarpRefresh.start(client, session, map, null, -1);
+        MapWarpRefresh.start(client, session, map, null, -1, null);
         notify(Event.OPEN);
         if (parent == null) notify(Event.SHORTCUT);
     }

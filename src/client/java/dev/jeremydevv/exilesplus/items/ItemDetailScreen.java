@@ -10,20 +10,22 @@ import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import static dev.jeremydevv.exilesplus.guide.MenuArt.*;
 
 /** Scrollable item reference. Each ingredient opens a child so Back restores the recipe and scroll position. */
 public final class ItemDetailScreen extends Screen {
     private record Row(int top, int height, List<FormattedCharSequence> lines, int color,
-                       ItemCatalog.Entry ingredient, String quantity, String mine) {
-        boolean clickable() { return ingredient != null || mine != null; }
+                       ItemCatalog.Entry ingredient, String quantity, String mine, boolean more) {
+        boolean clickable() { return ingredient != null || mine != null || more; }
     }
 
     private final Screen parent;
     private final ItemCatalog.Entry item;
     private final List<Row> rows = new ArrayList<>();
-    private boolean recipes;
+    private boolean recipes, fullDescription;
+    private int infoScroll;
     private int x, y, w, bottom, scroll, contentHeight;
     private String notice = "";
 
@@ -36,17 +38,23 @@ public final class ItemDetailScreen extends Screen {
 
     @Override public boolean isPauseScreen() { return false; }
     @Override public boolean isInputCaptured() { return true; }
-    @Override public void onClose() { minecraft.gui.setScreen(parent); }
+    @Override public void onClose() {
+        if (fullDescription) {
+            fullDescription = false;
+            scroll = infoScroll;
+            rebuild();
+        } else minecraft.gui.setScreen(parent);
+    }
 
     @Override protected void init() {
         w = Math.min(344, width - 16);
         x = (width - w) / 2;
-        y = Math.max(4, (height - 300) / 2);
-        bottom = height - y - 27;
+        y = Math.max(2, (height - 320) / 2);
+        bottom = height - y - (height < 125 ? 12 : 27);
         button(x + 8, 42, "Back", this::onClose);
         button(x + 54, 42, "Info", () -> select(false));
         if (!item.recipes().isEmpty()) button(x + 100, 57, "Recipes", () -> select(true));
-        if (!item.wikiUrl().isBlank()) {
+        if (!item.wikiUrl().isBlank() && w >= 212) {
             button(x + w - 52, 44, "Wiki", () -> ConfirmLinkScreen.confirmLinkNow(this, URI.create(item.wikiUrl())));
         }
         rebuild();
@@ -57,6 +65,7 @@ public final class ItemDetailScreen extends Screen {
     }
 
     private void select(boolean showRecipes) {
+        fullDescription = false;
         recipes = showRecipes;
         scroll = 0;
         notice = "";
@@ -66,23 +75,34 @@ public final class ItemDetailScreen extends Screen {
     private void rebuild() {
         rows.clear();
         contentHeight = 0;
-        if (recipes) {
+        if (fullDescription) {
+            heading("Description");
+            text(item.description(), SILVER);
+        } else if (recipes) {
+            int number = 0;
             for (var recipe : item.recipes()) {
-                text(recipe.station().isBlank() ? "Ingredients" : recipe.station(), GOLD);
+                String title = item.recipes().size() == 1 ? "Recipe" : "Recipe " + (++number);
+                heading(title + (recipe.station().isBlank() ? "" : "  ·  " + recipe.station()));
+                text("Ingredients", MUTED);
                 for (var part : recipe.ingredients()) {
                     var entry = ItemCatalog.find(part.name());
                     row(part.name(), WHITE, entry, "×" + part.quantity(), null);
                 }
-                if (!recipe.fee().isBlank()) text("Price · " + recipe.fee(), GOLD);
-                text("↓  Result", MINT);
+                if (!recipe.fee().isBlank()) text("Fee  ·  " + recipe.fee(), GOLD);
+                text("Result", MINT);
                 row(item.name(), WHITE, item, "×" + recipe.quantity(), null);
                 contentHeight += 6;
             }
         } else {
-            if (!item.description().isBlank()) text(item.description(), SILVER);
+            descriptionPreview();
+            if (!item.facts().isEmpty()) {
+                heading("Item details");
+                for (String fact : item.facts()) text(fact, WHITE);
+            }
             if (!item.sources().isEmpty() || !item.mines().isEmpty()) {
-                text("Where to find it", GOLD);
+                heading("Where to find it");
                 for (String source : item.sources()) text(source, SILVER);
+                if (!item.mines().isEmpty()) text("Mines", MUTED);
                 for (String mine : item.mines()) {
                     String letter = ItemCatalog.mineLetter(mine);
                     String pointId = ItemCatalog.minePointId(mine);
@@ -94,17 +114,37 @@ public final class ItemDetailScreen extends Screen {
                     }
                 }
             }
-            if (!item.facts().isEmpty()) {
-                text("Item details", GOLD);
-                for (String fact : item.facts()) text(fact, SILVER);
-            }
             if (!item.uses().isEmpty()) {
-                text("Used to craft", GOLD);
+                heading("Used to craft");
                 for (String name : item.uses()) row(name, WHITE, ItemCatalog.find(name), "", null);
             }
             if (rows.isEmpty()) text("No further details listed on the wiki.", MUTED);
         }
         scroll = Math.min(scroll, maxScroll());
+    }
+
+    private void descriptionPreview() {
+        var preview = ItemText.preview(item.description(), w - 36, font::width);
+        if (preview.isEmpty()) return;
+        boolean more = ItemText.truncated(preview);
+        var lines = new ArrayList<FormattedCharSequence>();
+        for (String line : preview) {
+            lines.add(Component.literal(line).getVisualOrderText());
+        }
+        if (more) {
+            String last = preview.getLast();
+            var label = Component.literal(last.substring(0, last.length() - "... More".length()));
+            label.append(Component.literal("... More").setStyle(Style.EMPTY.withColor(BLUE & 0xffffff)));
+            lines.set(lines.size() - 1, label.getVisualOrderText());
+        }
+        int size = lines.size() * 11 + 8;
+        rows.add(new Row(contentHeight, size, lines, SILVER, null, "", null, more));
+        contentHeight += size + 2;
+    }
+
+    private void heading(String label) {
+        if (!rows.isEmpty()) contentHeight += 6;
+        text(label, GOLD);
     }
 
     private void text(String label, int color) {
@@ -117,7 +157,7 @@ public final class ItemDetailScreen extends Screen {
         int minimum = ingredient != null ? 24 : 15;
         if (mine != null || color == GOLD) minimum = Math.max(minimum, 19);
         int size = Math.max(minimum, lines.size() * 11 + 4);
-        rows.add(new Row(contentHeight, size, lines, color, ingredient, quantity, mine));
+        rows.add(new Row(contentHeight, size, lines, color, ingredient, quantity, mine, false));
         contentHeight += size + 2;
     }
 
@@ -140,6 +180,14 @@ public final class ItemDetailScreen extends Screen {
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
         var row = hit(event.x(), event.y());
+        if (row != null && row.more && event.isLeftMouse()) {
+            infoScroll = scroll;
+            fullDescription = true;
+            scroll = 0;
+            notice = "";
+            rebuild();
+            return true;
+        }
         if (row != null && row.ingredient != null && (event.isLeftMouse() || event.buttonInfo().isRightMouse())) {
             if (row.ingredient == item) select(false);
             else minecraft.gui.setScreen(new ItemDetailScreen(this, row.ingredient, event.isLeftMouse()));
@@ -154,7 +202,7 @@ public final class ItemDetailScreen extends Screen {
 
     @Override public void extractBackground(GuiGraphicsExtractor g) {
         g.fill(0, 0, width, height, 0x70101516);
-        g.fill(x, y, x + w, bottom + 23, 0xf41a2020);
+        g.fill(x, y, x + w, height - y - 4, 0xf41a2020);
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g) {
@@ -167,7 +215,7 @@ public final class ItemDetailScreen extends Screen {
         if (!item.rarity().isBlank()) category += " · " + item.rarity();
         g.text(font, font.plainSubstrByWidth(category, w - 50), x + 40, y + 22, ItemIcons.color(item), false);
         int tab = x + (recipes ? 100 : 54);
-        g.fill(tab, y + 59, tab + (recipes ? 57 : 42), y + 61, GOLD);
+        if (!fullDescription) g.fill(tab, y + 59, tab + (recipes ? 57 : 42), y + 61, GOLD);
         g.enableScissor(x + 8, y + 64, x + w - 8, bottom);
         var hovered = hit(g.mouseX(), g.mouseY());
         for (var row : rows) {
@@ -182,7 +230,9 @@ public final class ItemDetailScreen extends Screen {
             int top = y + 64 + scroll * (available - thumb) / maxScroll();
             g.fill(x + w - 5, top, x + w - 3, top + thumb, MUTED);
         }
-        String hint = notice;
+        if (height < 125) return;
+        String hint = fullDescription ? "Back to item info" : notice;
+        if (hovered != null && hovered.more) hint = "Read full description";
         if (hint.isEmpty() && hovered != null && hovered.mine != null) hint = "Open mine on map";
         if (hint.isEmpty() && hovered != null && hovered.ingredient == item) hint = "View item info";
         if (hint.isEmpty() && (recipes || !item.uses().isEmpty())) {

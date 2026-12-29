@@ -29,9 +29,11 @@ final class MapWarpRefresh {
     private final Set<Set<String>> pages = new HashSet<>();
     private WikiPoi destination;
     private long expected;
+    private MapWarpShortcut.Suggestion confirmed;
     private AbstractContainerScreen<?> view;
     private Set<String> turningFrom;
     private boolean abandoned, restoring, clicked;
+    private boolean complete = true;
     private Screen returnScreen;
     private long turnDeadline;
     // setScreen removes the map before installing the server screen. Cover that one transition.
@@ -52,18 +54,21 @@ final class MapWarpRefresh {
         focus = map.getFocused();
     }
 
-    static boolean start(Minecraft client, GuideSession session, WikiScreen map, WikiPoi destination, long expected) {
+    static boolean start(Minecraft client, GuideSession session, WikiScreen map, WikiPoi destination, long expected,
+                         MapWarpShortcut.Suggestion confirmed) {
         if (!session.active() || client.level != session.level() || client.player == null || client.gameMode == null
                 || client.gui.screen() != map || client.gui.overlay() != null) return false;
         if (current != null && current.map == map && !current.abandoned && !current.clicked) {
             if (destination == null || current.destination != null) return false;
             current.destination = destination;
             current.expected = expected;
+            current.confirmed = confirmed;
             return true;
         }
         if (client.player.containerMenu != client.player.inventoryMenu || !client.player.inventoryMenu.getCarried().isEmpty()) return false;
         if (current != null) current.drop();
         current = new MapWarpRefresh(client, map, destination, expected);
+        current.confirmed = confirmed;
         MapWarp.menu.beginRefresh();
         MapWarp.request(client);
         return true;
@@ -122,7 +127,7 @@ final class MapWarpRefresh {
         var incoming = screen instanceof AbstractContainerScreen<?> container && player.containerMenu == container.getMenu()
                 ? container : null;
         if (abandoned) {
-            if (incoming != null && (MapWarpPrices.namedMenu(incoming.getTitle().getString()) || MapWarp.menu.inspect(client, incoming))) {
+            if (incoming != null && (MapWarp.menu.namedMenu(incoming.getTitle().getString()) || MapWarp.menu.inspect(client, incoming))) {
                 player.closeContainer();
                 if (client.gui.screen() == null && returnScreen != null) client.gui.setScreen(returnScreen);
                 drop();
@@ -138,7 +143,7 @@ final class MapWarpRefresh {
         if (incoming != null) {
             // This is the container that replaced our map while its own /warps request was outstanding.
             // Screen ownership is independent of the title font and of when the server fills the slots.
-            if (!(incoming.getMenu() instanceof ChestMenu) && !MapWarpPrices.namedMenu(incoming.getTitle().getString())
+            if (!(incoming.getMenu() instanceof ChestMenu) && !MapWarp.menu.namedMenu(incoming.getTitle().getString())
                     && !MapWarp.menu.inspect(client, incoming)) {
                 drop();
                 return;
@@ -163,7 +168,7 @@ final class MapWarpRefresh {
             finish(true);
             return;
         }
-        if (!MapWarp.menu.inspect(client, view)) return;
+        if (!MapWarp.menu.inspect(client, view) || !MapWarp.menu.settled(now)) return;
         var keys = MapWarp.menu.pageKeys();
         if (turningFrom != null && turningFrom.equals(keys)) {
             if (now >= turnDeadline) finish(true);
@@ -174,18 +179,26 @@ final class MapWarpRefresh {
             int slot = MapWarp.menu.slot(client, view, destination, expected);
             if (slot < 0) {
                 MapWarp.changed(MapWarp.key(destination));
+                var offer = MapWarp.offer(destination);
+                if (!offer.direct()) client.gui.hud.setOverlayMessage(
+                        net.minecraft.network.chat.Component.literal(offer.warning()), false);
                 finish(true);
                 return;
             }
             if (!view.getMenu().getCarried().isEmpty()) { finish(true); return; }
-            if (!map.acceptWarpClick(destination)) { finish(true); return; }
-            clicked = true;
-            MapBrowser.notify(MapBrowser.Event.WARP_ACTION);
-            turnDeadline = now + 2_000_000_000L;
-            click(slot);
+            if (!dispatch(slot, () -> map.acceptWarpClick(destination, confirmed), index -> {
+                clicked = true;
+                MapBrowser.notify(MapBrowser.Event.WARP_ACTION);
+                turnDeadline = now + 2_000_000_000L;
+                click(index);
+            })) finish(true);
             return;
         }
         int next = MapWarp.menu.page(view, true);
+        complete &= MapWarp.menu.completePage(view, pages.isEmpty());
+        if (next == -1 && complete && view.getMenu().getCarried().isEmpty()) {
+            MapWarp.menu.completeVisit();
+        }
         if (next < 0 || !view.getMenu().getCarried().isEmpty() || pages.size() >= 12 || !pages.add(keys)) {
             finish(true);
             return;
@@ -193,6 +206,12 @@ final class MapWarpRefresh {
         turningFrom = keys;
         turnDeadline = now + 1_200_000_000L;
         click(next);
+    }
+
+    static boolean dispatch(int slot, java.util.function.BooleanSupplier accepted, java.util.function.IntConsumer click) {
+        if (slot < 0 || !accepted.getAsBoolean()) return false;
+        click.accept(slot);
+        return true;
     }
 
     private void click(int slot) {

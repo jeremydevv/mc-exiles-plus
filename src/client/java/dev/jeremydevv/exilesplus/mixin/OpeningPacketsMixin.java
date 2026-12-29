@@ -1,5 +1,6 @@
 package dev.jeremydevv.exilesplus.mixin;
 
+import dev.jeremydevv.exilesplus.browser.MapBrowser;
 import dev.jeremydevv.exilesplus.opening.LootOpenings;
 import dev.jeremydevv.exilesplus.opening.OpeningObserver;
 import net.minecraft.client.Minecraft;
@@ -35,6 +36,7 @@ abstract class OpeningPacketsMixin {
 
     @Inject(method = "handleContainerContent", at = @At("TAIL"))
     private void exilesPlus$contents(ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
+        MapBrowser.warpContents((ClientPacketListener) (Object) this, packet.containerId(), packet.items().size());
         var observer = exilesPlus$opening();
         if (observer != null) {
             observer.contents(packet.containerId(), packet.items());

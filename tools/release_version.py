@@ -9,6 +9,7 @@ from modrinth import eligible, property_value, require, version
 KINDS = ("patch", "minor", "major")
 PROPERTIES = Path("gradle.properties")
 CHANGES = Path("releases/changes")
+NEXT_PATCH = Path("releases/next-patch")
 
 
 def git(*args):
@@ -26,10 +27,18 @@ def changes(paths, read):
     return entries
 
 
-def next_version(source, entries):
+def next_version(source, entries, target=None):
     major, minor, patch, stable, _ = version(source)
     require(stable and entries, "Stable release preparation needs a stable base and change notes")
     kind = max((kind for kind, _ in entries), key=KINDS.index)
+    if target is not None:
+        require(kind == "patch", "A requested patch requires patch-only change notes")
+        match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\n?", target)
+        require(match, "Expected a stable version in releases/next-patch")
+        requested = tuple(map(int, match.groups()))
+        require(requested[:2] == (major, minor) and requested[2] > patch,
+                "Requested patch must advance the current major and minor series")
+        return target.rstrip("\n")
     if kind == "major":
         return f"{major + 1}.0.0"
     if kind == "minor":
@@ -63,7 +72,8 @@ def prepare():
     if not entries:
         return
     source = PROPERTIES.read_text()
-    number = next_version(source, entries)
+    target = NEXT_PATCH.read_text() if NEXT_PATCH.exists() else None
+    number = next_version(source, entries, target)
     files = notes(number, entries)
     require(not any(p.exists() for p in files), "Release notes already exist")
     for p, content in files.items():
@@ -71,6 +81,8 @@ def prepare():
     PROPERTIES.write_text(source.replace("mod_version=" + property_value(source, "mod_version"), "mod_version=" + number))
     for p in paths:
         p.unlink()
+    if target is not None:
+        NEXT_PATCH.unlink()
     print(number)
 
 
@@ -80,13 +92,19 @@ def check(base, branch):
     paths = git("diff", "--name-only", base, "HEAD").splitlines()
     entries = changes(CHANGES.glob("*"), Path.read_text)
     if branch == "main":
+        require(not NEXT_PATCH.exists(), "Consume releases/next-patch before promoting to main")
         require(not entries, "Merge the prepared version PR into dev before promoting it to main")
     if eligible(version(before), version(after)):
         number = property_value(after, "mod_version")
         if branch == "dev" and version(before)[3] and version(after)[3]:
             previous = git("ls-tree", "-r", "--name-only", base, str(CHANGES)).splitlines()
             pending = changes(previous, lambda p: git("show", f"{base}:{p}"))
-            require(not entries and number == next_version(before, pending), "Refresh the release candidate from dev")
+            target = None
+            if git("ls-tree", "--name-only", base, str(NEXT_PATCH)):
+                target = git("show", f"{base}:{NEXT_PATCH}")
+            require(not NEXT_PATCH.exists(), "Consume releases/next-patch in the prepared release")
+            require(not entries and number == next_version(before, pending, target),
+                    "Refresh the release candidate from dev")
             for p, content in notes(number, pending).items():
                 require(p.read_text() == content, f"Release notes differ from reviewed changes in {p}")
         for p in notes(number, []):
@@ -94,6 +112,8 @@ def check(base, branch):
     else:
         require(property_value(before, "mod_version") == property_value(after, "mod_version"),
                 "Build metadata alone cannot create a release")
+        if branch == "dev" and NEXT_PATCH.exists():
+            next_version(after, entries, NEXT_PATCH.read_text())
         if branch == "dev" and any(p.startswith(("src/client/", "src/main/", "forge/src/")) for p in paths):
             added = git("diff", "--name-only", "--diff-filter=A", base, "HEAD", "--", str(CHANGES))
             require(added.strip(), "Add a player-facing change note for this feature or fix")

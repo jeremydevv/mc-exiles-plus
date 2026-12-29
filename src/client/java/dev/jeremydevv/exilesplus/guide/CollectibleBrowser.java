@@ -44,6 +44,13 @@ final class CollectibleBrowser {
     }
     record Results(List<Row> rows, int mapped, int marked, int progress) {
         int missing() { return mapped - marked; }
+
+        String emptyMessage(Filter filter) {
+            if (filter.state == State.FOUND) return "No confirmed pins here yet";
+            if (progress == filter.total()) return "Collection complete";
+            if (mapped == 0) return "No locations mapped here yet";
+            return "No more known locations · " + (filter.total() - progress) + " still to find";
+        }
     }
 
     private static final Comparator<Row> NUMBER = Comparator.comparingInt(Row::number);

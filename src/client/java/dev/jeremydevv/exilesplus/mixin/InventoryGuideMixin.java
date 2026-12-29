@@ -20,27 +20,39 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(InventoryScreen.class)
-abstract class InventoryGuideMixin extends AbstractRecipeBookScreen<InventoryMenu> {
+abstract class InventoryGuideMixin extends AbstractRecipeBookScreen<InventoryMenu> implements InventoryOverlay.Host {
     @Unique private InventoryOverlay exilesPlus$itemGuide;
 
     private InventoryGuideMixin(InventoryMenu menu, RecipeBookComponent<?> book, Inventory inventory, Component title) {
         super(menu, book, inventory, title);
     }
 
-    @Inject(method = "extractRenderState", at = @At("TAIL"))
-    private void exilesPlus$drawItems(GuiGraphicsExtractor graphics, CallbackInfo ci) {
-        if (minecraft.player == null || !GuideRuntime.onMineBounds()) return;
-        if (exilesPlus$itemGuide == null) exilesPlus$itemGuide = new InventoryOverlay();
+    @Override public void syncItemGuide() {
+        if (minecraft.player == null || !GuideRuntime.onMineBounds()) {
+            if (exilesPlus$itemGuide != null) exilesPlus$itemGuide.resetInput();
+            exilesPlus$itemGuide = null;
+            return;
+        }
+        if (exilesPlus$itemGuide == null) exilesPlus$itemGuide = new InventoryOverlay(this);
         boolean bookOpen = minecraft.player.getRecipeBook().isOpen(menu.getRecipeBookType());
-        exilesPlus$itemGuide.render((InventoryScreen) (Object) this, graphics, leftPos, topPos, bookOpen);
+        exilesPlus$itemGuide.layoutInventory(leftPos, topPos, bookOpen, !minecraft.player.getActiveEffects().isEmpty());
     }
 
-    @Override public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
-        if (exilesPlus$itemGuide != null) {
-            if (event.hasAltDown() && exilesPlus$itemGuide.startSlotLookup(getHoveredSlot(), event)) return true;
-            if (exilesPlus$itemGuide.mouseClicked(event, twice)) return true;
-        }
-        return super.mouseClicked(event, twice);
+    @Override public int itemGuideRightEdge() {
+        syncItemGuide();
+        return exilesPlus$itemGuide == null ? width : exilesPlus$itemGuide.rightEdge();
+    }
+
+    @Inject(method = "extractRenderState", at = @At("TAIL"))
+    private void exilesPlus$drawItems(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+        syncItemGuide();
+        if (exilesPlus$itemGuide != null) exilesPlus$itemGuide.render(graphics);
+    }
+
+    @Override public boolean clickItemGuide(MouseButtonEvent event, boolean twice) {
+        syncItemGuide();
+        return exilesPlus$itemGuide != null && (exilesPlus$itemGuide.startSlotLookup(getHoveredSlot(), event)
+                || exilesPlus$itemGuide.mouseClicked(event, twice));
     }
 
     @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
@@ -54,6 +66,7 @@ abstract class InventoryGuideMixin extends AbstractRecipeBookScreen<InventoryMen
     }
 
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        syncItemGuide();
         if (exilesPlus$itemGuide != null && exilesPlus$itemGuide.mouseScrolled(x, y, dx, dy)) return true;
         return super.mouseScrolled(x, y, dx, dy);
     }
@@ -74,6 +87,10 @@ abstract class InventoryGuideMixin extends AbstractRecipeBookScreen<InventoryMen
 
     @Override public void removed() {
         // A child page temporarily replaces the screen. InventoryMenu.removed clears the crafting result.
-        if (exilesPlus$itemGuide == null || !exilesPlus$itemGuide.isOpeningChild()) super.removed();
+        if (exilesPlus$itemGuide != null) {
+            exilesPlus$itemGuide.resetInput();
+            if (exilesPlus$itemGuide.isOpeningChild()) return;
+        }
+        super.removed();
     }
 }

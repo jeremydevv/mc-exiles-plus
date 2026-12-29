@@ -27,6 +27,19 @@ class TurboChargeTest {
         charge.poll(bars, nowMs, styles, miningPress, miningBlock);
     }
 
+    @Test void newProfileEnablesWarningsAndExplicitOffSurvivesReload() {
+        assertTrue(styles.get().turboWarning());
+        assertFalse(styles.get().permanentTurboDismiss());
+        styles.change(styles.get().toggleTurboWarning());
+        styles.sync();
+        styles = new StylePreferences(directory);
+        styles.sync();
+        assertFalse(styles.get().turboWarning());
+        miningPress++;
+        poll(List.of(bar(90).append("100%")), 100);
+        assertEquals("", charge.percentage());
+    }
+
     @Test void idleHudCannotOpenWarningUntilAQuickMiningClick() {
         var full = bar(90).append("100%");
         poll(List.of(full), 0);
@@ -36,9 +49,24 @@ class TurboChargeTest {
         assertEquals("100%", charge.percentage());
         assertEquals(1, charge.strength(300));
         poll(List.of(), 350);
-        poll(List.of(full), 400);
+        poll(List.of(), 1350);
+        poll(List.of(full), 1400);
         assertEquals("", charge.percentage());
-        assertEquals(0, charge.strength(700));
+        assertEquals(0, charge.strength(1700));
+    }
+
+    @Test void briefHudGapKeepsEntranceAndCachedBarRearmsExpiry() {
+        var full = bar(90).append("100%");
+        miningPress++;
+        poll(List.of(full), 0);
+        poll(List.of(), 80);
+        poll(List.of(full), 160);
+        assertEquals(1, charge.strength(240));
+        poll(List.of(), 900);
+        poll(List.of(), 1200);
+        assertEquals("100%", charge.percentage());
+        poll(List.of(bar(88).append("97.9%")), 1250);
+        assertEquals("", charge.percentage());
     }
 
     @Test void changingThresholdRechecksCachedBarOnlyDuringGameplay() {
@@ -56,7 +84,7 @@ class TurboChargeTest {
         poll(List.of(bar(90).append("100%")), 400);
         assertEquals(1, charge.strength(640));
         charge.shown();
-        assertTrue(charge.dismiss(styles, miningPress));
+        assertTrue(charge.dismiss(styles, miningPress, false));
         styles.change(styles.get().withTurboThreshold(1));
         poll(List.of(bar), 700);
         assertEquals("", charge.percentage());
@@ -71,7 +99,7 @@ class TurboChargeTest {
         poll(List.of(full), 0);
         charge.shown();
         charge.leaveGameplay(++miningPress);
-        assertFalse(charge.dismiss(styles, miningPress));
+        assertFalse(charge.dismiss(styles, miningPress, false));
         poll(List.of(full), 100);
         assertEquals("", charge.percentage());
         charge = new TurboCharge(miningPress);
@@ -83,12 +111,12 @@ class TurboChargeTest {
         var full = bar(89).append("99.4%");
         miningPress = 1;
         miningBlock = true;
-        assertFalse(charge.dismiss(styles, miningPress));
+        assertFalse(charge.dismiss(styles, miningPress, false));
         poll(List.of(full), 0);
-        assertFalse(charge.dismiss(styles, miningPress), "only consume a click on a rendered warning");
+        assertFalse(charge.dismiss(styles, miningPress, false), "only consume a click on a rendered warning");
         charge.shown();
-        assertTrue(charge.dismiss(styles, miningPress));
-        assertFalse(charge.dismiss(styles, miningPress), "the next click belongs to Minecraft");
+        assertTrue(charge.dismiss(styles, miningPress, false));
+        assertFalse(charge.dismiss(styles, miningPress, false), "the next click belongs to Minecraft");
         assertEquals("", charge.percentage());
         poll(List.of(), 250);
         poll(List.of(bar(0)), 300);
@@ -110,7 +138,7 @@ class TurboChargeTest {
         miningPress++;
         poll(List.of(full), 0);
         charge.shown();
-        assertTrue(charge.dismiss(styles, miningPress));
+        assertTrue(charge.dismiss(styles, miningPress, false));
         styles.sync();
         styles = new StylePreferences(directory);
         charge = new TurboCharge(miningPress);
@@ -133,7 +161,14 @@ class TurboChargeTest {
         miningPress++;
         poll(List.of(full), 0);
         charge.shown();
-        assertTrue(charge.dismiss(styles, miningPress));
+        assertFalse(charge.dismiss(styles, miningPress, false));
+        assertTrue(styles.get().turboWarning());
+        styles.sync();
+        styles = new StylePreferences(directory);
+        styles.sync();
+        assertTrue(styles.get().turboWarning());
+        assertTrue(styles.get().permanentTurboDismiss());
+        assertTrue(charge.dismiss(styles, miningPress, true));
         assertFalse(styles.get().turboWarning());
         styles.sync();
         styles = new StylePreferences(directory);
@@ -143,7 +178,7 @@ class TurboChargeTest {
         poll(List.of(full), 200);
         assertEquals("", charge.percentage());
         charge.shown();
-        assertFalse(charge.dismiss(styles, miningPress));
+        assertFalse(charge.dismiss(styles, miningPress, false));
         styles.change(styles.get().toggleTurboWarning());
         poll(List.of(full), 300);
         assertEquals("", charge.percentage());
@@ -177,16 +212,18 @@ class TurboChargeTest {
     }
 
     @Test
-    void ignoresOtherHudValuesAndClearsMissingHud() {
+    void ignoresOtherHudValuesAndExpiresMissingHud() {
         miningBlock = true;
         poll(List.of(Component.literal("99.9% \ueb8e"), bar(91)), 10);
         assertEquals(0, charge.strength(10));
         poll(List.of(bar(89).append("99.4%")), 20);
         poll(List.of(), 30);
-        assertEquals(0, charge.strength(300));
-        poll(List.of(bar(89).append("99.4%")), 40);
+        assertTrue(charge.strength(300) > 0);
+        poll(List.of(), 1030);
+        assertEquals(0, charge.strength(1030));
+        poll(List.of(bar(89).append("99.4%")), 1040);
         charge.leaveGameplay(miningPress);
-        assertEquals(0, charge.strength(400));
+        assertEquals(0, charge.strength(1400));
     }
 
     @Test
@@ -202,7 +239,9 @@ class TurboChargeTest {
         assertTrue(charge.strength(750) > .9f);
         assertEquals("99.5%", charge.percentage());
         poll(List.of(bar(91)), 800);
-        assertEquals(0, charge.strength(800));
+        assertTrue(charge.strength(800) > 0);
+        poll(List.of(bar(91)), 1800);
+        assertEquals(0, charge.strength(1800));
         assertEquals("", charge.percentage());
     }
 }

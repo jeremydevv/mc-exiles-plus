@@ -17,6 +17,8 @@ auction/AuctionCanvas
 auction/AuctionDeepPanel
 auction/AuctionDeepSearch
 auction/AuctionLayout
+auction/AuctionNavigation
+auction/AuctionPageCache
 auction/AuctionSale
 auction/AuctionScreen
 auction/AuctionSearch
@@ -118,6 +120,7 @@ items/ItemCatalog
 items/ItemDetailScreen
 items/ItemGridLayout
 items/ItemIcons
+items/ItemText
 mines/MineEvent
 mines/MineLayout
 mines/MineTimers
@@ -132,7 +135,9 @@ mixin/CursorPacketMixin
 mixin/CursorPickupMixin
 mixin/ExilesLogoMixin
 mixin/ExilesLogoTextureMixin
+mixin/InventoryEffectsMixin
 mixin/InventoryGuideMixin
+mixin/InventoryInputMixin
 mixin/OpeningHudMixin
 mixin/OpeningInventoryMixin
 mixin/OpeningKeysMixin
@@ -160,6 +165,7 @@ pickaxe/EquippedUpgradeScreen
 pickaxe/PickaxeCatalog
 pickaxe/PickaxeReader
 pickaxe/ShardBalance
+pickaxe/ShardWallet
 pickaxe/UpgradeHint
 pickaxe/UpgradeRequest
 poi/CollectibleJourney

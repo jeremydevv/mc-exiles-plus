@@ -120,7 +120,7 @@ public class PoiGuide implements GuideModule {
     @Override public void pickaxeUpgrades(GuiGraphicsExtractor g) { MineHud.renderUpgrades(g, session); }
 
     @Override public boolean dismissTurbo(Minecraft client) {
-        if (!turboGameplay(client) || !turbo.dismiss(styles, session.miningPress())) return false;
+        if (!turboGameplay(client) || !turbo.dismiss(styles, session.miningPress(), client.hasShiftDown())) return false;
         styles.flush();
         return true;
     }
