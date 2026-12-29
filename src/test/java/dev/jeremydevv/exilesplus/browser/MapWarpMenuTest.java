@@ -50,6 +50,28 @@ class MapWarpMenuTest {
         assertTrue(new MapWarpMenu.Listings().lockedMines(true, 0).isEmpty());
     }
 
+    @Test void blankPaperMustMatchTheBorderModelNameAndLore() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var blank = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.PAPER);
+        blank.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.empty());
+        blank.set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA,
+                new net.minecraft.world.item.component.CustomModelData(List.of(1011f), List.of(), List.of(), List.of()));
+        var items = new net.minecraft.world.item.ItemStack[81];
+        java.util.Arrays.fill(items, blank);
+        assertEquals(0, MapWarpMenu.occupiedRanks(items));
+        items[27] = blank.copy();
+        items[27].set(net.minecraft.core.component.DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(
+                List.of(net.minecraft.network.chat.Component.literal("Price: 20 gems"))));
+        assertEquals(1 << 18, MapWarpMenu.occupiedRanks(items));
+        items[27] = blank.copy();
+        items[27].set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA,
+                new net.minecraft.world.item.component.CustomModelData(List.of(1142f), List.of(), List.of(), List.of()));
+        assertEquals(1 << 18, MapWarpMenu.occupiedRanks(items));
+        items[27] = null;
+        assertEquals(-1, MapWarpMenu.occupiedRanks(items));
+    }
+
     @Test void onlyExactCurrentServerSlot() {
         listing(inventory, 54, "a", "1,406", "Left-click to warp");
         assertEquals(-1, page.exact("a", 1406));

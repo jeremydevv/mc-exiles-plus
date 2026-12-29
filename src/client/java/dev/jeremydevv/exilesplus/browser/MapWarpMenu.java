@@ -210,14 +210,33 @@ final class MapWarpMenu {
             newVisit = false;
         }
         if ("mines".equals(glyphs.background(current.getTitle().getString()))) {
-            int occupied = 0;
-            for (int i = 0; i < 26 && items.length > 34; i++) {
-                var stack = items[9 + i];
-                if (stack != null && !stack.isEmpty()) occupied |= 1 << i;
-            }
-            blankMines = page.lockedMines(menu == fullGrid && items.length == 81, occupied);
+            blankMines = page.lockedMines(menu == fullGrid && items.length == 81, occupiedRanks(items));
         }
         offers.putAll(page.offers);
+    }
+
+    static int occupiedRanks(ItemStack[] items) {
+        if (items.length < 35) return -1;
+        ItemStack border = items[0];
+        int occupied = 0;
+        for (int i = 0; i < 26; i++) {
+            var stack = items[9 + i];
+            if (stack == null) return -1;
+            if (!stack.isEmpty() && !blankCell(stack, border)) occupied |= 1 << i;
+        }
+        return occupied;
+    }
+
+    private static boolean blankCell(ItemStack stack, ItemStack border) {
+        // The server fills unused cells with the same invisible paper as the menu border.
+        if (border == null || !stack.is(net.minecraft.world.item.Items.PAPER)
+                || stack.getCount() != 1 || border.getCount() != 1
+                || !ItemStack.isSameItemSameComponents(stack, border)
+                || !stack.getHoverName().getString().isBlank()) return false;
+        var lore = stack.get(DataComponents.LORE);
+        var model = stack.get(DataComponents.CUSTOM_MODEL_DATA);
+        return (lore == null || lore.lines().isEmpty()) && model != null
+                && model.floats().equals(java.util.List.of(1011f));
     }
 
     boolean settled(long now) {
