@@ -1,0 +1,7 @@
+{
+  "opening.reel": {
+    "sounds": [
+      { "name": "exiles_plus:opening/reel", "stream": true }
+    ]
+  }
+}

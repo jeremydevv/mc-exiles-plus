@@ -11,7 +11,12 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
 import net.minecraft.util.Util;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -26,6 +31,7 @@ public final class LootOpenings extends Overlay {
     private final GuideSession session;
     private final OpeningObserver observer = new OpeningObserver(this::show);
     private final OpeningReel reel = new OpeningReel();
+    private SoundInstance music;
     private LocalPlayer opener;
     private Screen rewardScreen;
     private String waitingFor;
@@ -39,7 +45,10 @@ public final class LootOpenings extends Overlay {
         return instance;
     }
 
-    public void observeTick(Minecraft client) { observer.tick(client); }
+    public void observeTick(Minecraft client) {
+        if (music != null && (client.gui.overlay() != this || !reel.spinning())) stopMusic(client);
+        observer.tick(client);
+    }
 
     public void disconnected(Minecraft client) {
         observer.reset();
@@ -99,9 +108,23 @@ public final class LootOpenings extends Overlay {
         reel.start(result.source(), cards.rewards(), cards.previews(),
                 mode == OpeningMode.SUMMARY || client.options.screenEffectScale().get() == 0);
         if (client.gui.overlay() != this) attach(client);
+        stopMusic(client);
+        if (reel.spinning()) {
+            music = new SimpleSoundInstance(Identifier.fromNamespaceAndPath("exiles_plus", "opening.reel"),
+                    SoundSource.MUSIC, 0.65f, 1.0f, RandomSource.create(), true, 0,
+                    SoundInstance.Attenuation.NONE, 0, 0, 0, true);
+            client.getSoundManager().play(music);
+        }
+    }
+
+    private void stopMusic(Minecraft client) {
+        if (music == null) return;
+        client.getSoundManager().stop(music);
+        music = null;
     }
 
     public void skip() {
+        stopMusic(Minecraft.getInstance());
         if (waitingFor != null) {
             observer.reset();
             dismiss(Minecraft.getInstance());
@@ -112,6 +135,7 @@ public final class LootOpenings extends Overlay {
     }
 
     private void dismiss(Minecraft client) {
+        stopMusic(client);
         reel.dismiss();
         waitingFor = null;
         opener = null;
