@@ -1,6 +1,18 @@
 package dev.jeremydevv.exilesplus.browser;
 
 import java.util.List;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.entity.EntityEquipment;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -16,61 +28,99 @@ class MapWarpMenuTest {
         }
     }
 
-    private int mineGrid() {
-        int occupied = 0;
-        for (char rank : "abcdefghijkmopqr".toCharArray()) {
-            int index = rank - 'a';
-            listing(server, 9 + index, String.valueOf(rank), "1,406", "Left-click to warp");
-            occupied |= 1 << index;
-        }
-        return occupied;
+    @Test void partialRefreshRetainsOnlyUnexpiredQuotesUntilCompleteReplacement() {
+        var menu = new MapWarpMenu();
+        listing(server, 13, "e", "250", "Left-click to warp");
+        listing(server, 14, "f", "350", "Left-click to warp");
+        long now = System.nanoTime();
+        menu.publish(page, now);
+        menu.completeVisit();
+        assertTrue(menu.reusable(now + 1));
+        assertFalse(menu.reusable(now + 5_000_000_000L));
+        assertEquals(250, menu.offer("e", now + 5_000_000_000L).gems().orElseThrow());
+        menu.beginRefresh();
+        assertEquals(250, menu.offer("e", now + MapWarpMenu.DISPLAY - 1).gems().orElseThrow());
+        assertEquals(MapWarp.Status.UNLOCKED, menu.offer("e", now + MapWarpMenu.DISPLAY).status());
+        var partial = new MapWarpMenu.Listings();
+        partial.add(13, "e", java.util.OptionalLong.of(275));
+        menu.publish(partial, now + 1);
+        assertEquals(275, menu.offer("e").gems().orElseThrow());
+        assertEquals(350, menu.offer("f").gems().orElseThrow());
+        assertEquals(MapWarp.Status.UNKNOWN, menu.offer("g").status());
+        menu.completeVisit();
+        assertEquals(MapWarp.Status.UNLOCKED, menu.offer("f").status());
+        assertEquals(275, menu.offer("e").gems().orElseThrow());
     }
 
-    @Test void completeGridLocksOnlyBlankRanksAndKeepsQAndR() {
-        int occupied = mineGrid();
-        assertEquals(java.util.Set.of("l", "n", "s", "t", "u", "v", "w", "x", "y", "z"),
-                page.lockedMines(true, occupied));
+    @Test void missingRankNeverImpliesLock() {
+        listing(server, 25, "q", "1,406", "Left-click to warp");
+        listing(server, 26, "r", "1,406", "Left-click to warp");
         assertEquals(25, page.exact("q", 1406));
         assertEquals(26, page.exact("r", 1406));
-        assertEquals(-1, page.exact("s", 1406));
-        assertTrue(page.lockedMines(false, occupied).isEmpty());
-        assertTrue(page.lockedMines(true, occupied | 1 << 11).isEmpty());
-        listing(server, 20, "l", "250", "Left-click to warp");
-        assertFalse(page.lockedMines(true, occupied | 1 << 11).contains("l"));
-        assertEquals(20, page.exact("l", 250));
+        assertEquals(MapWarp.Status.UNKNOWN, page.offer("e").status());
+        assertEquals(-1, page.exact("e", 1406));
+        listing(server, 13, "e", "250", "Left-click to warp");
+        assertEquals(13, page.exact("e", 250));
     }
 
-    @Test void conflictingRanksAndOtherPagesCannotInferLocks() {
-        int occupied = mineGrid();
-        listing(server, 20, "n", "99", "Left-click to warp");
-        assertTrue(page.lockedMines(true, occupied | 1 << 11).isEmpty());
-        var special = new MapWarpMenu.Listings();
-        special.add(12, "echo", java.util.OptionalLong.of(100));
-        assertTrue(special.lockedMines(true, 1 << 3).isEmpty());
-        assertTrue(new MapWarpMenu.Listings().lockedMines(true, 0).isEmpty());
+    private static ItemStack mine(String rank, String price) {
+        var item = new ItemStack(Holder.direct(Items.PAPER, DataComponentMap.EMPTY));
+        item.set(DataComponents.CUSTOM_NAME, Component.literal(rank + " Mine"));
+        item.set(DataComponents.LORE, new ItemLore(List.of(
+                Component.literal("Price: " + price + " gems"),
+                Component.literal("Distance: 20 blocks"),
+                Component.literal("Left-click to warp"))));
+        return item;
     }
 
-    @Test void blankPaperMustMatchTheBorderModelNameAndLore() {
-        net.minecraft.SharedConstants.tryDetectVersion();
-        net.minecraft.server.Bootstrap.bootStrap();
-        var blank = new net.minecraft.world.item.ItemStack(net.minecraft.core.Holder.direct(
-                net.minecraft.world.item.Items.PAPER, net.minecraft.core.component.DataComponentMap.EMPTY));
-        blank.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.empty());
-        blank.set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA,
-                new net.minecraft.world.item.component.CustomModelData(List.of(1011f), List.of(), List.of(), List.of()));
-        var items = new net.minecraft.world.item.ItemStack[81];
-        java.util.Arrays.fill(items, blank);
-        assertEquals(0, MapWarpMenu.occupiedRanks(items));
-        items[27] = blank.copy();
-        items[27].set(net.minecraft.core.component.DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(
-                List.of(net.minecraft.network.chat.Component.literal("Price: 20 gems"))));
-        assertEquals(1 << 18, MapWarpMenu.occupiedRanks(items));
-        items[27] = blank.copy();
-        items[27].set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA,
-                new net.minecraft.world.item.component.CustomModelData(List.of(1142f), List.of(), List.of(), List.of()));
-        assertEquals(1 << 18, MapWarpMenu.occupiedRanks(items));
-        items[27] = null;
-        assertEquals(-1, MapWarpMenu.occupiedRanks(items));
+    @Test void fullChestThenDeltaPublishesEAndTracksOnlyCurrentServerSlots() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var player = new Inventory(null, new EntityEquipment());
+        var chest = ChestMenu.oneRow(1, player);
+        var menu = new MapWarpMenu();
+        var title = Component.literal("Warps");
+        chest.getSlot(0).set(mine("A", "120"));
+        chest.getSlot(9).set(mine("E", "999"));
+        assertTrue(menu.inspect(chest, title, player));
+        assertFalse(menu.completePage(chest, true));
+        menu.contents(chest, chest.slots.size());
+        assertTrue(menu.inspect(chest, title, player));
+        assertTrue(menu.completePage(chest, true));
+        assertEquals(MapWarp.Status.UNKNOWN, menu.offer("e").status());
+        chest.getSlot(4).set(mine("E", "250"));
+        assertTrue(menu.inspect(chest, title, player));
+        assertTrue(menu.completePage(chest, true));
+        assertEquals(4, menu.exact("e", 250));
+        assertEquals(-1, menu.exact("e", 999));
+        chest.getSlot(4).set(mine("E", "275"));
+        assertTrue(menu.inspect(chest, title, player));
+        assertEquals(-1, menu.exact("e", 250));
+        assertEquals(4, menu.exact("e", 275));
+        menu.beginPageTurn();
+        assertFalse(menu.completePage(chest, true));
+        assertFalse(menu.inspect(chest, title, player));
+        assertEquals(-1, menu.exact("e", 275));
+        assertEquals(275, menu.offer("e").gems().orElseThrow());
+        var unrelated = ChestMenu.oneRow(2, player);
+        unrelated.getSlot(4).set(mine("E", "500"));
+        assertFalse(menu.inspect(unrelated, Component.literal("Shop"), player));
+        assertEquals(275, menu.offer("e").gems().orElseThrow());
+    }
+
+    @Test void explicitLockSupersedesPriorAccessAndSessionResetClearsEvidence() {
+        var menu = new MapWarpMenu();
+        listing(server, 4, "e", "250", "Left-click to warp");
+        menu.publish(page, 0);
+        assertEquals(MapWarp.Status.UNLOCKED, menu.offer("e", MapWarpMenu.DISPLAY).status());
+        var locked = new MapWarpMenu.Listings();
+        locked.add(4, "e", java.util.OptionalLong.empty(), MapWarp.Status.LOCKED);
+        menu.publish(locked, 1);
+        assertEquals(MapWarp.Status.LOCKED, menu.offer("e", 2).status());
+        assertEquals(MapWarp.Status.UNKNOWN, menu.offer("e", MapWarpMenu.DISPLAY + 1).status());
+        menu.publish(page, 2);
+        menu.clear();
+        assertEquals(MapWarp.Status.UNKNOWN, menu.offer("e", 3).status());
     }
 
     @Test void detectsInPlaceRepricingAndPageControlChanges() {

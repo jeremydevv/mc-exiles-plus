@@ -33,6 +33,14 @@ class MapWarpPricesTest {
         return result.toString();
     }
 
+    @Test void onlyExplicitLockStatusBlocksAnOtherwisePricedWarp() {
+        for (String text : List.of("Not locked", "Locked chests nearby", "Previously locked", "Unlock cost: 100 Gems")) {
+            var lore = List.of("Price: 250 gems", "Distance: 20 blocks", "Left-click to warp", text);
+            assertEquals(OptionalLong.of(250), MapWarpPrices.listedPrice("e", lore));
+        }
+        assertEquals(MapWarp.Status.LOCKED, MapWarpPrices.blocked(List.of("This warp is locked.")));
+    }
+
     @Test void reloadReadsTheCurrentPackStackEvenWithTheSameManager() {
         var stack = new java.util.ArrayList<net.minecraft.server.packs.resources.Resource>();
         var type = net.minecraft.server.packs.resources.ResourceManager.class;

@@ -37,7 +37,10 @@ public final class PoiTooltip {
             if (offer.status() == MapWarp.Status.SPAWN_COMMAND) return new WarpPanel("/spawn", "Go to spawn");
             if (offer.status() == MapWarp.Status.LOCKED)
                 return new WarpPanel("Warp locked", null, !checking && offer.key().length() == 1 ? "R · Check nearby" : null);
-            if (!offer.direct()) return new WarpPanel(checking ? "Checking…" : offer.blockedReason(), null);
+            if (!offer.direct()) {
+                return new WarpPanel(checking ? "Checking…" : offer.blockedReason(),
+                        !checking && offer.canCheckPrice() ? "Check price" : null);
+            }
             long gems = offer.gems().getAsLong();
             String price = gems == 0 ? "Free" : String.format(Locale.ROOT, "%,d gems", gems);
             return new WarpPanel(price, MapWarp.changed(offer) ? "Confirm warp" : "Instant warp");
@@ -247,7 +250,7 @@ public final class PoiTooltip {
         // Group the input with its action and the currency icon with its amount.
         drawRightMouse(art, left, cy);
         int labelX = left + 19;
-        if (panel.price.equals("/spawn")) {
+        if (panel.price.equals("/spawn") || panel.action.equals("Check price")) {
             art.text(art.fit(panel.action, priceX - labelX - 6), labelX, cy, WHITE);
             art.text(panel.price, priceX, cy, MINT);
             return;

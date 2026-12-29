@@ -18,6 +18,15 @@ class PoiTooltipTest {
         assertEquals("/spawn", panel.price());
         assertEquals(panel, PoiTooltip.WarpPanel.from(offer, false));
     }
+    @Test void knownUnlockedWarpCanRequestAPriceWithoutOfferingTravel() {
+        var offer = new MapWarp.Offer(OptionalLong.empty(), "e", MapWarp.Status.UNLOCKED);
+        assertFalse(offer.direct());
+        var panel = PoiTooltip.WarpPanel.from(offer, false);
+        assertEquals("Unlocked", panel.price());
+        assertEquals("Check price", panel.action());
+        assertNull(PoiTooltip.WarpPanel.from(offer, true).action());
+    }
+
     private final MenuArt art = new MenuArt() {
         void fill(int x, int y, int end, int bottom, int color) { }
         void badge(MenuBadge badge, int x, int y) { fail("POI tooltip drew a menu badge"); }

@@ -1,211 +1,255 @@
 package dev.jeremydevv.exilesplus.browser;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.jeremydevv.exilesplus.GuideSession;
 import dev.jeremydevv.exilesplus.poi.WikiPoi;
 import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.screens.Overlay;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.phys.Vec3;
 
-/** The map owns rendering and input. Vanilla's open container supplies the server's live prices. */
+/** Owns one requested server menu. Vanilla applies its packets while the map keeps focus. */
 final class MapWarpRefresh {
+    static final long TIMEOUT = 5_000_000_000L;
+    private static final long PAGE_DWELL = 900_000_000L;
     private static MapWarpRefresh current;
+    private static boolean sending;
+    private static ClosedWindow retired;
+
+    private record ClosedWindow(ClientPacketListener connection, int id, long until) {}
     private final Minecraft client;
-    private final WikiScreen map;
+    private final GuideSession session;
     private final LocalPlayer player;
     private final Vec3 origin;
-    private final int width, height;
-    private GuiEventListener focus;
-    private final long deadline = System.nanoTime() + 5_000_000_000L;
+    private long deadline;
     private final Set<Set<String>> pages = new HashSet<>();
-    private WikiPoi destination;
+    private WikiScreen map;
+    private WikiPoi target;
     private long expected;
     private MapWarpShortcut.Suggestion confirmed;
-    private AbstractContainerScreen<?> view;
-    private Set<String> turningFrom;
-    private boolean abandoned, restoring, clicked;
+    private AbstractContainerMenu container;
+    private Component title;
+    private boolean dirty, readable, clicked;
     private boolean complete = true;
-    private Screen returnScreen;
-    private long turnDeadline;
-    // setScreen removes the map before installing the server screen. Cover that one transition.
-    private final Overlay cover = new Overlay() {
-        @Override public void extractRenderState(GuiGraphicsExtractor g) { map.extractRenderState(g); }
-        @Override public boolean isPausing() { return false; }
-    };
+    private long updatedAt, turnDeadline;
+    private Set<String> turningFrom;
 
-    private MapWarpRefresh(Minecraft client, WikiScreen map, WikiPoi destination, long expected) {
+    private MapWarpRefresh(Minecraft client, GuideSession session, WikiScreen map, long now) {
         this.client = client;
+        this.session = session;
         this.map = map;
-        this.destination = destination;
-        this.expected = expected;
         player = client.player;
         origin = player.position();
-        width = map.width;
-        height = map.height;
-        focus = map.getFocused();
+        deadline = now + TIMEOUT;
     }
 
-    static boolean start(Minecraft client, GuideSession session, WikiScreen map, WikiPoi destination, long expected,
+    // A target with no expected price requests a quote only. A new gesture is needed to travel.
+    static boolean start(Minecraft client, GuideSession session, WikiScreen map, WikiPoi target, long expected,
                          MapWarpShortcut.Suggestion confirmed) {
         if (!session.active() || client.level != session.level() || client.player == null || client.gameMode == null
-                || client.gui.screen() != map || client.gui.overlay() != null) return false;
-        if (current != null && current.map == map && !current.abandoned && !current.clicked) {
-            if (destination == null || current.destination != null) return false;
-            current.destination = destination;
-            current.expected = expected;
-            current.confirmed = confirmed;
-            return true;
+                || !client.player.isAlive() || client.player.isSpectator() || client.gui.screen() != map
+                || client.gui.overlay() != null || client.player.connection != client.getConnection()) return false;
+        long now = System.nanoTime();
+        var job = current;
+        if (job != null) {
+            if (!job.valid(client.getConnection()) || !job.origin.equals(client.player.position())) {
+                job.finish(true);
+            } else if (job.clicked || now >= job.deadline) {
+                return false;
+            } else if (job.map == null || job.map == map) {
+                job.map = map;
+                if (target == null || job.expected >= 0 && job.target != null) return false;
+                // A priced target on an earlier page needs a fresh visit for its actual slot.
+                if (job.pages.stream().anyMatch(keys -> keys.contains(MapWarp.key(target)))) job.finish(true);
+                else {
+                    if (!target.equals(job.target)) job.deadline = now + TIMEOUT;
+                    job.target = target;
+                    job.expected = expected;
+                    job.confirmed = confirmed;
+                    return true;
+                }
+            } else return false;
         }
-        if (client.player.containerMenu != client.player.inventoryMenu || !client.player.inventoryMenu.getCarried().isEmpty()) return false;
-        if (current != null) current.drop();
-        current = new MapWarpRefresh(client, map, destination, expected);
-        current.confirmed = confirmed;
-        MapWarp.menu.beginRefresh();
-        MapWarp.request(client);
+        if (client.player.containerMenu != client.player.inventoryMenu || !client.player.inventoryMenu.getCarried().isEmpty()
+                || target == null && MapWarp.menu.fresh(client)) return false;
+        job = new MapWarpRefresh(client, session, map, now);
+        job.target = target;
+        job.expected = expected;
+        job.confirmed = confirmed;
+        current = job;
+        MapWarp.menu.beginRefresh(client);
+        sending = true;
+        try {
+            MapWarp.request(client);
+        } finally {
+            sending = false;
+        }
         return true;
     }
 
+    private boolean valid(ClientPacketListener connection) {
+        return connection != null && client.player == player && player.connection == connection
+                && client.getConnection() == connection && session.active() && client.level == session.level()
+                && client.level == player.level() && player.isAlive();
+    }
+
     static boolean busy() {
-        return current != null && !current.abandoned && System.nanoTime() < current.deadline;
-    }
-
-    static boolean restoring(WikiScreen screen) {
-        return current != null && current.map == screen && current.restoring
-                && current.width == screen.width && current.height == screen.height;
-    }
-
-    static void removed(WikiScreen screen) {
         var job = current;
-        if (job == null || job.map != screen || job.restoring || job.abandoned || job.clicked) return;
-        if (job.client.gui.overlay() == null) job.client.gui.setOverlay(job.cover);
+        return job != null && job.map != null && System.nanoTime() < job.deadline;
     }
 
-    // Back, Escape, route selection and the map shortcut have explicitly chosen a different screen.
-    static void leaving(WikiScreen screen, Screen next) {
+    static void outgoing(String command) {
+        if (sending || current == null) return;
+        String root = command.strip().split(" ", 2)[0];
+        if (root.equalsIgnoreCase("warp") || root.equalsIgnoreCase("warps")) current.finish(true);
+    }
+
+    static void leaving(WikiScreen map) {
         var job = current;
-        if (job == null || job.map != screen) return;
-        job.abandoned = true;
-        job.destination = null;
-        job.returnScreen = next;
-        job.uncover();
-        if (job.ownsContainer()) {
-            job.player.closeContainer();
-            job.view = null;
+        if (job == null || job.map != map) return;
+        job.map = null;
+        job.target = null;
+        job.confirmed = null;
+        // The command is already on the wire. A late, recognized reply can be closed quietly.
+        if (job.container != null) job.finish(true);
+    }
+
+    static boolean open(Minecraft client, ClientPacketListener connection, ClientboundOpenScreenPacket packet) {
+        int id = packet.getContainerId();
+        if (retired != null && retired.connection == connection && retired.id == id) retired = null;
+        var job = current;
+        if (job == null || !job.valid(connection)) return false;
+        var player = client.player;
+        if (job.clicked || !(player.containerMenu == player.inventoryMenu || job.ownsContainer())
+                || !player.containerMenu.getCarried().isEmpty() || !isChest(packet.getType())
+                || !MapWarp.menu.namedMenu(packet.getTitle().getString())) {
+            // Vanilla is opening another menu and will install its own model and screen.
+            job.finish(false);
+            return false;
         }
+        if (job.ownsContainer() && job.container.containerId != id)
+            retired = new ClosedWindow(connection, job.container.containerId, System.nanoTime() + TIMEOUT);
+        job.container = packet.getType().create(id, player.getInventory());
+        player.containerMenu = job.container;
+        job.title = packet.getTitle();
+        job.dirty = true;
+        job.readable = false;
+        job.updatedAt = System.nanoTime();
+        if (job.map == null || client.gui.screen() != job.map || job.updatedAt >= job.deadline) job.finish(true);
+        return true;
     }
 
-    private void uncover() {
-        if (client.gui.overlay() == cover) client.gui.setOverlay(null);
+    static boolean isChest(MenuType<?> type) {
+        return type == MenuType.GENERIC_9x1 || type == MenuType.GENERIC_9x2 || type == MenuType.GENERIC_9x3
+                || type == MenuType.GENERIC_9x4 || type == MenuType.GENERIC_9x5 || type == MenuType.GENERIC_9x6;
     }
 
-    private boolean ownsContainer() { return view != null && player.containerMenu == view.getMenu(); }
+    // Coalesce bursts of full-content and individual slot packets into one parse per client tick.
+    static void updated(Minecraft client, ClientPacketListener connection, int id) {
+        var job = current;
+        if (job != null && job.client == client && job.valid(connection) && job.ownsContainer()
+                && job.container.containerId == id) job.dirty = true;
+    }
+
+    static boolean closed(Minecraft client, ClientPacketListener connection, int id) {
+        if (retired != null && retired.connection == connection && retired.id == id) {
+            boolean recent = System.nanoTime() < retired.until;
+            retired = null;
+            if (recent) return true;
+        }
+        var job = current;
+        if (job == null || job.client != client || !job.valid(connection) || !job.ownsContainer()
+                || job.container.containerId != id) return false;
+        boolean paidClick = job.clicked;
+        job.player.containerMenu = job.player.inventoryMenu;
+        job.container = null;
+        job.readable = false;
+        if (job.turningFrom == null || paidClick) job.finish(false);
+        return !paidClick || client.gui.screen() != job.map;
+    }
+
+    private boolean ownsContainer() { return container != null && player.containerMenu == container; }
 
     static boolean tick(Minecraft client, GuideSession session) {
         var job = current;
         if (job == null) return false;
-        if (!session.active() || client.player != job.player || client.level != session.level()
-                || client.level != job.player.level() || !job.player.isAlive()) {
-            job.drop();
+        if (session != job.session || !job.valid(client.getConnection())) {
+            job.finish(job.player.connection == client.getConnection());
             return false;
         }
-        job.step();
-        return true;
+        long now = System.nanoTime();
+        if (job.container == null) {
+            // Stop showing "Checking" at the deadline. Keep a short bounded window for a late open.
+            if (now >= job.deadline + TIMEOUT || job.turningFrom != null && now >= job.turnDeadline)
+                job.finish(false);
+        } else if (!job.ownsContainer()) {
+            job.finish(false);
+        } else if (job.map == null || client.gui.screen() != job.map || now >= job.deadline
+                || !job.origin.equals(job.player.position()) || (job.clicked || job.turningFrom != null) && now >= job.turnDeadline) {
+            boolean traveled = job.clicked && !job.origin.equals(job.player.position()) && client.gui.screen() == job.map;
+            job.finish(true);
+            if (traveled) client.gui.setScreen(null);
+        } else if (!job.clicked) {
+            job.read(now);
+        }
+        return current != null;
     }
 
-    private void step() {
-        var screen = client.gui.screen();
-        long now = System.nanoTime();
-        var incoming = screen instanceof AbstractContainerScreen<?> container && player.containerMenu == container.getMenu()
-                ? container : null;
-        if (abandoned) {
-            if (incoming != null && (MapWarp.menu.namedMenu(incoming.getTitle().getString()) || MapWarp.menu.inspect(client, incoming))) {
-                player.closeContainer();
-                if (client.gui.screen() == null && returnScreen != null) client.gui.setScreen(returnScreen);
-                drop();
-            } else if (now >= deadline || screen != returnScreen && incoming == null) drop();
-            return;
+    private void read(long now) {
+        if (dirty) {
+            dirty = false;
+            readable = MapWarp.menu.inspect(client, container, title);
+            updatedAt = now;
         }
-        if (clicked) {
-            // A server confirmation or completed teleport takes over normally.
-            if (!ownsContainer() || screen != map) drop();
-            else if (now >= turnDeadline || !origin.equals(player.position())) finish(origin.equals(player.position()));
-            return;
-        }
-        if (incoming != null) {
-            // This is the container that replaced our map while its own /warps request was outstanding.
-            // Screen ownership is independent of the title font and of when the server fills the slots.
-            if (!(incoming.getMenu() instanceof ChestMenu) && !MapWarp.menu.namedMenu(incoming.getTitle().getString())
-                    && !MapWarp.menu.inspect(client, incoming)) {
-                drop();
-                return;
-            }
-            view = incoming;
-            showMap();
-        } else if (screen == null) {
-            // Servers can close the previous screen before opening or replacing the warp inventory.
-            showMap();
-        } else if (screen != map) {
-            drop();
-            return;
-        } else {
-            focus = map.getFocused();
-        }
-        if (!ownsContainer()) {
-            // A slow reply can arrive after the price lookup times out. Keep the map's screen
-            // handoff armed until its reply or the user's explicit exit, without sending another command.
-            return;
-        }
-        if (now >= deadline || destination != null && !origin.equals(player.position())) {
-            finish(true);
-            return;
-        }
-        if (!MapWarp.menu.inspect(client, view) || !MapWarp.menu.settled(now)) return;
+        if (!readable || !MapWarp.menu.settled(now)) return;
         var keys = MapWarp.menu.pageKeys();
-        if (turningFrom != null && turningFrom.equals(keys)) {
-            if (now >= turnDeadline) finish(true);
-            return;
-        }
+        if (turningFrom != null && turningFrom.equals(keys)) return;
         turningFrom = null;
-        if (destination != null && keys.contains(MapWarp.key(destination))) {
-            int slot = MapWarp.menu.slot(client, view, destination, expected);
-            if (slot < 0) {
-                MapWarp.changed(MapWarp.key(destination));
-                var offer = MapWarp.offer(destination);
-                if (!offer.direct()) client.gui.hud.setOverlayMessage(
-                        net.minecraft.network.chat.Component.literal(offer.warning()), false);
-                finish(true);
+        String key = MapWarp.key(target);
+        if (key != null && keys.contains(key) && MapWarp.menu.offer(key).status() != MapWarp.Status.UNKNOWN) {
+            if (expected >= 0) {
+                submit(key, now);
                 return;
             }
-            if (!view.getMenu().getCarried().isEmpty()) { finish(true); return; }
-            if (!dispatch(slot, () -> map.acceptWarpClick(destination, confirmed), index -> {
-                clicked = true;
-                MapBrowser.notify(MapBrowser.Event.WARP_ACTION);
-                turnDeadline = now + 2_000_000_000L;
-                click(index);
-            })) finish(true);
-            return;
+            target = null;
+            key = null;
         }
-        int next = MapWarp.menu.page(view, true);
-        complete &= MapWarp.menu.completePage(view, pages.isEmpty());
-        if (next == -1 && complete && view.getMenu().getCarried().isEmpty()) {
-            MapWarp.menu.completeVisit();
-        }
-        if (next < 0 || !view.getMenu().getCarried().isEmpty() || pages.size() >= 12 || !pages.add(keys)) {
+        // Display each priced entry as soon as it arrives. Give slow slot updates time before
+        // navigating away, and keep a specifically requested unquoted mine open until the deadline.
+        if (now - updatedAt < PAGE_DWELL) return;
+        int next = MapWarp.menu.page(container, true);
+        if (key != null && (next == -1 || key.length() == 1 && MapWarp.menu.mineGrid(title, container))) return;
+        boolean fullPage = MapWarp.menu.completePage(container, pages.isEmpty());
+        if (next == -1 && !fullPage) return;
+        complete &= fullPage;
+        if (!container.getCarried().isEmpty()) { finish(true); return; }
+        if (next == -1 && complete) MapWarp.menu.completeVisit();
+        if (next < 0 || pages.size() >= 12 || !pages.add(keys)) {
             finish(true);
             return;
         }
         turningFrom = keys;
-        turnDeadline = now + 1_200_000_000L;
+        turnDeadline = now + 1_500_000_000L;
+        MapWarp.menu.beginPageTurn();
         click(next);
+    }
+
+    private void submit(String key, long now) {
+        int slot = MapWarp.menu.slot(client, container, title, target, expected);
+        if (slot < 0) MapWarp.changed(key);
+        if (!container.getCarried().isEmpty() || !dispatch(slot, () -> map.acceptWarpClick(target, confirmed), index -> {
+            clicked = true;
+            MapBrowser.notify(MapBrowser.Event.WARP_ACTION);
+            turnDeadline = now + 2_000_000_000L;
+            click(index);
+        })) finish(true);
     }
 
     static boolean dispatch(int slot, java.util.function.BooleanSupplier accepted, java.util.function.IntConsumer click) {
@@ -215,36 +259,26 @@ final class MapWarpRefresh {
     }
 
     private void click(int slot) {
-        client.gameMode.handleContainerInput(view.getMenu().containerId, slot, 0, ContainerInput.PICKUP, player);
+        client.gameMode.handleContainerInput(container.containerId, slot, 0, ContainerInput.PICKUP, player);
     }
 
-    private void showMap() {
-        restoring = true;
-        client.gui.setScreen(map);
-        if (focus != null && map.children().contains(focus)) map.setFocused(focus);
-        restoring = false;
-        uncover();
-    }
-
-    private void finish(boolean returnToMap) {
+    private void finish(boolean closeOnServer) {
         if (ownsContainer()) {
-            var window = client.getWindow();
-            double x = client.mouseHandler.getScaledXPos(window) * window.getScreenWidth() / window.getGuiScaledWidth();
-            double y = client.mouseHandler.getScaledYPos(window) * window.getScreenHeight() / window.getGuiScaledHeight();
-            restoring = true;
-            player.closeContainer();
-            if (returnToMap && client.gui.screen() == null) {
-                showMap();
-                if (client.isWindowActive()) InputConstants.releaseMouse(window, x, y);
+            int id = container.containerId;
+            player.containerMenu = player.inventoryMenu;
+            if (closeOnServer && client.getConnection() == player.connection) {
+                retired = new ClosedWindow(player.connection, id, System.nanoTime() + TIMEOUT);
+                player.connection.send(new ServerboundContainerClosePacket(id));
             }
         }
-        drop();
+        if (current == this) {
+            current = null;
+            MapWarp.menu.endRefresh();
+        }
     }
 
-    private void drop() {
-        uncover();
-        if (current == this) current = null;
+    static void disconnect() {
+        if (current != null) current.finish(false);
+        retired = null;
     }
-
-    static void disconnect() { if (current != null) current.drop(); }
 }

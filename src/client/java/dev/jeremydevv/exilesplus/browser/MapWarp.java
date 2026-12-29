@@ -16,7 +16,7 @@ public final class MapWarp {
 
     private MapWarp() { }
 
-    public enum Status { PRICED, LOCKED, UNAVAILABLE, NOT_LISTED, UNKNOWN, SPAWN_COMMAND }
+    public enum Status { PRICED, UNLOCKED, LOCKED, UNAVAILABLE, NOT_LISTED, UNKNOWN, SPAWN_COMMAND }
 
     public record Offer(OptionalLong gems, String key, Status status) {
         public Offer(OptionalLong gems, String key) {
@@ -25,8 +25,13 @@ public final class MapWarp {
 
         public boolean direct() { return status == Status.PRICED && gems.isPresent(); }
 
+        public boolean canCheckPrice() {
+            return status == Status.UNKNOWN || status == Status.NOT_LISTED || status == Status.UNLOCKED;
+        }
+
         public String blockedReason() {
             return switch (status) {
+                case UNLOCKED -> "Unlocked";
                 case LOCKED -> "Locked";
                 case UNAVAILABLE -> "Unavailable";
                 case NOT_LISTED -> "Not listed";
@@ -96,6 +101,8 @@ public final class MapWarp {
             return true;
         }
         if (!pressed.direct()) {
+            if (pressed.canCheckPrice())
+                return MapWarpRefresh.start(client, session, map, point, -1, null);
             client.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal(pressed.warning()), false);
             return false;
         }

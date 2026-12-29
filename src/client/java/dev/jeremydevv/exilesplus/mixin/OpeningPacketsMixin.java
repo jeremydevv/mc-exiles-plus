@@ -23,6 +23,13 @@ abstract class OpeningPacketsMixin {
         return LootOpenings.observing((ClientPacketListener) (Object) this);
     }
 
+    @Inject(method = "handleOpenScreen", cancellable = true, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/screens/MenuScreens;create(Lnet/minecraft/world/inventory/MenuType;Lnet/minecraft/client/Minecraft;ILnet/minecraft/network/chat/Component;)V"))
+    private void exilesPlus$warpOpenScreen(ClientboundOpenScreenPacket packet, CallbackInfo ci) {
+        var connection = (ClientPacketListener) (Object) this;
+        if (MapBrowser.openWarp(connection, packet)) ci.cancel();
+    }
+
     @Inject(method = "handleOpenScreen", at = @At("TAIL"))
     private void exilesPlus$opened(ClientboundOpenScreenPacket packet, CallbackInfo ci) {
         var observer = exilesPlus$opening();
@@ -46,6 +53,7 @@ abstract class OpeningPacketsMixin {
 
     @Inject(method = "handleContainerSetSlot", at = @At("TAIL"))
     private void exilesPlus$slot(ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
+        MapBrowser.warpSlot((ClientPacketListener) (Object) this, packet.getContainerId());
         var observer = exilesPlus$opening();
         if (observer != null) {
             observer.slot(packet.getContainerId(), packet.getSlot(), packet.getItem());
@@ -65,6 +73,13 @@ abstract class OpeningPacketsMixin {
         if (observer == null) return;
         var player = Minecraft.getInstance().player;
         if (player != null && packet.playerId() == player.getId()) observer.pickup();
+    }
+
+    @Inject(method = "handleContainerClose", cancellable = true, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/player/LocalPlayer;clientSideCloseContainer()V"))
+    private void exilesPlus$warpContainerClose(ClientboundContainerClosePacket packet, CallbackInfo ci) {
+        var connection = (ClientPacketListener) (Object) this;
+        if (MapBrowser.closeWarp(connection, packet.getContainerId())) ci.cancel();
     }
 
     @Inject(method = "handleContainerClose", at = @At("TAIL"))
