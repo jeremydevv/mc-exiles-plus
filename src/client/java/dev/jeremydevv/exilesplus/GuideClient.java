@@ -69,7 +69,7 @@ public final class GuideClient extends GuideRuntime implements ClientModInitiali
         ClientReceiveMessageEvents.GAME.register(GuideClient::observeMineNotice);
         ClientReceiveMessageEvents.GAME_CANCELED.register(GuideClient::observeMineNotice);
         ClientSendMessageEvents.ALLOW_COMMAND.register(command -> {
-            session.manualCommand();
+            session.manualCommand(command);
             return true;
         });
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {

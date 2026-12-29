@@ -301,15 +301,33 @@ public final class GuideSession implements AutoCloseable {
         }
     }
 
-    void manualCommand() {
+    void manualCommand(String command) {
         // Any command may be a server alias. Prefer showing a reply when ownership is ambiguous.
-        if (!sendingBalance && walletActive(Minecraft.getInstance())) shards.manualRequest(System.nanoTime());
+        if (!sendingBalance && walletActive(Minecraft.getInstance())) shards.manualRequest(command, System.nanoTime());
     }
 
     boolean hideBalance(Component message, boolean overlay) {
         var client = Minecraft.getInstance();
         return !overlay && walletActive(client)
-                && shards.receive(message, client.player.getGameProfile().name(), System.nanoTime());
+                && shards.receive(message, client.player.getGameProfile().name(),
+                        account -> possibleWalletAlias(client, account), System.nanoTime());
+    }
+
+    private static boolean possibleWalletAlias(Minecraft client, String account) {
+        var connection = client.player.connection;
+        var named = connection.getPlayerInfo(account);
+        if (named != null && !named.getProfile().id().equals(client.player.getUUID())) return false;
+        for (var player : connection.getListedOnlinePlayers()) {
+            var label = player.getTabListDisplayName();
+            if (label != null && !player.getProfile().id().equals(client.player.getUUID())
+                    && label.getString().strip().equalsIgnoreCase(account)) return false;
+        }
+        var self = connection.getPlayerInfo(client.player.getUUID());
+        var display = self == null ? null : self.getTabListDisplayName();
+        if (display == null) return true;
+        String name = display.getString().strip();
+        return !name.matches("[A-Za-z0-9_]{1,16}") || name.equals(account)
+                || name.equals(client.player.getGameProfile().name());
     }
 
     private void clearPickaxe() {
