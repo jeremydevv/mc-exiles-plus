@@ -177,6 +177,35 @@ class OpeningObserverTest {
     }
 
     @Test
+    void countsCardsReplacingTheLastPackInEitherHand() {
+        for (int hand : List.of(0, 40)) {
+            var pack = item("Card Pack", 1);
+            observer.begin(this, hand, pack, index -> index == hand ? pack : ItemStack.EMPTY);
+            observer.message(Component.literal("Opened Card Pack - Got 4 Cards."));
+            observer.slot(0, hand == 40 ? 45 : 36, item("Alex Card", 2));
+            observer.inventorySlot(1, item("Blaze Card", 1));
+            advance(6);
+            assertTrue(observer.pending());
+            observer.inventorySlot(1, item("Blaze Card", 2));
+            advance(6);
+            assertEquals(4, OpeningCards.rewardStacks(results.getLast()).size());
+        }
+        assertEquals(2, results.size());
+    }
+
+    @Test
+    void rejectsOverflowingCardTotals() {
+        use("Card Pack");
+        observer.message(Component.literal("Opened Card Pack - Got 4 Cards."));
+        observer.inventorySlot(0, ItemStack.EMPTY);
+        observer.inventorySlot(1, item("Alex Card", Integer.MAX_VALUE));
+        observer.inventorySlot(2, item("Blaze Card", Integer.MAX_VALUE));
+        observer.inventorySlot(3, item("Alex Card", 6));
+        advance(61);
+        assertTrue(results.isEmpty());
+    }
+
+    @Test
     void acceptsCompleteTaggedNoticesAndPrefersMatchingInventory() {
         for (String pack : List.of("Card Pack", "Rare Card Pack", "Ultra Rare Card Pack")) {
             int count = pack.equals("Card Pack") ? 4 : 5;

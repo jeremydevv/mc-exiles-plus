@@ -179,8 +179,9 @@ public final class OpeningReel {
             }
             centered(g, font, selected.rarity(), center, y + cardHeight + (layout.lanes() > 1 ? 16 : 21), width - 12, color);
         } else {
+            int pointer = layout.columns() > 1 ? y + 5 : y - 1;
             for (int i = 0; i < 6; i++) {
-                g.fill(center - i, y - i - 1, center + i + 1, y - i, GOLD);
+                g.fill(center - i, pointer - i, center + i + 1, pointer - i + 1, GOLD);
                 g.fill(center - i, y + cardHeight + i, center + i + 1, y + cardHeight + i + 1, GOLD);
             }
             centered(g, font, name, center, y + cardHeight + 8, width - 16, MUTED);

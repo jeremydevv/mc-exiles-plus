@@ -33,7 +33,7 @@ final class OpeningMotion {
             columns = Math.clamp(Math.max(columnsForHeight, columnsForWidth), 2, Math.min(5, lanes));
         }
         int rows = Math.ceilDiv(lanes, columns);
-        int labelSpace = lanes == 1 ? 46 : columns == 1 ? 30 : 24;
+        int labelSpace = lanes == 1 ? 46 : columns == 1 ? 30 : 28;
         int available = (height - 40) / rows - labelSpace;
         int preferred = lanes == 1 ? Math.clamp(height / 4, 36, 74) : 58;
         return new Layout(lanes, columns, rows, Math.max(12, Math.min(available, preferred)), labelSpace);

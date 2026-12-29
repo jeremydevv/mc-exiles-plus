@@ -35,6 +35,7 @@ public final class OpeningObserver {
     private String source;
     private int inventorySlot;
     private ItemStack original;
+    private ItemStack offhandCard = ItemStack.EMPTY;
     private ItemStack[] before;
     private ItemStack[] after;
     private int expectedCards;
@@ -69,6 +70,7 @@ public final class OpeningObserver {
     public void reset() {
         source = null;
         original = null;
+        offhandCard = ItemStack.EMPTY;
         before = null;
         after = null;
         expectedCards = 0;
@@ -245,6 +247,10 @@ public final class OpeningObserver {
         }
         if (index != inventorySlot) return;
         if (trove && index == 40) sourceChangeTick = ticks;
+        if (index == 40 && menu < 0 && source.endsWith("Card Pack")) {
+            offhandCard = ItemStack.EMPTY;
+            dirty = true;
+        }
         if (ItemStack.matches(original, stack)) {
             if (consumed) {
                 consumed = false;
@@ -253,7 +259,11 @@ public final class OpeningObserver {
             }
             return;
         }
-        if (menu < 0 && original.getCount() == 1 && !stack.isEmpty()
+        if (menu < 0 && source.endsWith("Card Pack") && original.getCount() == 1 && matchesStack(source, stack)) {
+            // The first draw can replace the last pack without an intermediate empty slot.
+            consumed = true;
+            if (index == 40) offhandCard = stack.copy();
+        } else if (menu < 0 && original.getCount() == 1 && !stack.isEmpty()
                 && expectedCount(1) && matchesStack(source, stack) && (!trove || troveQuantity(stack))) {
             consumed = true;
             direct = List.of(stack.copy());
@@ -264,6 +274,8 @@ public final class OpeningObserver {
                 && Objects.equals(original.get(DataComponents.ITEM_MODEL), stack.get(DataComponents.ITEM_MODEL))
                 && source.equals(sourceName(stack))) {
             consumed = stack.getCount() == original.getCount() - 1;
+        } else if (source.endsWith("Card Pack")) {
+            consumed = false;
         }
         if (consumed && menu < 0 && ticks - openedAt <= 10 && fixedPayout(source, original) != null) {
             fixedAward = true;
@@ -297,6 +309,7 @@ public final class OpeningObserver {
             if (amount <= 0) return;
             gains.add(stack.copyWithCount(amount));
         }
+        if (!offhandCard.isEmpty()) gains.add(offhandCard);
         if (trove && gains.size() == 1 && !troveQuantity(gains.getFirst())) return;
         if (expectedCount(gains)) {
             direct = gains;
@@ -400,7 +413,7 @@ public final class OpeningObserver {
 
     private boolean expectedCount(List<ItemStack> gains) {
         String name = plain(source);
-        int count = gains.stream().mapToInt(ItemStack::getCount).sum();
+        long count = gains.stream().mapToLong(ItemStack::getCount).sum();
         if (name.endsWith("card pack")) {
             return expectedCards > 0 ? count == expectedCards : completeCardNotices() && count == payouts.size();
         }
