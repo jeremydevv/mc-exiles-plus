@@ -13,7 +13,9 @@ public final class MineTimers {
     private static final long ELDER_WINDOW = 30 * MINUTE;
     private static final long MILLENNIUM_WINDOW = 60 * MINUTE;
     private static final long WEEK = 7 * 24 * MILLENNIUM_WINDOW;
-    private static final Pattern FORMATTING = Pattern.compile("(?i)§[0-9a-fk-or]");
+    private static final Pattern FORMATTING = Pattern.compile("(?i)§[0-9a-fk-orx]|[\\p{Cf}\\p{Co}]");
+    private static final Pattern PACK_SPACING = Pattern.compile("[\\uE100-\\uE119]+");
+    private static final String SMALL_CAPS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ";
     private static final Pattern SPACES = Pattern.compile("\\s+");
     private static final Pattern NEXT_OPENING = Pattern.compile(
             "^(?:millennium mine[: ]+)?(?:next opening(?: in)?|opens in|next millennium mine)[: ]+|^millennium mine[: ]+",
@@ -21,6 +23,12 @@ public final class MineTimers {
     private static final Pattern SEPARATOR = Pattern.compile(",(?: and)? | and ");
     private static final Pattern SHIFT = Pattern.compile(
             "Echo Shifted(?:!|:)? (?:to )?Echo (1[0-6]|[1-9])[.!]?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ECHO_COUNTDOWN = Pattern.compile(
+            "Echo Mine[: ·-]+(?:Echo (1[0-6]|[1-9])[: ·-]+)?(?:shifts|closes) in:? (.+?)[.!]?",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern SHIMMER_COUNTDOWN = Pattern.compile(
+            "Shimmer Mines?[: ·-]+(?:(red|blue|yellow|purple|orange|green)[: ·-]+)?closes in:? (.+?)[.!]?",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern COUNTDOWN = Pattern.compile(
             "(?:open now, )?(opens|closes) in:? (.+?)[.!]?", Pattern.CASE_INSENSITIVE);
     private static final Pattern DURATION = Pattern.compile(
@@ -120,9 +128,7 @@ public final class MineTimers {
         String text = clean(message);
         Matcher shifted = SHIFT.matcher(text);
         if (shifted.matches()) {
-            observations.put(ECHO, new Observation(nowMs, nowMs + 4 * MINUTE,
-                    "Echo " + shifted.group(1) + " · ≤", true));
-            return true;
+            return variable(ECHO, "Echo " + shifted.group(1) + " · ≤", 4 * MINUTE, 4 * MINUTE, nowMs);
         }
         for (MineEvent event : values()) {
             if (!event.elder() && event != MILLENNIUM) continue;
@@ -133,6 +139,9 @@ public final class MineTimers {
             }
             if (text.equalsIgnoreCase(title + " has closed!") || text.equalsIgnoreCase(title + " is now closed!")) {
                 if (event.elder()) {
+                    Observation prior = observations.get(event);
+                    if (prior != null && prior.label.isEmpty() && nowMs >= prior.at
+                            && nowMs - prior.at < schedules.get(event).closed) return true;
                     observations.put(event, new Observation(nowMs, nowMs, "", true));
                 } else {
                     observations.remove(event);
@@ -149,9 +158,10 @@ public final class MineTimers {
         String title = clean(name);
         if (!title.equalsIgnoreCase("Elder Mine Schedule")) {
             for (MineEvent event : values()) {
-                if (!event.elder() || !event.title().equalsIgnoreCase(title)) continue;
+                if ((!event.elder() && event != MILLENNIUM) || !event.title().equalsIgnoreCase(title)) continue;
                 for (String line : lore) {
-                    if (observeCountdown(event, clean(line), nowMs)) return true;
+                    String text = clean(line);
+                    if (observeCountdown(event, text, nowMs) || observeLine(event, text, nowMs)) return true;
                 }
             }
             return false;
@@ -187,10 +197,8 @@ public final class MineTimers {
             case "red", "blue", "yellow" -> 6;
             default -> 8;
         };
-        if (remaining <= 0 || remaining > maximum * MINUTE) return false;
         String label = Character.toUpperCase(color.charAt(0)) + color.substring(1) + " · ";
-        observations.put(SHIMMER, new Observation(nowMs, nowMs + remaining, label, true));
-        return true;
+        return variable(SHIMMER, label, remaining, maximum * MINUTE, nowMs);
     }
 
     /** Only for the known Wardenfall Millennium countdown sign. */
@@ -205,10 +213,36 @@ public final class MineTimers {
 
     public boolean observeSign(List<String> lines, long nowMs) {
         String text = clean(String.join(" ", lines));
+        Matcher echo = ECHO_COUNTDOWN.matcher(text);
+        if (echo.matches()) {
+            String label = echo.group(1) == null ? "Shifts in " : "Echo " + echo.group(1) + " · ";
+            return variable(ECHO, label, duration(echo.group(2)), 4 * MINUTE, nowMs);
+        }
+        Matcher shimmer = SHIMMER_COUNTDOWN.matcher(text);
+        if (shimmer.matches()) {
+            String color = shimmer.group(1);
+            String label = color == null ? "Closes in "
+                    : Character.toUpperCase(color.charAt(0)) + color.substring(1).toLowerCase(java.util.Locale.ROOT) + " · ";
+            int limit = color != null && color.matches("(?i)red|blue|yellow") ? 6 : 8;
+            return variable(SHIMMER, label, duration(shimmer.group(2)), limit * MINUTE, nowMs);
+        }
         for (MineEvent event : values()) {
             if ((event.elder() || event == MILLENNIUM) && observeLine(event, text, nowMs)) return true;
         }
         return false;
+    }
+
+    private boolean variable(MineEvent event, String label, long remaining, long limit, long nowMs) {
+        if (remaining <= 0 || remaining > limit) return false;
+        if (repeated(event, label, remaining, nowMs)) return true;
+        observations.put(event, new Observation(nowMs, nowMs + remaining, label, true));
+        return true;
+    }
+
+    private boolean repeated(MineEvent event, String label, long duration, long nowMs) {
+        Observation prior = observations.get(event);
+        return prior != null && nowMs >= prior.at && nowMs < prior.deadline
+                && prior.label.equals(label) && prior.deadline - prior.at == duration;
     }
 
     private boolean observeLine(MineEvent event, String text, long nowMs) {
@@ -233,6 +267,7 @@ public final class MineTimers {
                 : (closing ? schedule.open : schedule.closed);
         if (duration <= 0 || duration > limit) return false;
         String label = closing ? (event == MILLENNIUM ? "Closes within " : "Closes in ") : "Opens in ";
+        if (repeated(event, label, duration, nowMs)) return true;
         long deadline = nowMs + duration;
         if (event == MILLENNIUM) millenniumOpening = closing ? deadline - MILLENNIUM_WINDOW : deadline;
         observations.put(event, new Observation(nowMs, deadline, label, closing));
@@ -263,7 +298,14 @@ public final class MineTimers {
     }
 
     private static String clean(String text) {
-        String cleaned = FORMATTING.matcher(text).replaceAll("").replace('’', '\'').strip();
-        return SPACES.matcher(cleaned).replaceAll(" ");
+        String cleaned = FORMATTING.matcher(PACK_SPACING.matcher(text).replaceAll(" "))
+                .replaceAll("").replace('’', '\'').strip();
+        var normalized = new StringBuilder(cleaned.length());
+        for (int i = 0; i < cleaned.length(); i++) {
+            char c = cleaned.charAt(i);
+            int ascii = SMALL_CAPS.indexOf(c);
+            normalized.append(ascii < 0 ? c : (char) ('a' + ascii));
+        }
+        return SPACES.matcher(normalized).replaceAll(" ");
     }
 }

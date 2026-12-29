@@ -24,7 +24,7 @@ record OpeningCards(List<Card> rewards, List<Card> previews) {
         List<Reward> pool = OpeningCatalog.find(result.source()).stream()
                 .filter(entry -> !result.excluded().contains(entry)).toList();
         var winners = new ArrayList<Card>();
-        for (ItemStack stack : result.rewards()) {
+        for (ItemStack stack : rewardStacks(result)) {
             winners.add(new Card(displayStack(stack, pool), rarity(result.source(), pool, stack)));
         }
         for (String notice : result.payouts()) {
@@ -43,6 +43,17 @@ record OpeningCards(List<Card> rewards, List<Card> previews) {
             Collections.shuffle(previews);
         }
         return new OpeningCards(List.copyOf(winners), List.copyOf(previews));
+    }
+
+    // A single inventory delta can represent several identical draws. Resolve each tier
+    // against a single card so a stacked model still identifies its rarity.
+    static List<ItemStack> rewardStacks(OpeningObserver.Result result) {
+        if (!result.source().endsWith("Card Pack")) return result.rewards();
+        var draws = new ArrayList<ItemStack>();
+        for (var stack : result.rewards()) {
+            for (int i = 0; i < stack.getCount(); i++) draws.add(stack.copyWithCount(1));
+        }
+        return draws;
     }
 
     private static Card fromNotice(String source, List<Reward> pool, String notice) {

@@ -29,6 +29,13 @@ final class AuctionDeepPanel {
 
     AuctionDeepPanel(AuctionScreen screen) { this.screen = screen; }
 
+    void inherit(AuctionDeepPanel old) {
+        localQuery = old.localQuery;
+        cachedPage = old.cachedPage;
+        cachedOffset = old.cachedOffset;
+        filterCached = old.filterCached;
+    }
+
     boolean open() {
         var state = AuctionDeepSearch.state(screen);
         return state != null && state.panel;
@@ -39,7 +46,7 @@ final class AuctionDeepPanel {
     void toggle() {
         var state = AuctionDeepSearch.state(screen);
         if (state == null) return;
-        if (state.busy()) AuctionDeepSearch.stop(screen);
+        if (state.busy() || state.verified != null) AuctionDeepSearch.stop(screen);
         cachedPage = 0;
         state.panel = !state.panel;
         screen.refreshView();
@@ -95,7 +102,7 @@ final class AuctionDeepPanel {
         submit = button(font, action, buttonWidth, AuctionButton.Kind.PRIMARY, () -> {
             cachedPage = 0;
             localQuery = false;
-            if (state.busy()) AuctionDeepSearch.stop(screen);
+            if (state.busy() || state.verified != null) AuctionDeepSearch.stop(screen);
             else AuctionDeepSearch.start(screen, field.getValue());
             screen.refreshView();
         });
@@ -119,7 +126,7 @@ final class AuctionDeepPanel {
                 : local ? AuctionDeepSearch.Scan.localResults(snapshots, previousQuery)
                 : AuctionDeepSearch.results(screen);
         String status = state.status;
-        if (cached) status = "Page " + cachedPage + " · Read only";
+        if (cached) status = "Page " + cachedPage + " · Cached";
         else if (local && !previousQuery.isBlank()) {
             status = matches.size() + " matches · " + cachedPages.size() + "/" + state.total + " cached";
         } else if (status.isBlank() || local) {
@@ -173,20 +180,10 @@ final class AuctionDeepPanel {
         int from = index * PAGE_SIZE;
         var gems = new AuctionBoard.Gems();
         for (var entry : rows.subList(from, Math.min(rows.size(), from + PAGE_SIZE))) {
-            var line = LinearLayout.horizontal().spacing(4);
-            var action = new ResultRow(font, gems, entry, cached ? width : width - buttonWidth - 4,
-                    () -> {
-                        filterCached = false;
-                        preview(entry.page());
-                    });
-            action.active = !cached && !state.busy() && cachedPages.contains(entry.page());
-            line.addChild(action);
-            if (!cached) {
-                var go = button(font, "Go " + entry.page(), buttonWidth, AuctionButton.Kind.CONTROL, () -> go(entry));
-                go.active = !state.expired && state.destination == null && (state.busy() || state.expected == 0);
-                line.addChild(go);
-            }
-            body.addChild(line);
+            var action = new ResultRow(font, gems, entry, width, () -> go(entry));
+            action.active = !state.expired && state.destination == null && state.verified == null
+                    && (state.searching || state.expected == 0);
+            body.addChild(action);
         }
         if (pages > 1) {
             var pager = LinearLayout.horizontal().spacing(5);
@@ -238,7 +235,7 @@ final class AuctionDeepPanel {
                 right = gems.draw(graphics, font, entry.price(), right, y + 10, AuctionBoard.GEM_COLOR);
             }
             if (active) {
-                String label = "View";
+                String label = "Review · " + entry.page();
                 right -= font.width(label) + 6;
                 graphics.text(font, label, right, y + 6, MenuArt.GOLD, false);
                 right -= 6;
@@ -257,9 +254,10 @@ final class AuctionDeepPanel {
         var state = AuctionDeepSearch.state(screen);
         if (state == null || state.destination != null) return;
         if (AuctionDeepSearch.go(screen, result)) {
+            state.query = field.getValue();
+            screen.beginNavigation(state.loading(), true);
             state.panel = false;
         }
-        localQuery = false;
         screen.refreshView();
     }
 

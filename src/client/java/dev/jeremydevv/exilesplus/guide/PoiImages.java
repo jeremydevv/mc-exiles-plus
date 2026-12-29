@@ -19,11 +19,17 @@ import org.lwjgl.system.MemoryUtil;
 import static dev.jeremydevv.exilesplus.guide.Portraits.*;
 
 /** Nearest-neighbor sprite sheet for the field guide. Vanilla ore previews use the player's own item renderer. */
-final class PoiImages extends TextureProvider2d {
+public final class PoiImages extends TextureProvider2d {
     private static final Identifier ID = Identifier.fromNamespaceAndPath("exiles_plus", "guide_portraits");
     private static final TextureMetadataSection PIXEL = new TextureMetadataSection(false, true, MipmapStrategy.CUTOUT, 0);
     private static final Map<String,ItemStack> ITEMS = new HashMap<>();
     private static TextureManager owner;
+
+    public static boolean drawPortrait(GuiGraphicsExtractor g, String name, int x, int y) {
+        if (index(name) == 0) return false;
+        draw(g, name, false, x, y + TILE / 2);
+        return true;
+    }
 
     static void draw(GuiGraphicsExtractor g, String name, boolean block, int x, int cy) {
         int cell = index(name);

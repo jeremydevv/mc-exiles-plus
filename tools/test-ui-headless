@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Run deterministic UI behavior tests without launching a game or opening a display."""
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+# macOS Gradle workers must inherit the sandbox. Start a fresh, disposable daemon.
+MAC_SANDBOX = """(version 1)
+(allow default)
+(deny iokit-open)
+(deny appleevent-send)
+(deny mach-lookup (global-name-regex #"^com\\.apple\\.(windowserver|WindowServer|hid|hidd|tccd)"))
+"""
+SUITES = ["*MerchantUseTest", "*ChestShopContainerTest", "*ShopOfferTest", "*StockPricesTest"]
+
+
+def main():
+    # All local worktrees and agents share this per-user lock.
+    lock_dir = Path.home() / ".cache" / "exiles-plus"
+    lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (lock_dir / "headless-ui.lock").open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit("Another local UI test is running.")
+        env = os.environ.copy()
+        for key in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
+            env.pop(key, None)
+        env.update(SDL_VIDEO_DRIVER="dummy", SDL_VIDEODRIVER="dummy", SDL_AUDIO_DRIVER="dummy",
+                   JAVA_TOOL_OPTIONS="-Djava.awt.headless=true -XX:ActiveProcessorCount=1")
+        command = ["./gradlew", "--offline", "--no-daemon", "--max-workers=1",
+                   "-Dorg.gradle.jvmargs=-Xmx512m -XX:ActiveProcessorCount=1",
+                   "test", "--rerun", "--console=plain"]
+        for suite in SUITES:
+            command.extend(["--tests", suite])
+        if sys.platform == "darwin":
+            command = ["/usr/bin/sandbox-exec", "-p", MAC_SANDBOX, *command]
+        os.nice(10)
+        # Inheriting the lock keeps it held if this wrapper is interrupted first.
+        with tempfile.TemporaryDirectory(prefix="exiles-headless-") as output:
+            command.append(f"-PexilesBuildDir={output}")
+            return subprocess.call(command, cwd=ROOT, env=env, pass_fds=(lock.fileno(),))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

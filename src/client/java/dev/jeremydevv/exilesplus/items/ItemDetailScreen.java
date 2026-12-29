@@ -1,71 +1,86 @@
 package dev.jeremydevv.exilesplus.items;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.jeremydevv.exilesplus.GuideRuntime;
 import dev.jeremydevv.exilesplus.guide.MenuButton;
+import dev.jeremydevv.exilesplus.guide.PoiIcon;
 import java.net.URI;
-import java.util.ArrayList;
-import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import static dev.jeremydevv.exilesplus.guide.MenuArt.*;
 
-/** Scrollable item reference. Each ingredient opens a child so Back restores the recipe and scroll position. */
+/** A scrollable wiki page. Opening an item or topic preserves the parent page and scroll position. */
 public final class ItemDetailScreen extends Screen {
-    private record Row(int top, int height, List<FormattedCharSequence> lines, int color,
-                       ItemCatalog.Entry ingredient, String quantity, String mine, boolean more) {
-        boolean clickable() { return ingredient != null || mine != null || more; }
-    }
-
+    private static final int PAPER = 0xff172128, CARD = 0xff213039, CARD_HOT = 0xff2c424c;
+    private static final int INK = 0xffe6e8e3, LINK = 0xff70d8de;
     private final Screen parent;
     private final ItemCatalog.Entry item;
-    private final List<Row> rows = new ArrayList<>();
-    private boolean recipes, fullDescription;
-    private int infoScroll;
-    private int x, y, w, bottom, scroll, contentHeight;
+    private final ItemGuideTopic topic;
+    private boolean recipes;
+    private int x, y, w, bodyTop, bottom, scroll;
+    private ItemGuideBody body;
     private String notice = "";
 
     public ItemDetailScreen(Screen parent, ItemCatalog.Entry item, boolean recipes) {
         super(Component.literal(item.name()));
         this.parent = parent;
         this.item = item;
+        this.topic = null;
         this.recipes = recipes && !item.recipes().isEmpty();
+    }
+
+    private ItemDetailScreen(Screen parent, ItemGuideTopic topic) {
+        super(Component.literal(topic.name()));
+        this.parent = parent;
+        this.item = null;
+        this.topic = topic;
     }
 
     @Override public boolean isPauseScreen() { return false; }
     @Override public boolean isInputCaptured() { return true; }
-    @Override public void onClose() {
-        if (fullDescription) {
-            fullDescription = false;
-            scroll = infoScroll;
-            rebuild();
-        } else minecraft.gui.setScreen(parent);
-    }
+    @Override public void onClose() { minecraft.gui.setScreen(parent); }
 
     @Override protected void init() {
-        w = Math.min(344, width - 16);
+        w = Math.max(70, Math.min(618, width - 12));
         x = (width - w) / 2;
-        y = Math.max(2, (height - 320) / 2);
-        bottom = height - y - (height < 125 ? 12 : 27);
-        button(x + 8, 42, "Back", this::onClose);
-        button(x + 54, 42, "Info", () -> select(false));
-        if (!item.recipes().isEmpty()) button(x + 100, 57, "Recipes", () -> select(true));
-        if (!item.wikiUrl().isBlank() && w >= 212) {
-            button(x + w - 52, 44, "Wiki", () -> ConfirmLinkScreen.confirmLinkNow(this, URI.create(item.wikiUrl())));
+        y = Math.max(3, (height - 360) / 2);
+        int nameLines = font.split(getTitle(), Math.max(1, w - 51)).size();
+        int bar = y + 31 + (Math.max(1, nameLines) - 1) * 10;
+        bodyTop = bar + 26;
+        bottom = Math.max(bodyTop + 1, height - y - 14);
+        button(x + 6, bar, 36, "Back", this::onClose);
+        if (item != null && !item.recipes().isEmpty()) {
+            button(x + 46, bar, 37, "Info", () -> select(false));
+            button(x + 85, bar, 51, "Recipes", () -> select(true));
+        }
+        int statsX = item != null && !item.recipes().isEmpty() ? 140 : 46;
+        if (item != null && !item.facts().isEmpty() && w < 446 && w >= statsX + 84) {
+            button(x + statsX, bar, 36, "Stats", () -> {
+                if (recipes) select(false);
+                for (var part : body.parts) {
+                    if (part.kind() == ItemGuideBody.Kind.HEADING && part.label().equals("Item stats")) {
+                        scroll = Math.min(part.y(), maxScroll());
+                        break;
+                    }
+                }
+            });
+        }
+        if (w >= 183 || item == null || item.recipes().isEmpty()) {
+            button(x + w - 42, bar, 36, "Wiki", this::openWiki);
         }
         rebuild();
     }
 
-    private void button(int left, int size, String label, Runnable action) {
-        addRenderableWidget(MenuButton.mapAction(font, left, y + 38, size, label, action));
+    private void button(int left, int top, int size, String text, Runnable action) {
+        addRenderableWidget(MenuButton.mapAction(font, left, top, size, text, action));
     }
 
     private void select(boolean showRecipes) {
-        fullDescription = false;
         recipes = showRecipes;
         scroll = 0;
         notice = "";
@@ -73,193 +88,168 @@ public final class ItemDetailScreen extends Screen {
     }
 
     private void rebuild() {
-        rows.clear();
-        contentHeight = 0;
-        if (fullDescription) {
-            heading("Description");
-            text(item.description(), SILVER);
-        } else if (recipes) {
-            int number = 0;
-            for (var recipe : item.recipes()) {
-                String title = item.recipes().size() == 1 ? "Recipe" : "Recipe " + (++number);
-                heading(title + (recipe.station().isBlank() ? "" : "  ·  " + recipe.station()));
-                text("Ingredients", MUTED);
-                for (var part : recipe.ingredients()) {
-                    var entry = ItemCatalog.find(part.name());
-                    row(part.name(), WHITE, entry, "×" + part.quantity(), null);
-                }
-                if (!recipe.fee().isBlank()) text("Fee  ·  " + recipe.fee(), GOLD);
-                text("Result", MINT);
-                row(item.name(), WHITE, item, "×" + recipe.quantity(), null);
-                contentHeight += 6;
-            }
-        } else {
-            descriptionPreview();
-            if (!item.facts().isEmpty()) {
-                heading("Item details");
-                for (String fact : item.facts()) text(fact, WHITE);
-            }
-            if (!item.sources().isEmpty() || !item.mines().isEmpty()) {
-                heading("Where to find it");
-                for (String source : item.sources()) text(source, SILVER);
-                if (!item.mines().isEmpty()) text("Mines", MUTED);
-                for (String mine : item.mines()) {
-                    String letter = ItemCatalog.mineLetter(mine);
-                    String pointId = ItemCatalog.minePointId(mine);
-                    if (pointId == null) text(mine, SILVER);
-                    else {
-                        String suffix = letter.isEmpty() ? "" : " · Mine " + letter;
-                        if (pointId.equals("waystone:delve")) suffix = " · Entrance";
-                        row(mine + suffix + "  ›", BLUE, null, "", pointId);
-                    }
-                }
-            }
-            if (!item.uses().isEmpty()) {
-                heading("Used to craft");
-                for (String name : item.uses()) row(name, WHITE, ItemCatalog.find(name), "", null);
-            }
-            if (rows.isEmpty()) text("No further details listed on the wiki.", MUTED);
-        }
-        scroll = Math.min(scroll, maxScroll());
+        body = new ItemGuideBody(font, w - 22);
+        if (item != null) body.item(item, recipes);
+        else body.topic(topic);
+        scroll = Math.clamp(scroll, 0, maxScroll());
     }
 
-    private void descriptionPreview() {
-        var preview = ItemText.preview(item.description(), w - 36, font::width);
-        if (preview.isEmpty()) return;
-        boolean more = ItemText.truncated(preview);
-        var lines = new ArrayList<FormattedCharSequence>();
-        for (String line : preview) {
-            lines.add(Component.literal(line).getVisualOrderText());
-        }
-        if (more) {
-            String last = preview.getLast();
-            var label = Component.literal(last.substring(0, last.length() - "... More".length()));
-            label.append(Component.literal("... More").setStyle(Style.EMPTY.withColor(BLUE & 0xffffff)));
-            lines.set(lines.size() - 1, label.getVisualOrderText());
-        }
-        int size = lines.size() * 11 + 8;
-        rows.add(new Row(contentHeight, size, lines, SILVER, null, "", null, more));
-        contentHeight += size + 2;
+    private void openWiki() {
+        String url = item != null ? item.wikiUrl() : "https://minebounds.com" + topic.path();
+        ConfirmLinkScreen.confirmLinkNow(this, URI.create(url));
     }
 
-    private void heading(String label) {
-        if (!rows.isEmpty()) contentHeight += 6;
-        text(label, GOLD);
-    }
-
-    private void text(String label, int color) {
-        row(label, color, null, "", null);
-    }
-
-    private void row(String label, int color, ItemCatalog.Entry ingredient, String quantity, String mine) {
-        int reserved = ingredient == null && quantity.isEmpty() ? 0 : 28 + font.width(quantity);
-        var lines = font.split(Component.literal(label), Math.max(1, w - 36 - reserved));
-        int minimum = ingredient != null ? 24 : 15;
-        if (mine != null || color == GOLD) minimum = Math.max(minimum, 19);
-        int size = Math.max(minimum, lines.size() * 11 + 4);
-        rows.add(new Row(contentHeight, size, lines, color, ingredient, quantity, mine, false));
-        contentHeight += size + 2;
-    }
-
-    private int maxScroll() { return Math.max(0, contentHeight - (bottom - y - 64)); }
+    private int maxScroll() { return Math.max(0, body.height - (bottom - bodyTop)); }
 
     @Override public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         if (vertical == 0 || maxScroll() == 0) return super.mouseScrolled(mx, my, horizontal, vertical);
-        scroll = Math.clamp(scroll - (int)Math.round(vertical * 22), 0, maxScroll());
+        scroll = Math.clamp(scroll - (int)Math.round(vertical * 23), 0, maxScroll());
         return true;
     }
 
-    private Row hit(double mx, double my) {
-        if (mx < x + 8 || mx >= x + w - 8 || my < y + 64 || my >= bottom) return null;
-        double relative = my - y - 64 + scroll;
-        for (var row : rows) {
-            if (relative >= row.top && relative < row.top + row.height) return row;
+    @Override public boolean keyPressed(KeyEvent event) {
+        int page = Math.max(12, bottom - bodyTop - 12);
+        switch (event.key()) {
+            case InputConstants.KEY_PAGEUP -> scroll = Math.max(0, scroll - page);
+            case InputConstants.KEY_PAGEDOWN -> scroll = Math.min(maxScroll(), scroll + page);
+            case InputConstants.KEY_HOME -> scroll = 0;
+            case InputConstants.KEY_END -> scroll = maxScroll();
+            default -> { return super.keyPressed(event); }
         }
-        return null;
+        return true;
+    }
+
+    private ItemGuideBody.Target hit(double mx, double my) {
+        return my < bodyTop || my >= bottom ? null : body.hit(mx - x - 10, my - bodyTop + scroll);
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
-        var row = hit(event.x(), event.y());
-        if (row != null && row.more && event.isLeftMouse()) {
-            infoScroll = scroll;
-            fullDescription = true;
-            scroll = 0;
-            notice = "";
-            rebuild();
-            return true;
+        var target = hit(event.x(), event.y());
+        if (target == null || !(event.isLeftMouse() || event.isRightMouse())) return super.mouseClicked(event, twice);
+        if (!target.mine().isEmpty()) {
+            if (event.isLeftMouse() && !GuideRuntime.openMine(this, target.mine())) notice = "Mine unavailable on this map";
+        } else if (target.path().equals("#recipes")) select(true);
+        else {
+            String route = target.path().split("#", 2)[0];
+            var entry = route.startsWith("/wiki/items/") ? ItemCatalog.find(route.substring("/wiki/items/".length())) : null;
+            if (entry == item && item != null) select(false);
+            else if (entry != null) minecraft.gui.setScreen(new ItemDetailScreen(this, entry, event.isLeftMouse() && target.path().endsWith("#recipe")));
+            else minecraft.gui.setScreen(new ItemDetailScreen(this, ItemGuideTopic.lookup(target.path(), target.label())));
         }
-        if (row != null && row.ingredient != null && (event.isLeftMouse() || event.buttonInfo().isRightMouse())) {
-            if (row.ingredient == item) select(false);
-            else minecraft.gui.setScreen(new ItemDetailScreen(this, row.ingredient, event.isLeftMouse()));
-            return true;
-        }
-        if (row != null && row.mine != null && event.isLeftMouse()) {
-            if (!GuideRuntime.openMine(this, row.mine)) notice = "Mine unavailable on the current map";
-            return true;
-        }
-        return super.mouseClicked(event, twice);
+        return true;
     }
 
     @Override public void extractBackground(GuiGraphicsExtractor g) {
-        g.fill(0, 0, width, height, 0x70101516);
-        g.fill(x, y, x + w, height - y - 4, 0xf41a2020);
+        g.fill(0, 0, width, height, 0x88101619);
+        g.fill(x, y, x + w, height - y, PAPER);
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g) {
         super.extractRenderState(g);
-        g.fill(x, y, x + w, y + 1, GOLD);
-        g.fill(x + 8, y + 8, x + 32, y + 32, DARK);
-        ItemIcons.draw(g, item, x + 12, y + 12);
-        g.text(font, font.plainSubstrByWidth(item.name(), w - 50), x + 40, y + 10, WHITE, false);
-        String category = item.category();
-        if (!item.rarity().isBlank()) category += " · " + item.rarity();
-        g.text(font, font.plainSubstrByWidth(category, w - 50), x + 40, y + 22, ItemIcons.color(item), false);
-        int tab = x + (recipes ? 100 : 54);
-        if (!fullDescription) g.fill(tab, y + 59, tab + (recipes ? 57 : 42), y + 61, GOLD);
-        g.enableScissor(x + 8, y + 64, x + w - 8, bottom);
+        int accent = item == null ? LINK : ItemIcons.color(item);
+        g.fill(x, y, x + w, y + 2, accent);
+        g.fill(x + 7, y + 5, x + 32, y + 29, CARD);
+        if (item != null) ItemGuideStyle.linkIcon(g, font, "/wiki/items/" + item.id(), x + 9, y + 7, 20);
+        else ItemGuideStyle.linkIcon(g, font, topic.path(), x + 12, y + 10, 15);
+        int ty = y + 6;
+        for (var line : font.split(getTitle(), Math.max(1, w - 51))) {
+            g.text(font, line, x + 39, ty, WHITE, false);
+            ty += 10;
+        }
+        if (item != null) {
+            var meta = Component.empty();
+            if (!item.rarity().isBlank()) meta.append(ItemGuideStyle.rarity(item)).append("  ");
+            meta.append(Component.literal(item.category()).withColor(MUTED));
+            g.text(font, meta, x + 39, ty + 2, SILVER, false);
+            if (!item.recipes().isEmpty()) {
+                int start = x + (recipes ? 85 : 46);
+                g.fill(start, bodyTop - 5, start + (recipes ? 51 : 37), bodyTop - 3, accent);
+            }
+        } else {
+            String subtitle = ItemCatalog.topicSubtitle(topic.path());
+            g.text(font, font.plainSubstrByWidth(subtitle.isBlank() ? "Wiki guide" : subtitle, w - 46),
+                    x + 39, ty + 2, MUTED, false);
+        }
+        g.fill(x + 6, bodyTop - 2, x + w - 6, bodyTop - 1, EDGE);
         var hovered = hit(g.mouseX(), g.mouseY());
-        for (var row : rows) {
-            int top = y + 64 + row.top - scroll;
-            if (top >= bottom || top + row.height <= y + 64) continue;
-            drawRow(g, row, top, hovered == row && row.clickable());
+        g.enableScissor(x + 6, bodyTop, x + w - 6, bottom);
+        for (var part : body.parts) {
+            int top = bodyTop + part.y() - scroll;
+            if (top + part.h() > bodyTop && top < bottom) draw(g, part, x + 10 + part.x(), top, hovered);
         }
         g.disableScissor();
+        int available = bottom - bodyTop;
         if (maxScroll() > 0) {
-            int available = bottom - y - 64;
-            int thumb = Math.max(8, available * available / contentHeight);
-            int top = y + 64 + scroll * (available - thumb) / maxScroll();
-            g.fill(x + w - 5, top, x + w - 3, top + thumb, MUTED);
+            int thumb = Math.max(3, available * available / body.height);
+            int top = bodyTop + scroll * (available - thumb) / maxScroll();
+            g.fill(x + w - 6, bodyTop, x + w - 4, bottom, DARK);
+            g.fill(x + w - 6, top, x + w - 4, top + thumb, MUTED);
         }
-        if (height < 125) return;
-        String hint = fullDescription ? "Back to item info" : notice;
-        if (hovered != null && hovered.more) hint = "Read full description";
-        if (hint.isEmpty() && hovered != null && hovered.mine != null) hint = "Open mine on map";
-        if (hint.isEmpty() && hovered != null && hovered.ingredient == item) hint = "View item info";
-        if (hint.isEmpty() && (recipes || !item.uses().isEmpty())) {
-            hint = "Left click for recipes  ·  Right click for info";
-        }
-        if (hint.isEmpty() && rows.stream().anyMatch(row -> row.mine != null)) hint = "Select a mine to open the map";
-        g.text(font, font.plainSubstrByWidth(hint, w - 16), x + 8, bottom + 7, notice.isEmpty() ? MUTED : CORAL, false);
+        String hint = notice;
+        if (hint.isEmpty() && hovered != null) hint = hovered.mine().isEmpty()
+                ? hovered.path().equals("#recipes") ? "View crafting ingredients" : "Open " + linkTitle(hovered)
+                : "Open mine on map";
+        g.text(font, font.plainSubstrByWidth(hint, w - 16), x + 8, bottom + 3, notice.isEmpty() ? MUTED : CORAL, false);
     }
 
-    private void drawRow(GuiGraphicsExtractor g, Row row, int top, boolean hot) {
-        int left = x + 14;
-        int center = top + row.height / 2;
-        if (row.clickable() || !row.quantity.isEmpty()) {
-            int background = hot ? HOT : row.ingredient == item ? 0xff314338 : ROW;
-            g.fill(x + 8, top, x + w - 8, top + row.height, background);
+    private String linkTitle(ItemGuideBody.Target target) {
+        String route = target.path().split("#", 2)[0];
+        if (route.startsWith("/wiki/items/")) {
+            var entry = ItemCatalog.find(route.substring("/wiki/items/".length()));
+            if (entry != null) return entry.name();
         }
-        if (row.ingredient != null || !row.quantity.isEmpty()) {
-            if (row.ingredient != null) ItemIcons.draw(g, row.ingredient, left, center - 8);
-            if (!row.quantity.isEmpty()) {
-                g.text(font, row.quantity, x + w - 15 - font.width(row.quantity), center - 4, GOLD, false);
+        String canonical = ItemCatalog.topicName(target.path());
+        return canonical.isBlank() ? target.label().strip() : canonical;
+    }
+
+    private void draw(GuiGraphicsExtractor g, ItemGuideBody.Part part, int left, int top, ItemGuideBody.Target hovered) {
+        int textX = left;
+        int lineY = top + 2, step = 10, color = INK;
+        switch (part.kind()) {
+            case PROSE -> {
+                for (var f : part.paragraph().fragments()) {
+                    boolean link = !f.path().isEmpty();
+                    boolean hot = link && hovered != null && f.path().equals(hovered.path());
+                    int fx = left + f.x(), fy = top + f.y() + 1;
+                    if (f.icon()) ItemGuideStyle.linkIcon(g, font, f.path(), fx, fy, 9);
+                    g.text(font, f.text(), fx + (f.icon() ? 11 : 0), fy, hot ? WHITE : link ? LINK : SILVER, false);
+                    if (hot) g.fill(fx, fy + 9, fx + f.width(), fy + 10, LINK);
+                }
+                return;
             }
-            left += 22;
+            case HEADING -> {
+                color = GOLD;
+                step = ItemGuideBody.LINE;
+                g.fill(left, top + part.h() - 4, left + part.w(), top + part.h() - 3, EDGE);
+            }
+            case STAT -> {
+                boolean hot = hovered != null && !part.path().isEmpty() && hovered.path().equals(part.path());
+                g.fill(left, top, left + part.w(), top + part.h(), hot ? CARD_HOT : 0xff1e2b32);
+                if (!part.path().isEmpty()) g.fill(left, top, left + 2, top + part.h(), LINK);
+                textX += 6;
+                lineY += 2;
+                step = ItemGuideBody.LINE;
+            }
+            case CARD -> {
+                boolean hot = part.contains(g.mouseX() - x - 10, g.mouseY() - bodyTop + scroll) && hovered != null;
+                g.fill(left, top, left + part.w(), top + part.h(), hot ? CARD_HOT : CARD);
+                g.fill(left, top, left + 2, top + part.h(), part.accent());
+                textX += 6;
+                if (!part.path().isEmpty() || !part.mine().isEmpty()) {
+                    if (part.mine().isEmpty()) ItemGuideStyle.linkIcon(g, font, part.path(), left + 5, top + (part.h() - 16) / 2, 16);
+                    else PoiIcon.SPECIAL.draw(g, font, "", left + 8, top + (part.h() - 7) / 2);
+                    textX += 19;
+                }
+                lineY = top + (part.h() - (part.lines().size() + part.detail().size()) * step) / 2 + 1;
+            }
         }
-        int lineY = center - row.lines.size() * 11 / 2 + 1;
-        for (var line : row.lines) {
-            g.text(font, line, left, lineY, hot ? MINT : row.color, false);
-            lineY += 11;
+        for (FormattedCharSequence line : part.lines()) {
+            g.text(font, line, textX, lineY, color, false);
+            lineY += step;
+        }
+        for (var detail : part.detail()) {
+            g.text(font, detail, textX, lineY, MUTED, false);
+            lineY += step;
         }
     }
 }

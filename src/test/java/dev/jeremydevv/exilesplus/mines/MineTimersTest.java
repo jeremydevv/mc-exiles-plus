@@ -11,6 +11,50 @@ class MineTimersTest {
     private static final long MINUTE = 60_000L;
     private final MineTimers timers = new MineTimers();
 
+    @Test void namedVariableCountdownsExpireAndRepeatedRowsCannotExtendThem() {
+        assertTrue(timers.observeSign(List.of("Echo Mine: Echo 7 · Shifts in 2:01"), START));
+        assertTrue(timers.observeSign(List.of("Echo Mine: Echo 7 · Shifts in 2:01"), START + MINUTE));
+        assertEquals("Echo 7 · 1:01", timers.status(ECHO, START + MINUTE));
+        assertEquals("", timers.status(ECHO, START + 121_000));
+        assertTrue(timers.observeSign(List.of("Echo Mine: Echo 7 · Shifts in 2:01"), START + 121_000));
+        assertEquals("Echo 7 · 2:01", timers.status(ECHO, START + 121_000));
+        assertTrue(timers.observeSign(List.of("Shimmer Mines", "Blue closes in 5m"), START));
+        assertEquals("Blue · 5:00", timers.status(SHIMMER, START));
+        assertFalse(timers.observeSign(List.of("Shimmer Mines: Red closes in 7m"), START));
+        assertFalse(timers.observeSign(List.of("Echo Mine: Shifts in 5m"), START));
+        assertFalse(timers.observeSign(List.of("Player: Echo Mine: Shifts in 1m"), START));
+        assertFalse(timers.observeSign(List.of("Closes in 1m"), START));
+        assertEquals("", timers.status(SHIMMER, START + 5 * MINUTE));
+    }
+
+    @Test void repeatedAnnouncementsPreserveTheOriginalDeadlineAndAllowNewCycles() {
+        assertTrue(timers.observeMessage("Echo Shifted: Echo 1", START));
+        assertTrue(timers.observeMessage("Echo Shifted: Echo 1", START + MINUTE));
+        assertEquals("Echo 1 · ≤3:00", timers.status(ECHO, START + MINUTE));
+        assertTrue(timers.observeMessage("Echo Shifted: Echo 1", START + 4 * MINUTE));
+        assertEquals("Echo 1 · ≤4:00", timers.status(ECHO, START + 4 * MINUTE));
+        assertTrue(timers.observeMessage("Lakeside Grotto has opened!", START));
+        assertTrue(timers.observeMessage("Lakeside Grotto has opened!", START + MINUTE));
+        assertEquals("Closes in 29:00", timers.status(LAKESIDE, START + MINUTE));
+        assertTrue(timers.observeMessage("Lakeside Grotto has closed!", START + 30 * MINUTE));
+        assertTrue(timers.observeMessage("Lakeside Grotto has closed!", START + 31 * MINUTE));
+        assertEquals("Opens in 4:29:00", timers.status(LAKESIDE, START + 31 * MINUTE));
+    }
+
+    @Test void recoversNamedCountdownsFromPackFormattedItemsAndSigns() {
+        assertTrue(timers.observeItem("§eᴇʟᴅᴇʀ ᴍɪɴᴇ ꜱᴄʜᴇᴅᴜʟᴇ", List.of(
+                "Lakeside Grotto\ue119ᴏᴘᴇɴꜱ ɪɴ\ue1015m"), START));
+        assertEquals("Opens in 5:00", timers.status(LAKESIDE, START));
+        assertTrue(timers.observeItem("Millennium Mine", List.of(
+                "Millennium Mine: Opens in 2h"), START));
+        assertEquals("Opens in 2:00:00", timers.status(MILLENNIUM, START));
+        assertFalse(timers.observeItem("Other", List.of("Millennium Mine: Opens in 5m"), START));
+        assertFalse(timers.observeSign(List.of("Millennium Mine", "Closes in 61m"), START));
+        assertEquals("Opens in 2:00:00", timers.status(MILLENNIUM, START));
+        timers.clear();
+        assertEquals("", timers.status(MILLENNIUM, START));
+    }
+
     @Test
     void wikiCyclesUseTheirOwnAnchorsAndExactBoundaries() {
         for (MineEvent event : List.of(LAKESIDE, OCEANIC, ANUBIS, MAGMA, WARDEN, DEPTHS)) {

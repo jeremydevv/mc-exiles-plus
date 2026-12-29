@@ -1,6 +1,8 @@
 package dev.jeremydevv.exilesplus.mixin;
 
 import dev.jeremydevv.exilesplus.GuideClient;
+import dev.jeremydevv.exilesplus.shop.StockLookup;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import dev.jeremydevv.exilesplus.auction.AuctionBrowse;
 import dev.jeremydevv.exilesplus.auction.AuctionScreen;
 import dev.jeremydevv.exilesplus.auction.AuctionSearch;
@@ -22,6 +24,10 @@ abstract class AuctionPacketMixin {
                                     CallbackInfo ci) {
         if (!GuideClient.onMineBounds()) return;
         var dialog = holder.value();
+        if ((Object) this instanceof ClientPacketListener play && StockLookup.receive(play, dialog)) {
+            ci.cancel();
+            return;
+        }
         // Returning the current screen to DialogScreens is insufficient: vanilla
         // unconditionally removes, clears focus and initializes it again.
         if (previous instanceof AuctionScreen && AuctionSearch.interceptForm(dialog, connection)) {
