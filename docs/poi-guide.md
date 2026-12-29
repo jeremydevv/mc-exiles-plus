@@ -88,7 +88,16 @@ The first map load needs an internet connection. The mod checks the [official po
 
 ## Collectibles
 
-The player build includes no preloaded collectible locations. The tracker supports totals for all 405 collectibles across six regions. Its local map starts empty until it recognizes a claim or restores an earlier marked location. A journey requires at least one unchecked location in the current selection.
+The guide tracks all 405 collectibles and starts with 276 mapped locations. Confirmed pickups can add more pins to your local map. A journey requires at least one unchecked pin in the current selection.
+
+| Biome | Mapped | Total |
+| --- | ---: | ---: |
+| Spawn | 30 | 30 |
+| Swamp | 75 | 75 |
+| Amethyst Forest | 40 | 75 |
+| Desert | 75 | 75 |
+| Volcano | 38 | 75 |
+| Sculk City | 18 | 75 |
 
 Tap **M** and open the **Collectibles** tile in the top right. The number at the top tracks how many you have found in your selection. The footer counts checked locations on the map. These can differ when the server reports a total without identifying the individual locations.
 

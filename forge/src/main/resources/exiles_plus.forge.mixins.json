@@ -21,6 +21,7 @@
     "OpeningInventoryMixin",
     "OpeningKeysMixin",
     "OpeningPacketsMixin",
+    "PlayerTabOverlayAccess",
     "TextDisplayAccess",
     "TurboMouseMixin",
     "TutorialToastMixin",

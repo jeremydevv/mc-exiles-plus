@@ -1,11 +1,14 @@
 package dev.jeremydevv.exilesplus;
 
+import dev.jeremydevv.exilesplus.mixin.BossHealthOverlayAccess;
 import dev.jeremydevv.exilesplus.mixin.TextDisplayAccess;
 import dev.jeremydevv.exilesplus.mines.MineTimers;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -29,32 +32,51 @@ final class MineObservations {
     private static final AABB BOARD_TEXT = new AABB(MILLENNIUM_BOARD).inflate(2, 3, 2);
 
     private AbstractContainerScreen<?> lastMenu;
-    private final Map<Integer, List<String>> menuText = new HashMap<>();
+    private Map<Integer, List<String>> menuText = Map.of();
     private List<List<String>> lastBoard = List.of();
     private List<String> lastSign = List.of();
     private List<String> lastOffer = List.of();
+    private Set<String> hudRows = Set.of();
     private int cooldown;
+    private int lastRevision;
 
     void reset() {
         lastMenu = null;
-        menuText.clear();
+        menuText = Map.of();
         lastBoard = List.of();
         lastSign = List.of();
         lastOffer = List.of();
+        hudRows = Set.of();
         cooldown = 0;
     }
 
-    void tick(Minecraft client, MineTimers timers) {
-        if (cooldown-- > 0) return;
-        cooldown = 9;
-        long now = System.currentTimeMillis();
-        var menu = client.gui.screen() instanceof AbstractContainerScreen<?> container ? container : null;
-        if (menu != lastMenu) {
-            menuText.clear();
+    void tick(Minecraft client, MineTimers timers, boolean publicMap) {
+        var menu = client.gui.screen() instanceof AbstractContainerScreen<?> container
+                && container.getMenu() == client.player.containerMenu
+                && container.getMenu() != client.player.inventoryMenu ? container : null;
+        boolean opened = menu != lastMenu;
+        if (opened) {
+            menuText = Map.of();
             lastMenu = menu;
         }
-        if (menu != null) readSchedule(client, menu, timers, now);
+        boolean due = cooldown-- <= 0;
+        if (menu != null && (opened || due || lastRevision != menu.getMenu().getStateId())) {
+            lastRevision = menu.getMenu().getStateId();
+            readSchedule(client, menu, timers, System.currentTimeMillis());
+        }
+        if (!due) return;
+        cooldown = 9;
+        long now = System.currentTimeMillis();
+        var rows = new LinkedHashSet<String>();
+        var overlay = (BossHealthOverlayAccess) client.gui.hud.getBossOverlay();
+        for (var bar : overlay.exilesPlus$events().values()) addRow(rows, bar.getName());
+        SidebarRows.visit(client.level.getScoreboard(), client.player.getScoreboardName(), (label, value) -> {
+            addRow(rows, label);
+            if (!value.getString().isBlank()) addRow(rows, label.copy().append(" ").append(value));
+        });
+        observeRows(timers, rows, now);
 
+        if (!publicMap) return;
         if (client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
                 && client.level.getBlockEntity(hit.getBlockPos()) instanceof SignBlockEntity sign) {
             var lines = signLines(client, sign);
@@ -74,6 +96,18 @@ final class MineObservations {
             if (!lastBoard.contains(lines) && timers.observeMillenniumBoard(lines, now)) break;
         }
         lastBoard = board;
+    }
+
+    private static void addRow(Set<String> rows, Component text) {
+        String value = text.getString(257);
+        if (!value.isBlank() && value.length() <= 256) rows.add(value);
+    }
+
+    void observeRows(MineTimers timers, Set<String> rows, long now) {
+        for (String row : rows) {
+            if (!hudRows.contains(row)) timers.observeSign(row.lines().toList(), now);
+        }
+        hudRows = rows;
     }
 
     // The official map locates the Gemologist at 71.4, 6, 700.6. Only read a sign
@@ -105,6 +139,7 @@ final class MineObservations {
     private void readSchedule(Minecraft client, AbstractContainerScreen<?> menu, MineTimers timers, long now) {
         String title = menu.getTitle().getString().strip().toLowerCase(Locale.ROOT);
         boolean schedule = title.contains("elder mine schedule");
+        var current = new HashMap<Integer, List<String>>();
         for (var slot : menu.getMenu().slots) {
             if (slot.container == client.player.getInventory()) continue;
             var stack = slot.getItem();
@@ -115,10 +150,18 @@ final class MineObservations {
             var lines = new ArrayList<String>();
             lines.add(name);
             lore.lines().stream().limit(96).map(Component::getString).forEach(lines::add);
-            if (!lines.equals(menuText.put(slot.index, lines))) {
-                timers.observeItem(name, lines.subList(1, lines.size()), now);
-            }
+            current.put(slot.index, lines);
         }
+        observeSchedule(timers, current, now);
+    }
+
+    void observeSchedule(MineTimers timers, Map<Integer, List<String>> current, long now) {
+        current.forEach((index, lines) -> {
+            if (!lines.equals(menuText.get(index))) {
+                timers.observeItem(lines.getFirst(), lines.subList(1, lines.size()), now);
+            }
+        });
+        menuText = current;
     }
 
     private static List<String> signLines(Minecraft client, SignBlockEntity sign) {

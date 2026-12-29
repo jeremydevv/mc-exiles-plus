@@ -9,6 +9,7 @@ GuideModule
 GuideRuntime
 GuideSession
 MineObservations
+SidebarRows
 auction/AuctionBoard
 auction/AuctionBody
 auction/AuctionBrowse
@@ -119,8 +120,11 @@ items/InventoryOverlay
 items/ItemCatalog
 items/ItemDetailScreen
 items/ItemGridLayout
+items/ItemGuideBody
+items/ItemGuideParagraph
+items/ItemGuideStyle
+items/ItemGuideTopic
 items/ItemIcons
-items/ItemText
 mines/MineEvent
 mines/MineLayout
 mines/MineTimers
@@ -142,6 +146,7 @@ mixin/OpeningHudMixin
 mixin/OpeningInventoryMixin
 mixin/OpeningKeysMixin
 mixin/OpeningPacketsMixin
+mixin/PlayerTabOverlayAccess
 mixin/TextDisplayAccess
 mixin/TurboMouseMixin
 mixin/TutorialToastMixin

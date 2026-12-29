@@ -6,6 +6,18 @@ import static dev.jeremydevv.exilesplus.counters.ObjectiveItem.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ObjectiveProgressTest {
+    @Test void recoversPartialObjectiveDataWithoutInventingProgress() {
+        assertEquals("Standard  250/1,000 · 25%", ObjectiveProgress.read(STANDARD,
+                List.of("250\ue119\ue1011,000")));
+        assertEquals("Scholar  1,200 blocks left", ObjectiveProgress.read(SCHOLAR,
+                List.of("Blocks remaining: 1,200")));
+        assertEquals("Weathered  50/100 · 50%", ObjectiveProgress.read(WEATHERED,
+                List.of("Mine 100 blocks", "Remaining blocks: 50")));
+        assertNull(ObjectiveProgress.read(WEATHERED, List.of("250 1,000")));
+        assertNull(ObjectiveProgress.read(WEATHERED, List.of("Rewards", "250\ue1191,000")));
+        assertNull(ObjectiveProgress.read(STONECUTTER, List.of("Click to sign", "250\ue1191,000")));
+        assertNull(ObjectiveProgress.read(SCHOLAR, List.of("500\ue119100")));
+    }
     @Test void matchesPackModelsAndItemNames() {
         assertEquals(SCHOLAR, ObjectiveItem.identify("nexo:scholars_mining_contract", ""));
         assertEquals(WEATHERED, ObjectiveItem.identify("", "§eWeathered Treasure Map"));

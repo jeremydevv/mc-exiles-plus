@@ -27,8 +27,24 @@ class CollectibleBrowserTest {
 
     private Results list(Filter filter) { return CollectibleBrowser.list(book, filter, null, true, 0, 0, 0); }
 
-    @Test void sparseMapWithThirteenFindsDoesNotClaimCompletion() {
+    @Test void bundledMapOffersUncheckedPinsWithPartialServerCounts() {
         book = new Collectibles(directory);
+        book.player(UUID.randomUUID());
+        var spawnPins = book.entries().stream().filter(pin -> pin.kind().region == Region.SPAWN).limit(9).toList();
+        assertEquals(9, spawnPins.size());
+        for (var pin : spawnPins) assertTrue(book.confirm(pin.id(), false));
+        book.importCounts(Map.of(Region.SPAWN, 9, Region.FOREST, 4), Map.of());
+
+        var missing = list(Filter.DEFAULT);
+        assertEquals(13, missing.progress());
+        assertEquals(276, missing.mapped());
+        assertEquals(267, missing.rows().size());
+        assertEquals(21, list(Filter.DEFAULT.biome(Region.SPAWN)).missing());
+        assertEquals(9, list(Filter.DEFAULT.state(State.FOUND)).rows().size());
+    }
+
+    @Test void sparseMapWithThirteenFindsDoesNotClaimCompletion() {
+        book = CollectibleFixtures.emptyBook(directory);
         book.player(UUID.randomUUID());
         for (int i = 0; i < 9; i++) {
             var item = book.discover(new Collectibles.Discovery(FOSSIL_DRAGON_PLUSHIE, i * 10, 64, 0));

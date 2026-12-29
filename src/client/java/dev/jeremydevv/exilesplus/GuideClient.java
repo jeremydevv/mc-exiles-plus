@@ -16,6 +16,7 @@ import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
 import dev.jeremydevv.exilesplus.guide.PoiGuide;
+import dev.jeremydevv.exilesplus.items.ItemGuideStyle;
 import dev.jeremydevv.exilesplus.pickaxe.PickaxeCatalog;
 import dev.jeremydevv.exilesplus.opening.LootOpenings;
 import net.fabricmc.api.ClientModInitializer;
@@ -38,6 +39,8 @@ public final class GuideClient extends GuideRuntime implements ClientModInitiali
                 id("enchantment_icons"), (ResourceManagerReloadListener) resources -> PickaxeCatalog.release());
         ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 id("warp_glyphs"), (ResourceManagerReloadListener) MapBrowser::reloadWarps);
+        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+                id("item_guide_icons"), (ResourceManagerReloadListener) ItemGuideStyle::reload);
         var openings = LootOpenings.create(session);
         UseItemCallback.EVENT.register(openings::use);
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {

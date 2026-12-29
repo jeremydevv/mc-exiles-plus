@@ -40,7 +40,7 @@ public final class AuctionDeepSearch {
         boolean matches(Result current) {
             return current != null && page == current.page && slot == current.slot
                     && title.equals(current.title) && price.equals(current.price)
-                    && seller(detail).equals(seller(current.detail)) && item.equals(current.item);
+                    && seller(detail).equals(seller(current.detail)) && item != null && item.equals(current.item);
         }
 
         private static String seller(String detail) {
@@ -48,11 +48,53 @@ public final class AuctionDeepSearch {
         }
     }
 
+    static boolean browse(AuctionCanvas board) {
+        if (!AuctionView.eligible(board)) return false;
+        var active = board.tabs().stream().filter(AuctionCanvas.Entry::active).toList();
+        return active.size() == 1 && AuctionText.display(active.getFirst().title()).equalsIgnoreCase("Browse");
+    }
+
+    static Result listing(AuctionCanvas board, int page, int slot) {
+        if (slot < 0 || slot >= board.entries().size()) return null;
+        var row = board.entries().get(slot);
+        if (!(row.hover() instanceof HoverEvent.ShowItem item)
+                || !(row.click() instanceof ClickEvent.Custom action)
+                || !action.id().toString().equals("paper:click_callback") || action.payload().isEmpty()) return null;
+        String title = AuctionText.display(row.title());
+        String price = AuctionText.display(row.price());
+        if (title.isBlank() || price.isBlank()) return null;
+        return new Result(page, slot, title, AuctionText.display(row.detail()), price, item.item());
+    }
+
+    static Optional<ClickEvent.Custom> review(AuctionCanvas board, int page, Result wanted) {
+        if (!browse(board) || !wanted.matches(listing(board, page, wanted.slot))) return Optional.empty();
+        var action = (ClickEvent.Custom) board.entries().get(wanted.slot).click();
+        if (board.entries().stream().filter(row -> action.equals(row.click())).count() != 1
+                || board.pagination().stream().anyMatch(row -> action.equals(row.click()))
+                || board.controls().stream().anyMatch(row -> action.equals(row.click()))
+                || board.tabs().stream().anyMatch(row -> action.equals(row.click()))) return Optional.empty();
+        return Optional.of(action);
+    }
+
+    record Loading(Result listing, int page, int expected) {
+        String progress() {
+            if (expected == 0 && page == listing.page()) return "Opening review…";
+            String status = "Page " + page + " → " + listing.page();
+            if (expected != 0 && expected != listing.page()) status += " · Loading " + expected;
+            return status;
+        }
+    }
+
+    static boolean consumeKey(Loading modal, net.minecraft.client.input.KeyEvent event, Runnable cancel) {
+        if (modal == null) return false;
+        if (event.isEscape()) cancel.run();
+        return true;
+    }
+
     private record Position(int page, int slot) {}
 
     static final class Scan {
         final LinkedHashMap<Position, Result> matches = new LinkedHashMap<>();
-        final Set<ClickEvent.Custom> sent = new HashSet<>();
         String query = "", status = "";
         int page, total, expected;
         long requested;
@@ -61,6 +103,7 @@ public final class AuctionDeepSearch {
         String context;
         int target, resultPage;
         Result destination;
+        Result verified;
         AuctionCanvas canvas;
         boolean searching, arrived, panel, expired;
 
@@ -70,22 +113,34 @@ public final class AuctionDeepSearch {
 
         boolean busy() { return searching || destination != null; }
 
+        Loading loading() {
+            Result listing = destination == null ? verified : destination;
+            return listing == null ? null : new Loading(listing, page, expected);
+        }
+
         void stop(String reason) {
             searching = false;
             destination = null;
+            verified = null;
             status = reason;
         }
 
         boolean attach(AuctionCanvas next) {
             var number = PAGE.matcher(AuctionText.display(next.page()));
-            if (!number.matches() || next.review().isPresent()
-                    || next.tabs().stream().noneMatch(tab -> tab.active()
-                    && AuctionText.display(tab.title()).equalsIgnoreCase("Browse"))) return false;
+            if (!number.matches() || !browse(next)) return false;
             int actual = Integer.parseInt(number.group(1));
             int count = Integer.parseInt(number.group(2));
             if (actual < 1 || actual > count || expected != 0 && expected != actual) return false;
             String nextContext = AuctionPageCache.context(next);
             if (busy() && !nextContext.equals(context)) return false;
+            if (destination != null && count != total) return false;
+            if (verified != null) stop("Listing changed · check this page");
+            if (!nextContext.equals(context) || count != total && !searching) {
+                matches.clear();
+                visited.clear();
+                status = "";
+                verified = null;
+            }
             context = nextContext;
             page = actual;
             total = count;
@@ -98,7 +153,10 @@ public final class AuctionDeepSearch {
                 collect(page, rows);
                 updateSearch();
             }
-            if (destination != null && destination.page == page) verify();
+            if (destination != null) {
+                if (destination.page == page) verify();
+                else status = "Page " + page + " → " + destination.page;
+            }
             return true;
         }
 
@@ -112,7 +170,7 @@ public final class AuctionDeepSearch {
         }
 
         void start(String value) {
-            if (expired || expected != 0 || busy()) return;
+            if (expired || expected != 0 || busy() || verified != null) return;
             matches.clear();
             query = value.strip();
             searching = true;
@@ -157,17 +215,14 @@ public final class AuctionDeepSearch {
         }
 
         Result resultAt(int slot) {
-            if (slot < 0 || slot >= canvas.entries().size()) return null;
-            var entry = canvas.entries().get(slot);
-            if (!(entry.hover() instanceof HoverEvent.ShowItem hover) || entry.click() == null) return null;
-            return new Result(page, slot, AuctionText.display(entry.title()), AuctionText.display(entry.detail()),
-                    AuctionText.display(entry.price()), hover.item());
+            return listing(canvas, page, slot);
         }
 
         boolean go(Result row) {
-            if (expired || destination != null || !searching && expected != 0) return false;
-            if (!matches.containsValue(row)
-                    && !pages.pages(context, total, now()).getOrDefault(row.page, List.of()).contains(row)) {
+            if (expired || destination != null || verified != null || !searching && expected != 0) return false;
+            if (matches.get(new Position(row.page, row.slot)) != row
+                    && pages.pages(context, total, now()).getOrDefault(row.page, List.of()).stream()
+                            .noneMatch(saved -> saved == row)) {
                 status = "Preview expired · scan again";
                 return false;
             }
@@ -179,9 +234,21 @@ public final class AuctionDeepSearch {
         }
 
         void verify() {
-            boolean present = destination.matches(resultAt(destination.slot));
-            stop(present ? "Page " + page + " · listing " + (destination.slot + 1) + " verified"
+            var wanted = destination;
+            boolean present = review(canvas, page, wanted).isPresent();
+            stop(present ? "Page " + page + " · listing " + (wanted.slot + 1) + " verified"
                     : "Listing changed · check this page");
+            if (present) verified = wanted;
+        }
+
+        Optional<ClickEvent.Custom> resolveSelection() {
+            if (verified == null) return Optional.empty();
+            var wanted = verified;
+            verified = null;
+            var action = review(canvas, page, wanted);
+            if (action.isPresent() && pages.claim(action.get())) return action;
+            status = "Listing unavailable · select again";
+            return Optional.empty();
         }
 
         Optional<ClickEvent.Custom> next(long now) {
@@ -200,7 +267,7 @@ public final class AuctionDeepSearch {
                 return Optional.empty();
             }
             var link = AuctionNavigation.link(canvas, page, goal);
-            if (link.isEmpty() || !sent.add(link.get().action())) {
+            if (link.isEmpty() || !pages.claim(link.get().action())) {
                 stop("Page link unavailable");
                 return Optional.empty();
             }
@@ -244,7 +311,7 @@ public final class AuctionDeepSearch {
         if (state == null) return;
         var client = Minecraft.getInstance();
         if (active(state.screen) == null || client.gui.screen() != state.screen
-                || state.scan.expected == 0 || state.scan.arrived
+                || state.scan.expected == 0 || state.scan.arrived || now() - state.scan.requested >= TIMEOUT_MS
                 || dialog.common().body().stream().noneMatch(PlainMessage.class::isInstance)) {
             current = null;
             return;
@@ -257,6 +324,11 @@ public final class AuctionDeepSearch {
         if (state == null) return;
         if (Minecraft.getInstance().gui.screen() != screen || AuctionSearch.busy(screen)) {
             current = null;
+            return;
+        }
+        var review = state.scan.resolveSelection();
+        if (review.isPresent()) {
+            screen.openReview(review.get());
             return;
         }
         state.scan.next(now()).ifPresent(callback -> state.transport.sendCustomAction(callback.id(), callback.payload()));
@@ -292,7 +364,7 @@ public final class AuctionDeepSearch {
 
     public static boolean pending(AuctionScreen screen) {
         var state = active(screen);
-        return state != null && (state.scan.expected != 0 || state.scan.expired);
+        return state != null && (state.scan.expected != 0 || state.scan.expired || state.scan.verified != null);
     }
 
     static boolean expired(AuctionScreen screen) {
