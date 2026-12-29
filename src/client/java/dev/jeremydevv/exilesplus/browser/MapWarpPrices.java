@@ -30,7 +30,9 @@ public final class MapWarpPrices {
             "(?:[^\\p{ASCII}\\p{N}]|[> -])*left[- ‑]click to warp[.!]?");
     private static final Pattern FORMATTING = Pattern.compile("(?i)§[0-9a-fk-orx]");
     private static final Pattern CUSTOM_TITLE = Pattern.compile("[\\p{Co}\\p{S}\\p{P}\\s]*");
-    private static final Pattern LOCKED = Pattern.compile("\\b(?:locked|undiscovered)\\b");
+    private static final Pattern LOCKED = Pattern.compile(
+            "(?:(?:this |the )?(?:warp|waystone|mine) (?:is )?|status: *)?"
+            + "(?:locked|undiscovered|not unlocked|not activated)(?: until .+)?[.!]?");
     private static final Pattern DISTANCE = Pattern.compile("distance: *" + NUMBER + " blocks?");
     private static final String SMALL_CAPS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ";
 
@@ -148,8 +150,7 @@ public final class MapWarpPrices {
     static MapWarp.Status blocked(List<String> lore) {
         for (String line : lore) {
             String label = clean(line);
-            if (label.contains("not unlocked") || label.contains("not activated")
-                    || LOCKED.matcher(label).find()) return MapWarp.Status.LOCKED;
+            if (LOCKED.matcher(label).matches()) return MapWarp.Status.LOCKED;
             if (label.contains("unavailable")) return MapWarp.Status.UNAVAILABLE;
         }
         return MapWarp.Status.UNKNOWN;

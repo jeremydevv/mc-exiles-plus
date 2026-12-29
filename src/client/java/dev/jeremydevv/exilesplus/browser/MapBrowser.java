@@ -7,6 +7,8 @@ import dev.jeremydevv.exilesplus.poi.WikiPoi;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 
 /** The map runs entirely in the regular Minecraft UI. */
 public final class MapBrowser {
@@ -20,11 +22,26 @@ public final class MapBrowser {
         if (listener != null) listener.accept(event);
     }
 
-    public static void warpContents(net.minecraft.client.multiplayer.ClientPacketListener connection,
-                                    int containerId, int size) {
+    public static void outgoingCommand(String command) { MapWarpRefresh.outgoing(command); }
+
+    public static boolean openWarp(ClientPacketListener connection, ClientboundOpenScreenPacket packet) {
+        return MapWarpRefresh.open(Minecraft.getInstance(), connection, packet);
+    }
+
+    public static boolean closeWarp(ClientPacketListener connection, int containerId) {
+        return MapWarpRefresh.closed(Minecraft.getInstance(), connection, containerId);
+    }
+
+    public static void warpContents(ClientPacketListener connection, int containerId, int size) {
         var player = Minecraft.getInstance().player;
-        if (player != null && player.connection == connection && player.containerMenu.containerId == containerId)
+        if (player != null && player.connection == connection && player.containerMenu.containerId == containerId) {
             MapWarp.menu.contents(player.containerMenu, size);
+            warpSlot(connection, containerId);
+        }
+    }
+
+    public static void warpSlot(ClientPacketListener connection, int containerId) {
+        MapWarpRefresh.updated(Minecraft.getInstance(), connection, containerId);
     }
 
     public static void reloadWarps(net.minecraft.server.packs.resources.ResourceManager resources) {

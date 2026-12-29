@@ -42,6 +42,8 @@ final class WikiScreen extends Screen {
     private MapTrace trace;
     private record RightPress(MapWarp.Offer offer, ClientPacketListener connection) {}
     private RightPress rightPress;
+    private WikiPoi hoverTarget, checkedHover;
+    private long hoverSince, lastHoverRequest;
     private MapWarpShortcut shortcut;
     private long choiceStarted, offeredAt;
     private boolean submitted, nearbyRequested;
@@ -198,6 +200,28 @@ final class WikiScreen extends Screen {
         if (catalog != session.repository().view().catalog() || settings != session.settings()
                 || destination != session.destination() || facts != PoiFacts.version())
             rebuild(!moving && !autocomplete.value().isBlank());
+        checkHoveredWarp();
+    }
+
+    private void checkHoveredWarp() {
+        var window = minecraft.getWindow();
+        double x = minecraft.mouseHandler.getScaledXPos(window), y = minecraft.mouseHandler.getScaledYPos(window);
+        var pin = session.active() && !dragging && !controls(x, y) ? selection.pick(x, y) : null;
+        var point = pin == null ? null : pin.point();
+        long now = System.nanoTime();
+        if (!java.util.Objects.equals(point, hoverTarget)) {
+            hoverTarget = point;
+            checkedHover = null;
+            hoverSince = now;
+        }
+        if (point == null || point.equals(checkedHover) || now - hoverSince < 350_000_000L
+                || lastHoverRequest != 0 && now - lastHoverRequest < MapWarpRefresh.TIMEOUT) return;
+        var offer = offer(point);
+        if (offer != null && offer.canCheckPrice()
+                && MapWarpRefresh.start(minecraft, session, this, point, -1, null)) {
+            checkedHover = point;
+            lastHoverRequest = now;
+        }
     }
 
     private boolean controls(double x, double y) {
@@ -254,7 +278,7 @@ final class WikiScreen extends Screen {
                 || !confirmed.valid(session.destination(), via, MapWarp.offer(via))) return false;
         if (confirmed.nearby()) {
             var target = offer(chosen);
-            if (target == null || target.status() != MapWarp.Status.UNKNOWN && !target.equals(confirmed.target()))
+            if (!confirmed.target().equals(target))
                 return false;
         }
         session.continueWalkAfterWarp(minecraft, chosen, via);
@@ -462,21 +486,13 @@ final class WikiScreen extends Screen {
 
     private void leaveTo(Screen next) {
         if (shortcut != null) shortcut.cancel();
-        MapWarpRefresh.leaving(this, next);
         minecraft.gui.setScreen(next);
     }
 
-    @Override protected void repositionElements() {
-        if (!MapWarpRefresh.restoring(this)) super.repositionElements();
-    }
-
     @Override public void removed() {
-        MapWarpRefresh.removed(this);
-        if (shortcut != null) shortcut.release();
-        if (!MapWarpRefresh.busy()) {
-            if (trace != null) trace.cancel();
-            if (shortcut != null) shortcut.cancel();
-        }
+        MapWarpRefresh.leaving(this);
+        if (trace != null) trace.cancel();
+        if (shortcut != null) shortcut.cancel();
         super.removed();
     }
 
