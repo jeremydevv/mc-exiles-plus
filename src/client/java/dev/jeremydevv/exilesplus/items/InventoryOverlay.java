@@ -124,9 +124,14 @@ public final class InventoryOverlay {
             int px = bounds.cellX(i - start);
             int py = bounds.cellY(i - start);
             g.fill(px, py, px + CELL - 1, py + CELL - 1, item == hovered ? HOT : ROW);
-            ItemIcons.draw(g, item, px + 2, py + 2);
+            var pose = g.pose();
+            pose.pushMatrix();
+            pose.translate(px + 2, py + 2);
+            pose.scale((CELL - 4) / 16f);
+            ItemIcons.draw(g, item, 0, 0);
+            pose.popMatrix();
             int color = ItemIcons.color(item);
-            if (color != SILVER) g.fill(px, py + 18, px + CELL - 1, py + 19, color);
+            if (color != SILVER) g.fill(px, py + CELL - 2, px + CELL - 1, py + CELL - 1, color);
         }
         if (entries.isEmpty()) {
             String empty = width >= 86 ? "No matches" : width >= 46 ? "None" : "–";

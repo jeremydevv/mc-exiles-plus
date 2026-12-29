@@ -2,7 +2,7 @@ package dev.jeremydevv.exilesplus.items;
 
 /** Pixel geometry shared by drawing and input. A zero-row layout is the compact opener. */
 record ItemGridLayout(int x, int y, int width, int rows, int height) {
-    static final int CELL = 20;
+    static final int CELL = 18;
     static final int HEADER = 23;
     static final int FOOTER = 21;
     private static final int GAP = 3;
@@ -20,7 +20,7 @@ record ItemGridLayout(int x, int y, int width, int rows, int height) {
         if (effects && available >= MIN_PANEL + 34) {
             available -= available >= 171 ? 122 : 34;
         }
-        int panel = Math.min(12 * CELL + 2 * GAP, available);
+        int panel = Math.min(6 * CELL + 2 * GAP, available);
         int rows = (height - HEADER - FOOTER) / CELL;
         if (panel >= MIN_PANEL && rows > 0) {
             return new ItemGridLayout(width - panel, 0, panel, rows, height);

@@ -22,8 +22,8 @@ class ItemGridLayoutTest {
                 if (grid.rows() > 0) {
                     assertEquals(0, grid.y());
                     assertEquals(240, grid.height());
-                    assertEquals(9, grid.rows());
-                    assertEquals(Math.min(12, (width - right - reserved - 9) / 20), grid.columns());
+                    assertEquals(10, grid.rows());
+                    assertEquals(Math.min(6, (width - right - reserved - 9) / 18), grid.columns());
                 }
             }
         }
@@ -37,7 +37,7 @@ class ItemGridLayoutTest {
                 int right = (width + 176) / 2 + (width >= 379 ? 77 : 0);
                 int reserved = effects && width != 428 ? 34 : 0;
                 assertTrue(grid.x() >= right + reserved + 3 || grid.y() + grid.height() <= 37);
-                assertEquals(9, grid.rows());
+                assertEquals(10, grid.rows());
                 assertEquals(0, grid.y());
                 assertEquals(240, grid.height());
                 assertEquals(width - 3, grid.cellX(grid.columns() - 1) + ItemGridLayout.CELL);
@@ -73,8 +73,27 @@ class ItemGridLayoutTest {
         assertEquals(-1, button.indexAt(button.x(), button.y(), 0, 10));
         assertEquals(1, button.pages(10));
         var browser = ItemGridLayout.browser(256, 180);
-        assertTrue(browser.columns() > 3);
+        assertEquals(13, browser.columns());
+        assertEquals(15, ItemGridLayout.browser(640, 240).columns());
         assertTrue(browser.y() >= 0 && browser.y() + browser.height() <= 180);
+    }
+
+    @Test void wideSidebarUsesSixColumnsAndKeepsTheLastCellAtTheRightEdge() {
+        var grid = layout(960, false, false);
+        assertEquals(18, ItemGridLayout.CELL);
+        assertEquals(6, grid.columns());
+        assertEquals(10, grid.rows());
+        assertEquals(60, grid.capacity());
+        assertEquals(960, grid.x() + grid.width());
+        assertEquals(957, grid.cellX(5) + ItemGridLayout.CELL);
+        assertEquals(18, grid.cellX(1) - grid.cellX(0));
+        assertEquals(18, grid.cellY(6) - grid.cellY(0));
+        int last = grid.capacity() - 1;
+        int x = grid.cellX(last), y = grid.cellY(last);
+        assertEquals(last, grid.indexAt(x + 16.9, y + 16.9, 0, grid.capacity()));
+        assertEquals(-1, grid.indexAt(x + 17, y, 0, grid.capacity()));
+        assertEquals(-1, grid.indexAt(x, y + 17, 0, grid.capacity()));
+        assertEquals(-1, grid.indexAt(957, y, 0, grid.capacity()));
     }
 
     @Test void pageCountAndHitTargetsExcludeGuttersAndEmptyCells() {
@@ -85,12 +104,15 @@ class ItemGridLayoutTest {
         assertEquals(2, grid.pages(capacity + 1));
         int x = grid.cellX(0), y = grid.cellY(0);
         assertEquals(0, grid.indexAt(x, y, 0, capacity));
-        assertEquals(0, grid.indexAt(x + 18.9, y + 18.9, 0, capacity));
-        assertEquals(-1, grid.indexAt(x + 19, y, 0, capacity));
-        assertEquals(-1, grid.indexAt(x, y + 19, 0, capacity));
+        assertEquals(0, grid.indexAt(x + 16.9, y + 16.9, 0, capacity));
+        assertEquals(-1, grid.indexAt(x + 17, y, 0, capacity));
+        assertEquals(-1, grid.indexAt(x, y + 17, 0, capacity));
         assertEquals(-1, grid.indexAt(x, y - 1, 0, capacity));
+        assertEquals(-1, grid.indexAt(x - 1, y, 0, capacity));
+        assertEquals(1, grid.indexAt(x + 18, y, 0, capacity));
+        assertEquals(grid.columns(), grid.indexAt(x, y + 18, 0, capacity));
         assertEquals(capacity, grid.indexAt(x, y, 1, capacity + 1));
-        assertEquals(-1, grid.indexAt(x + 20, y, 1, capacity + 1));
+        assertEquals(-1, grid.indexAt(x + 18, y, 1, capacity + 1));
         assertEquals(-1, grid.indexAt(x, grid.pagerY(), 0, capacity));
         assertEquals(-1, grid.directionAt(grid.x(), grid.pagerY()));
         assertEquals(1, grid.directionAt(grid.x() + grid.width() - 1, grid.pagerY()));
