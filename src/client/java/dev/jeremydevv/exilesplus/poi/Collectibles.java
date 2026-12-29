@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,6 +30,7 @@ import org.slf4j.LoggerFactory;
 public final class Collectibles {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final int MAX_FILE = 256_000;
+    private static final int MAX_SAVED_PINS = 1024;
     // player() runs once per client tick. Retry only failed I/O, never a rejected snapshot.
     private static final int READ_RETRY_TICKS = 100;
     private static final List<Entry> BUNDLED = loadCatalog();
@@ -158,25 +160,16 @@ public final class Collectibles {
         if (loading == null || !loading.isDone()) return;
         try {
             Save saved = loading.join();
-            if (saved.version != 1 || saved.found.size() > 1024 || saved.discoveries.size() > Region.ALL.total)
+            if (saved.version != 1 || saved.found.size() > MAX_SAVED_PINS || saved.discoveries.size() > MAX_SAVED_PINS)
                 throw new IllegalArgumentException("Unsupported progress data");
-            for (var d : saved.discoveries) {
-                if (!valid(d)) throw new IllegalArgumentException("Invalid location");
-                if (byId.containsKey(d.kind.id(d.x, d.y, d.z))) continue; // A future catalog can include a local discovery.
-                add(d);
-            }
-            for (var key : saved.found) {
-                if (!key.startsWith("collectible:") || key.length() > 128)
-                    throw new IllegalArgumentException("Invalid collectible ID");
-                if (!byId.containsKey(key)) restoreMarkedLocation(key);
-                found.add(key);
-            }
+            Map<String, String> aliases = restoreLocations(saved);
+            for (var key : saved.found) found.add(aliases.getOrDefault(key, key));
             saved.regions.forEach((r, count) -> regionCounts.put(r, checked(count, r.total)));
             saved.kinds.forEach((k, count) -> kindCounts.put(k, checked(count, k.total)));
             if (saved.unverified == null) unverified.addAll(found);
             else {
-                if (!found.containsAll(saved.unverified)) throw new IllegalArgumentException("Invalid legacy marks");
-                unverified.addAll(saved.unverified);
+                if (!saved.found.containsAll(saved.unverified)) throw new IllegalArgumentException("Invalid legacy marks");
+                for (var key : saved.unverified) unverified.add(aliases.getOrDefault(key, key));
             }
             reconcile(Set.copyOf(regionCounts.keySet()), Set.copyOf(kindCounts.keySet()));
             ready = true;
@@ -194,24 +187,68 @@ public final class Collectibles {
         }
     }
 
-    // Preserve locations the player explicitly marked in older profiles, even if the
-    // current catalog no longer contains them. Unrecognized IDs remain opaque.
-    private void restoreMarkedLocation(String key) {
+    // Match against the catalog alone. A nearby match must be unique in both directions,
+    // including exact matches, so two local pins can never silently become one.
+    private Map<String, String> restoreLocations(Save saved) {
+        var local = new LinkedHashMap<String, Discovery>();
+        for (var d : saved.discoveries) {
+            if (!valid(d)) throw new IllegalArgumentException("Invalid location");
+            local.put(d.kind.id(d.x, d.y, d.z), d);
+        }
+        for (var key : saved.found) {
+            if (!key.startsWith("collectible:") || key.length() > 128)
+                throw new IllegalArgumentException("Invalid collectible ID");
+            if (!local.containsKey(key)) {
+                var location = markedLocation(key);
+                if (location != null) local.put(key, location);
+            }
+        }
+        var candidates = new HashMap<String, String>();
+        var claims = new HashMap<String, Integer>();
+        for (var item : local.entrySet()) {
+            var d = item.getValue();
+            if (byId.containsKey(item.getKey())) continue;
+            var matches = new ArrayList<String>();
+            for (var pin : catalog) {
+                if (pin.kind != d.kind || pin.distanceSquared(d.x, d.y, d.z) > 4) continue;
+                claims.merge(pin.id(), 1, Integer::sum);
+                matches.add(pin.id());
+            }
+            if (matches.size() == 1) candidates.put(item.getKey(), matches.getFirst());
+        }
+        var aliases = new HashMap<String, String>();
+        for (var item : local.entrySet()) {
+            String key = item.getKey();
+            if (byId.containsKey(key)) {
+                // Keep evidence for two distinct saved pins even if the exact one is later unchecked.
+                if (claims.containsKey(key)) discoveries.add(item.getValue());
+                continue;
+            }
+            String match = candidates.get(key);
+            if (match != null && claims.get(match) == 1 && !local.containsKey(match)) {
+                aliases.put(key, match);
+            } else {
+                add(item.getValue());
+            }
+        }
+        if (discoveries.size() > MAX_SAVED_PINS) throw new IllegalArgumentException("Too many local locations");
+        return aliases;
+    }
+
+    // Preserve marked locations outside the catalog. Unrecognized IDs remain opaque.
+    private static Discovery markedLocation(String key) {
         int separator = key.lastIndexOf(':');
-        if (separator <= "collectible:".length()) return;
+        if (separator <= "collectible:".length()) return null;
         var kind = CollectibleKind.fromKey(key.substring("collectible:".length(), separator));
-        if (kind == null) return;
+        if (kind == null) return null;
         var coords = key.substring(separator + 1).split(",", -1);
-        if (coords.length != 3) return;
+        if (coords.length != 3) return null;
         try {
             var location = new Discovery(kind, Integer.parseInt(coords[0]), Integer.parseInt(coords[1]),
                     Integer.parseInt(coords[2]));
-            if (valid(location) && key.equals(kind.id(location.x, location.y, location.z))
-                    && entries.stream().filter(entry -> entry.kind == kind).count() < kind.total) {
-                add(location);
-            }
+            return valid(location) && key.equals(kind.id(location.x, location.y, location.z)) ? location : null;
         } catch (NumberFormatException ignored) {
-            // Preserve unknown legacy IDs without assigning a position.
+            return null;
         }
     }
 
@@ -280,13 +317,20 @@ public final class Collectibles {
     /** Learn a previously unmapped location only from a positively identified in-world collectible. */
     public Entry discover(Discovery d) {
         if (!ready() || !valid(d)) return null;
+        var exact = byId.get(d.kind.id(d.x, d.y, d.z));
+        if (exact != null) return exact;
+        Entry nearby = null;
         int known = 0;
         for (var item : entries) {
             if (item.kind() != d.kind) continue;
-            if (item.distanceSquared(d.x, d.y, d.z) <= 4) return item;
+            if (item.distanceSquared(d.x, d.y, d.z) <= 4) {
+                if (nearby != null) return null;
+                nearby = item;
+            }
             known++;
         }
-        if (known >= d.kind.total) return null;
+        if (nearby != null) return nearby;
+        if (known >= d.kind.total || discoveries.size() >= MAX_SAVED_PINS) return null;
         var entry = add(d);
         save();
         return entry;
