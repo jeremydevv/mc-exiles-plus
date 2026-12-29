@@ -25,6 +25,8 @@ public final class OpeningObserver {
 
     private static final Pattern AWARD = Pattern.compile(
             "(?:you (?:received|got|earned|were awarded)|reward[s]?:) +(.+?)[.!]?");
+    private static final Pattern CARD_COUNT = Pattern.compile("([4-9]|10) cards[.]?");
+    private static final Pattern CARD_AWARD = Pattern.compile("(?:([1-9]\\d*) ?[x×]? *)?(.+ card)");
     private static final Pattern MONEY = Pattern.compile(
             "(?:[1-9]\\d*|[1-9]\\d{0,2}(?:,\\d{3})+) (?:gems|shards|mining xp)");
     private final Consumer<Result> record;
@@ -33,9 +35,11 @@ public final class OpeningObserver {
     private String source;
     private int inventorySlot;
     private ItemStack original;
+    private ItemStack offhandCard = ItemStack.EMPTY;
     private ItemStack[] before;
     private ItemStack[] after;
     private int expectedCards;
+    private boolean excessCardNotices;
     private boolean dirty;
     private Set<OpeningCatalog.Reward> excluded;
     private List<ItemStack> direct = List.of();
@@ -66,9 +70,11 @@ public final class OpeningObserver {
     public void reset() {
         source = null;
         original = null;
+        offhandCard = ItemStack.EMPTY;
         before = null;
         after = null;
         expectedCards = 0;
+        excessCardNotices = false;
         dirty = false;
         direct = List.of();
         level = null;
@@ -241,6 +247,10 @@ public final class OpeningObserver {
         }
         if (index != inventorySlot) return;
         if (trove && index == 40) sourceChangeTick = ticks;
+        if (index == 40 && menu < 0 && source.endsWith("Card Pack")) {
+            offhandCard = ItemStack.EMPTY;
+            dirty = true;
+        }
         if (ItemStack.matches(original, stack)) {
             if (consumed) {
                 consumed = false;
@@ -249,7 +259,11 @@ public final class OpeningObserver {
             }
             return;
         }
-        if (menu < 0 && original.getCount() == 1 && !stack.isEmpty()
+        if (menu < 0 && source.endsWith("Card Pack") && original.getCount() == 1 && matchesStack(source, stack)) {
+            // The first draw can replace the last pack without an intermediate empty slot.
+            consumed = true;
+            if (index == 40) offhandCard = stack.copy();
+        } else if (menu < 0 && original.getCount() == 1 && !stack.isEmpty()
                 && expectedCount(1) && matchesStack(source, stack) && (!trove || troveQuantity(stack))) {
             consumed = true;
             direct = List.of(stack.copy());
@@ -260,11 +274,13 @@ public final class OpeningObserver {
                 && Objects.equals(original.get(DataComponents.ITEM_MODEL), stack.get(DataComponents.ITEM_MODEL))
                 && source.equals(sourceName(stack))) {
             consumed = stack.getCount() == original.getCount() - 1;
+        } else if (source.endsWith("Card Pack")) {
+            consumed = false;
         }
         if (consumed && menu < 0 && ticks - openedAt <= 10 && fixedPayout(source, original) != null) {
             fixedAward = true;
         }
-        if (consumed && menu < 0 && (!payouts.isEmpty() || fixedAward)) {
+        if (consumed && menu < 0 && (completeNotices() || fixedAward)) {
             deadline = ticks + 5;
         }
     }
@@ -293,6 +309,7 @@ public final class OpeningObserver {
             if (amount <= 0) return;
             gains.add(stack.copyWithCount(amount));
         }
+        if (!offhandCard.isEmpty()) gains.add(offhandCard);
         if (trove && gains.size() == 1 && !troveQuantity(gains.getFirst())) return;
         if (expectedCount(gains)) {
             direct = gains;
@@ -322,11 +339,25 @@ public final class OpeningObserver {
         if (source == null) return;
         String text = plain(message.getString()).replaceFirst("^ꑕ +", "");
         String name = plain(source);
-        if (name.endsWith("card pack") && (text.startsWith("opened " + name + " - got ")
-                || text.startsWith("opened card pack - got ")) && text.matches(".* - got [45] cards[.]?")) {
-            expectedCards = text.contains("got 4") ? 4 : 5;
-            dirty = true;
-            return;
+        if (name.endsWith("card pack")) {
+            String prefix = "opened " + name + " - got ";
+            if (!text.startsWith(prefix)) prefix = "opened card pack - got ";
+            if (text.startsWith(prefix)) {
+                var count = CARD_COUNT.matcher(text.substring(prefix.length()));
+                if (!count.matches()) {
+                    reset();
+                    return;
+                }
+                int reported = Integer.parseInt(count.group(1));
+                if (expectedCards != 0 && expectedCards != reported) {
+                    reset();
+                    return;
+                }
+                expectedCards = reported;
+                dirty = true;
+                if (consumed && menu < 0) deadline = ticks + (completeCardNotices() ? 5 : 60);
+                return;
+            }
         }
         String received = " and received ";
         if (name.contains("bag of ") && text.startsWith("you opened a ") && text.contains(name + received)) {
@@ -352,15 +383,40 @@ public final class OpeningObserver {
             value = value.substring(0, value.length() - suffix.length());
         }
         if (!tagged && !(MONEY.matcher(value).matches() && value.equals(fixedPayout(source, original)))) return;
+        if (name.endsWith("card pack")) {
+            var card = CARD_AWARD.matcher(value);
+            if (!card.matches() || !matches(source, card.group(2))) return;
+            String amount = card.group(1);
+            int quantity = amount == null ? 1 : amount.length() > 2 ? 11 : Integer.parseInt(amount);
+            if (payouts.size() + quantity > 10) {
+                excessCardNotices = true;
+            } else {
+                for (int i = 0; i < quantity; i++) payouts.add(card.group(2));
+            }
+            dirty = true;
+            if (menu < 0 && consumed && completeCardNotices()) deadline = ticks + 5;
+            return;
+        }
         if (!matches(source, value) && !(name.endsWith("mining contract") && MONEY.matcher(value).matches())) return;
         payouts.add(value);
         if (menu < 0 && consumed) deadline = ticks + 5;
     }
 
+    private boolean completeNotices() {
+        return source.endsWith("Card Pack") ? completeCardNotices() : !payouts.isEmpty();
+    }
+
+    private boolean completeCardNotices() {
+        int count = expectedCards > 0 ? expectedCards : source.equals("Card Pack") ? 4 : 5;
+        return !excessCardNotices && payouts.size() == count;
+    }
+
     private boolean expectedCount(List<ItemStack> gains) {
         String name = plain(source);
-        int count = gains.stream().mapToInt(ItemStack::getCount).sum();
-        if (name.endsWith("card pack")) return expectedCards > 0 && count == expectedCards;
+        long count = gains.stream().mapToLong(ItemStack::getCount).sum();
+        if (name.endsWith("card pack")) {
+            return expectedCards > 0 ? count == expectedCards : completeCardNotices() && count == payouts.size();
+        }
         if (name.endsWith("bundle")) return count >= 22 && count <= 26;
         if (name.equals("assorted fruits")) return count >= 8 && count <= 12;
         return expectedCount(gains.size());
@@ -401,7 +457,13 @@ public final class OpeningObserver {
                 }
             }
         }
-        if (rewards.isEmpty() && payouts.isEmpty()) rewards.addAll(direct);
+        if (source.endsWith("Card Pack")) {
+            // Inventory preserves the model and lore. Chat is a fallback, never an extra draw.
+            if (rewards.isEmpty()) rewards.addAll(direct);
+            if (!completeCardNotices()) payouts.clear();
+        } else if (rewards.isEmpty() && payouts.isEmpty()) {
+            rewards.addAll(direct);
+        }
         if (consumed && fixedAward && rewards.isEmpty() && payouts.isEmpty()) {
             String fixed = fixedPayout(source, original);
             if (fixed != null) payouts.add(fixed);
