@@ -17,6 +17,8 @@ final class ShardWallet {
     private long received;
     private long requested;
     private boolean pending;
+    private boolean manualSelf;
+    private String accountAlias;
     private boolean waiting;
 
     boolean olderThan(long observedAt) {
@@ -33,26 +35,39 @@ final class ShardWallet {
         requested = now;
         waiting = true;
         pending = true;
+        manualSelf = false;
         return true;
     }
 
-    void manualRequest(long now) {
+    void manualRequest(String command, long now) {
         pending = false;
+        String name = command.strip();
+        manualSelf = name.equalsIgnoreCase("bal") || name.equalsIgnoreCase("balance");
         requested = now;
         waiting = true;
     }
 
-    boolean receive(String text, String playerName, long now) {
+    boolean receive(String text, String playerName, java.util.function.Predicate<String> possibleSelf, long now) {
         if (text.length() > 256) return false;
         var match = RESPONSE.matcher(text.strip());
-        if (!match.matches() || !match.group(1).equals(playerName)
-                || ShardBalance.amount(match.group(2)) == null) return false;
+        if (!match.matches() || ShardBalance.amount(match.group(2)) == null) return false;
         Amount value = ShardBalance.amount(match.group(3));
         if (value == null) return false;
+        // MineBounds can use an alias. Only a timely, exclusive self-query can bind it.
+        String account = match.group(1);
+        boolean timely = now - requested >= 0 && now - requested < TIMEOUT;
+        if (!account.equals(playerName)) {
+            if (!possibleSelf.test(account)) return false;
+            if (!account.equals(accountAlias)) {
+                if (!timely || !manualSelf && (!pending || accountAlias != null)) return false;
+                accountAlias = account;
+            }
+        }
         response = value;
         received = now;
-        boolean hide = pending && now - requested >= 0 && now - requested < TIMEOUT;
+        boolean hide = pending && timely;
         pending = false;
+        manualSelf = false;
         waiting = false;
         return hide;
     }

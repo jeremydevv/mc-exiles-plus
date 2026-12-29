@@ -77,12 +77,13 @@ public final class ShardBalance {
         return amount == null && wallet.request(now);
     }
 
-    public void manualRequest(long now) {
-        wallet.manualRequest(now);
+    public void manualRequest(String command, long now) {
+        wallet.manualRequest(command, now);
     }
 
-    public boolean receive(Component message, String playerName, long now) {
-        boolean hide = wallet.receive(message.getString(), playerName, now);
+    public boolean receive(Component message, String playerName,
+                           java.util.function.Predicate<String> possibleSelf, long now) {
+        boolean hide = wallet.receive(message.getString(), playerName, possibleSelf, now);
         if (live == null) useLastMenu(now);
         return hide;
     }

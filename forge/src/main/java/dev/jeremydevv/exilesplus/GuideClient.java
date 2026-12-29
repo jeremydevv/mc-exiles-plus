@@ -78,7 +78,8 @@ public final class GuideClient extends GuideRuntime {
             session.observer().interact(event.getEntity(), event.getLevel(), event.getTarget().position());
         });
         ClientChatEvent.BUS.addListener(event -> {
-            if (event.getMessage().stripLeading().startsWith("/")) session.manualCommand();
+            String message = event.getMessage().stripLeading();
+            if (message.startsWith("/")) session.manualCommand(message.substring(1));
             return false;
         });
         ClientChatReceivedEvent.BUS.addListener(event -> {
