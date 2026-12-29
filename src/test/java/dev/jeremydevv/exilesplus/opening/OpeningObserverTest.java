@@ -110,6 +110,28 @@ class OpeningObserverTest {
     }
 
     @Test
+    void reelMusicRunsOnlyDuringAnAnimatedOpening() {
+        var card = new OpeningReel.Card(item("Alex Card", 1), "Rare");
+        var draws = java.util.Collections.nCopies(10, card);
+        var reel = new OpeningReel();
+        assertFalse(reel.spinning());
+        reel.start("Card Pack", draws, draws, false);
+        assertTrue(reel.spinning());
+        reel.skip();
+        assertTrue(reel.active());
+        assertFalse(reel.spinning());
+        reel.skip();
+        assertFalse(reel.active());
+        reel.start("Card Pack", draws, draws, true);
+        assertFalse(reel.spinning());
+        reel.start("Card Pack", draws, List.of(), false);
+        assertFalse(reel.spinning());
+        reel.start("Card Pack", draws, draws, false);
+        reel.dismiss();
+        assertFalse(reel.spinning());
+    }
+
+    @Test
     void tracksCardStacksAcrossPackets() {
         for (int count : List.of(4, 5)) {
             use("Card Pack");
@@ -126,6 +148,111 @@ class OpeningObserverTest {
     }
 
     @Test
+    void expandsConfirmedStackDeltasOncePerDrawEvenWithRepeatedNotices() {
+        for (int count : List.of(4, 5, 10)) {
+            var pack = item("Rare Card Pack", 2);
+            var existing = item("Alex Card", 2);
+            existing.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("nexo", "setone_rare_alex"));
+            observer.begin(this, 0, pack, index -> index == 0 ? pack : index == 1 ? existing : ItemStack.EMPTY);
+            observer.inventorySlot(1, existing.copyWithCount(count + 1));
+            observer.inventorySlot(0, pack.copyWithCount(1));
+            observer.inventorySlot(2, item("Blaze Card", 1));
+            observer.message(Component.literal("Rare Card Pack: You received Alex Card."));
+            var notice = Component.literal("Opened Card Pack - Got " + count + " Cards.");
+            observer.message(notice);
+            observer.message(notice);
+            advance(6);
+            var result = results.getLast();
+            assertEquals(2, result.rewards().size());
+            assertTrue(result.payouts().isEmpty());
+            var draws = OpeningCards.rewardStacks(result);
+            assertEquals(count, draws.size());
+            assertEquals("Blaze Card", draws.getLast().getHoverName().getString());
+            for (var draw : draws.subList(0, count - 1)) {
+                assertEquals(1, draw.getCount());
+                assertTrue(ItemStack.isSameItemSameComponents(existing, draw));
+            }
+        }
+        assertEquals(3, results.size());
+    }
+
+    @Test
+    void countsCardsReplacingTheLastPackInEitherHand() {
+        for (int hand : List.of(0, 40)) {
+            var pack = item("Card Pack", 1);
+            observer.begin(this, hand, pack, index -> index == hand ? pack : ItemStack.EMPTY);
+            observer.message(Component.literal("Opened Card Pack - Got 4 Cards."));
+            observer.slot(0, hand == 40 ? 45 : 36, item("Alex Card", 2));
+            observer.inventorySlot(1, item("Blaze Card", 1));
+            advance(6);
+            assertTrue(observer.pending());
+            observer.inventorySlot(1, item("Blaze Card", 2));
+            advance(6);
+            assertEquals(4, OpeningCards.rewardStacks(results.getLast()).size());
+        }
+        assertEquals(2, results.size());
+    }
+
+    @Test
+    void rejectsOverflowingCardTotals() {
+        use("Card Pack");
+        observer.message(Component.literal("Opened Card Pack - Got 4 Cards."));
+        observer.inventorySlot(0, ItemStack.EMPTY);
+        observer.inventorySlot(1, item("Alex Card", Integer.MAX_VALUE));
+        observer.inventorySlot(2, item("Blaze Card", Integer.MAX_VALUE));
+        observer.inventorySlot(3, item("Alex Card", 6));
+        advance(61);
+        assertTrue(results.isEmpty());
+    }
+
+    @Test
+    void acceptsCompleteTaggedNoticesAndPrefersMatchingInventory() {
+        for (String pack : List.of("Card Pack", "Rare Card Pack", "Ultra Rare Card Pack")) {
+            int count = pack.equals("Card Pack") ? 4 : 5;
+            use(pack);
+            observer.inventorySlot(0, ItemStack.EMPTY);
+            observer.message(Component.literal(pack + ": You received " + (count - 1) + "x Alex Card."));
+            advance(6);
+            assertTrue(observer.pending());
+            observer.message(Component.literal("You got Blaze Card from " + pack + "."));
+            advance(6);
+            var payouts = results.getLast().payouts();
+            assertEquals(count, payouts.size());
+            assertEquals("alex card", payouts.getFirst());
+            assertEquals("blaze card", payouts.getLast());
+        }
+        use("Card Pack");
+        observer.message(Component.literal("Opened Card Pack - Got 10 Cards."));
+        observer.message(Component.literal("Card Pack: Rewards: 10 × Alex Card"));
+        observer.inventorySlot(0, ItemStack.EMPTY);
+        advance(6);
+        assertEquals(10, results.getLast().payouts().size());
+
+        use("Card Pack");
+        observer.message(Component.literal("Card Pack: Rewards: 4 Alex Card"));
+        observer.inventorySlot(0, ItemStack.EMPTY);
+        observer.inventorySlot(1, item("Alex Card", 4));
+        advance(6);
+        assertTrue(results.getLast().payouts().isEmpty());
+        assertEquals(4, OpeningCards.rewardStacks(results.getLast()).size());
+        assertEquals(5, results.size());
+    }
+
+    @Test
+    void incompleteOrConflictingPackEvidenceDoesNotCreateAPartialReel() {
+        for (int count : List.of(4, 5, 11)) {
+            use("Card Pack");
+            observer.message(Component.literal("Opened Card Pack - Got " + count + " Cards."));
+            observer.message(Component.literal("Card Pack: You received Alex Card."));
+            observer.inventorySlot(0, ItemStack.EMPTY);
+            observer.inventorySlot(1, item("Alex Card", 3));
+            if (count == 5) observer.message(Component.literal("Opened Card Pack - Got 4 Cards."));
+            advance(61);
+            assertTrue(results.isEmpty());
+        }
+    }
+
+    @Test
     void bundleAndFruitRangesUseQuantities() {
         for (String name : List.of("Assorted Fruits", "Explosive Materials Bundle")) {
             for (int count : name.startsWith("Assorted") ? List.of(8, 12) : List.of(22, 26)) {
@@ -135,6 +262,7 @@ class OpeningObserverTest {
                 observer.inventorySlot(1, item(catalog.getFirst().name(), count - 1));
                 observer.inventorySlot(2, item(catalog.getLast().name(), 1));
                 advance(6);
+                assertEquals(2, OpeningCards.rewardStacks(results.getLast()).size());
                 assertEquals(count, results.getLast().rewards().stream().mapToInt(ItemStack::getCount).sum());
             }
         }
