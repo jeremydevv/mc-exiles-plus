@@ -6,6 +6,7 @@ import dev.jeremydevv.exilesplus.guide.MenuButton;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.inventory.SlotWidget;
@@ -149,36 +150,97 @@ public final class InventoryOverlay {
         g.text(client.font, label, x + (width - client.font.width(label)) / 2, footer, SILVER, false);
         g.text(client.font, ">", x + width - Math.min(8, width / 4 - 2) - 6, footer, page + 1 < pages() ? GOLD : EDGE, false);
         if (hovered != null) {
-            g.setComponentTooltipForNextFrame(client.font, tooltip(hovered), g.mouseX(), g.mouseY());
+            g.setComponentTooltipForNextFrame(client.font, tooltip(hovered, client.font, owner.width), g.mouseX(), g.mouseY());
         }
     }
 
-    private List<Component> tooltip(Entry item) {
+    static List<Component> tooltip(Entry item, Font font, int screenWidth) {
+        int width = Math.clamp(screenWidth - 28, 1, 180);
         List<Component> lines = new ArrayList<>();
-        lines.add(Component.literal(item.name()).withColor(ItemIcons.color(item)));
-        String category = item.category();
-        if (!item.rarity().isBlank()) category += (category.isBlank() ? "" : " · ") + item.rarity();
-        if (!category.isBlank()) lines.add(Component.literal(category).withColor(SILVER));
+        int accent = ItemIcons.color(item);
+        preview(lines, item.name(), accent == SILVER ? WHITE : accent, font, width);
+        if (!item.rarity().isBlank()) {
+            Component rarity = ItemGuideStyle.rarity(item);
+            if (font.width(rarity) <= width) lines.add(rarity);
+        } else if (!item.category().isBlank()) {
+            lines.add(Component.literal(fit(font, item.category(), width)).withColor(MUTED));
+        }
 
-        var font = Minecraft.getInstance().font;
-        int width = Math.min(180, owner.width - 28);
-        String fact = "";
-        if (!item.mines().isEmpty()) fact = item.mines().getFirst();
-        else if (!item.recipes().isEmpty() && !item.recipes().getFirst().station().isBlank()) {
-            fact = "Craft at " + item.recipes().getFirst().station();
-        } else if (!item.sources().isEmpty()) fact = item.sources().getFirst();
-        else if (!item.facts().isEmpty()) fact = item.facts().getFirst();
-        if (!fact.isBlank()) {
-            String summary = font.plainSubstrByWidth(fact, width);
-            if (!summary.equals(fact)) summary = font.plainSubstrByWidth(fact, width - font.width("…")) + "…";
-            lines.add(Component.literal(summary).withColor(MINT));
+        List<String> conditions = new ArrayList<>();
+        List<String> prices = new ArrayList<>();
+        int start = lines.size();
+        for (String fact : item.facts()) {
+            if (fact.isBlank()) continue;
+            if (fact.startsWith("Collector:") || fact.startsWith("Rogue Banker:")) {
+                prices.add(fact);
+            } else if (ItemGuideStyle.RANGE.matcher(fact).find() || fact.endsWith("mines only.")) {
+                conditions.add(fact);
+            } else if (lines.size() - start < 4) {
+                Component styled = ItemGuideStyle.fact(fact);
+                if (font.width(styled) <= width) {
+                    lines.add(styled);
+                } else if (lines.size() == start && !Character.isDigit(fact.charAt(0))) {
+                    lines.add(Component.literal(fit(font, fact, width)).withColor(SILVER));
+                }
+            }
         }
-        for (String line : ItemText.preview(item.description(), width, font::width)) {
-            lines.add(Component.literal(line).withColor(SILVER));
+        if (lines.size() == start) {
+            preview(lines, item.description(), SILVER, font, width);
+            if (!item.mines().isEmpty()) {
+                Component mine = ItemGuideStyle.mine(item.mines().getFirst());
+                if (font.width(mine) <= width) lines.add(mine);
+            } else {
+                String summary = summary(item);
+                if (!summary.isBlank()) lines.add(Component.literal(fit(font, summary, width)).withColor(MINT));
+            }
         }
-        String actions = item.recipes().isEmpty() ? "Right-click for Info" : "Left-click Recipes  ·  Right-click Info";
-        lines.add(Component.literal(actions).withColor(GOLD));
+        for (String fact : conditions) {
+            Component condition = ItemGuideStyle.fact(fact);
+            if (font.width(condition) <= width) lines.add(condition);
+        }
+        for (String fact : prices) {
+            Component price = ItemGuideStyle.fact(fact);
+            if (font.width(price) <= width) lines.add(price);
+        }
+
+        if (item.recipes().isEmpty()) {
+            String action = font.width("Click for Info") <= width ? "Click for Info" : "Info";
+            lines.add(Component.literal(fit(font, action, width)).withColor(GOLD));
+        } else {
+            String actions = "Left: Recipes  ·  Right: Info";
+            if (font.width(actions) <= width) {
+                lines.add(Component.literal(actions).withColor(GOLD));
+            } else {
+                List<String> hints = font.width("Left: Recipes") <= width
+                        ? List.of("Left: Recipes", "Right: Info") : List.of("L: Recipes", "R: Info");
+                for (String hint : hints) lines.add(Component.literal(fit(font, hint, width)).withColor(GOLD));
+            }
+        }
         return lines;
+    }
+
+    private static void preview(List<Component> lines, String text, int color, Font font, int width) {
+        var wrapped = ItemGuideParagraph.layout(List.of(new ItemCatalog.Span(text, "")),
+                width, 1, 0, font::width).fragments();
+        for (int i = 0; i < Math.min(2, wrapped.size()); i++) {
+            String line = wrapped.get(i).text();
+            if (i == 1 && wrapped.size() > 2) line = fit(font, line + "…", width);
+            if (!line.isBlank()) lines.add(Component.literal(line).withColor(color));
+        }
+    }
+
+    private static String summary(Entry item) {
+        if (!item.recipes().isEmpty() && !item.recipes().getFirst().station().isBlank()) {
+            return "Craft at " + item.recipes().getFirst().station();
+        }
+        if (!item.sources().isEmpty()) return item.sources().getFirst();
+        return item.uses().isEmpty() ? "" : item.uses().getFirst();
+    }
+
+    private static String fit(Font font, String text, int width) {
+        if (font.width(text) <= width) return text;
+        int room = width - font.width("…");
+        return room < 0 ? "" : font.plainSubstrByWidth(text, room).stripTrailing() + "…";
     }
 
     private int pages() { return bounds.pages(entries.size()); }

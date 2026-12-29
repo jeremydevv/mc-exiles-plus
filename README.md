@@ -53,7 +53,7 @@ The [official Exiles wiki](https://www.minebounds.com/wiki) is the reference for
 
 ### Inventory item guide
 
-Open your inventory on MineBounds and type in **Search items**. Hover over an item for a quick summary. Left-click for its recipe and right-click for the full entry. Hold **Alt** (Option on Mac) with the same clicks to look up a stack in your own inventory. Select an ingredient to follow its recipe, or choose a listed mine to see its location and warp options. **Wiki** opens the official source.
+Open your inventory on MineBounds and type in **Search items**. Hover over an item for a quick summary. Left-click for its recipe and right-click for the full entry. Hold **Alt** (Option on Mac) with the same clicks to look up a stack in your own inventory. Follow a highlighted name or illustrated card to open its entry. Treasure maps list their possible rewards, ingredients link to recipes, and mine entries lead to the map and warp options. **Back** returns to your place. **Wiki** opens the official page.
 
 ### Auction house
 
