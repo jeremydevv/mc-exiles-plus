@@ -55,6 +55,21 @@ class TurboChargeTest {
         assertEquals(0, charge.strength(1700));
     }
 
+    @Test void quickMiningPressCanRecoverAChargeBarThatArrivesOnTheNextTick() {
+        var full = bar(90).append("100%");
+        miningPress++;
+        poll(List.of(), 50);
+        poll(List.of(full), 100);
+        assertEquals("100%", charge.percentage());
+        charge.leaveGameplay(miningPress);
+        poll(List.of(full), 150);
+        assertEquals("", charge.percentage());
+        miningPress++;
+        poll(List.of(), 200);
+        poll(List.of(full), 1200);
+        assertEquals("", charge.percentage());
+    }
+
     @Test void briefHudGapKeepsEntranceAndCachedBarRearmsExpiry() {
         var full = bar(90).append("100%");
         miningPress++;

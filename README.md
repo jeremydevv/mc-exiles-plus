@@ -89,7 +89,7 @@ In **/enchants**, hover over an equipped socket to see its price and right-mouse
 
 The pickaxe panel shows your held pickaxe, its skin and the enchantment names and levels the item reports. It follows the pickaxe in your inventory when you switch tools. The enchant icons match the [official wiki](https://minebounds.com/wiki/enchants) and load from the active MineBounds resource pack.
 
-Hold **Tab** to see upgrades for each equipped enchantment. Its first price is the next level. The line underneath shows how many consecutive levels your current shards could fund for that enchantment alone and their total cost. A rounded wallet balance can produce a range. When the balance is unavailable, the next price still appears. Release the key to collapse the panel. The hint follows your **List Players** key binding.
+Hold **Tab** to see upgrades for each equipped enchantment. Its first price is the next level. The line underneath shows how many consecutive levels your current shards could fund for that enchantment alone and their total cost. A rounded wallet balance can produce a range. If the server HUD stops showing your shards, the panel requests your own balance with a background `/bal`. **Checking…** means a request is in flight. **Last:** marks the last confirmed amount while the panel retries. Commands you enter yourself stay visible. Release the key to collapse the panel. The hint follows your **List Players** key binding.
 
 Mutation rank changes the price. A label such as **Mut. 2** identifies a twice-mutated enchantment. Each new level on a mutated enchant also requires its mining quest. [Enchanting](https://minebounds.com/wiki/enchanting) · [Mutations](https://minebounds.com/wiki/mutations)
 
