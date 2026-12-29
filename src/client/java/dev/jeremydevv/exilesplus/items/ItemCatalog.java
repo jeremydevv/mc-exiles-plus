@@ -5,6 +5,7 @@ import dev.jeremydevv.exilesplus.mines.MineEvent;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +26,19 @@ public final class ItemCatalog {
     private static final Pattern PUNCTUATION = Pattern.compile("[^a-z0-9]+");
     private static final Pattern MARKS = Pattern.compile("\\p{M}+");
 
+    /** Plain text has an empty path. Links are restricted to relative wiki pages. */
+    public record Span(String text, String path) {
+        private static final Pattern WIKI_PATH = Pattern.compile("/wiki/[a-z0-9_-]+(?:/[a-z0-9_-]+)*(?:#[a-z0-9_-]+)?");
+
+        public Span {
+            if (!path.isEmpty() && !WIKI_PATH.matcher(path).matches()) {
+                throw new IllegalArgumentException("Invalid wiki link");
+            }
+        }
+    }
+
+    public record Treasure(String id, String tier) { }
+
     public record Ingredient(String name, int quantity) { }
 
     public record Recipe(int quantity, List<Ingredient> ingredients, String station, String fee) {
@@ -35,7 +49,15 @@ public final class ItemCatalog {
 
     public record Entry(String id, String name, String category, String rarity, String description,
                         List<String> sources, List<String> mines, List<Recipe> recipes,
-                        List<String> facts, List<String> uses) {
+                        List<String> facts, List<String> uses, List<Span> does, List<Span> get,
+                        List<Treasure> treasure, List<Span> otherSources, String family) {
+        public Entry(String id, String name, String category, String rarity, String description,
+                     List<String> sources, List<String> mines, List<Recipe> recipes,
+                     List<String> facts, List<String> uses) {
+            this(id, name, category, rarity, description, sources, mines, recipes, facts, uses,
+                    List.of(), List.of(), List.of(), sources.stream().map(text -> new Span(text, "")).toList(), "");
+        }
+
         public Entry {
             if (!SLUG.matcher(id).matches()) throw new IllegalArgumentException("Invalid item slug");
             sources = List.copyOf(sources);
@@ -43,6 +65,12 @@ public final class ItemCatalog {
             recipes = List.copyOf(recipes);
             facts = List.copyOf(facts);
             uses = List.copyOf(uses);
+            does = does == null ? List.of() : List.copyOf(does);
+            get = get == null ? List.of() : List.copyOf(get);
+            treasure = treasure == null ? List.of() : List.copyOf(treasure);
+            otherSources = otherSources == null ? sources.stream().map(text -> new Span(text, "")).toList()
+                    : List.copyOf(otherSources);
+            family = Objects.requireNonNullElse(family, "");
         }
 
         public String wikiUrl() {
@@ -112,20 +140,27 @@ public final class ItemCatalog {
         return "prismarine_shard";
     }
 
-    private record Snapshot(Map<String, String> letters, List<Entry> entries) { }
+    private record Snapshot(Map<String, String> letters, Map<String, String> topics,
+                            Map<String, String> topicSubtitles, List<Entry> entries) { }
 
     private static final Snapshot DATA = load();
     private static final Map<String, Entry> BY_ID = new HashMap<>();
     private static final Map<String, Entry> BY_NAME = new HashMap<>();
+    private static final Map<String, List<Treasure>> REWARDS = new HashMap<>();
     private static final Map<String, String> SEARCH = new HashMap<>();
 
     static {
         for (Entry entry : DATA.entries()) {
             BY_ID.put(entry.id(), entry);
+            for (var treasure : entry.treasure()) {
+                REWARDS.computeIfAbsent(treasure.id(), id -> new ArrayList<>())
+                        .add(new Treasure(entry.id(), treasure.tier()));
+            }
             BY_NAME.putIfAbsent(normalize(entry.name()), entry);
             String terms = entry.name() + " " + entry.id() + " " + entry.category() + " " + entry.rarity();
             SEARCH.put(entry.id(), normalize(terms));
         }
+        REWARDS.replaceAll((id, rewards) -> List.copyOf(rewards));
     }
 
     private ItemCatalog() { }
@@ -136,7 +171,9 @@ public final class ItemCatalog {
             var data = new Gson().fromJson(reader, Snapshot.class);
             var entries = data.entries().stream().sorted(Comparator.comparing(Entry::name)
                     .thenComparing(Entry::id)).toList();
-            return new Snapshot(Map.copyOf(data.letters()), entries);
+            return new Snapshot(Map.copyOf(data.letters()),
+                    data.topics() == null ? Map.of() : Map.copyOf(data.topics()),
+                    data.topicSubtitles() == null ? Map.of() : Map.copyOf(data.topicSubtitles()), entries);
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Unable to read the Exiles Wiki snapshot", e);
         }
@@ -144,6 +181,23 @@ public final class ItemCatalog {
 
     public static List<Entry> all() {
         return DATA.entries();
+    }
+
+    public static String topicName(String path) {
+        String prefix = "/wiki/items/";
+        if (path.startsWith(prefix)) {
+            Entry item = BY_ID.get(path.substring(prefix.length()).split("#")[0]);
+            return item == null ? "" : item.name();
+        }
+        return DATA.topics().getOrDefault(path, "");
+    }
+
+    public static String topicSubtitle(String path) {
+        return DATA.topicSubtitles().getOrDefault(path, "");
+    }
+
+    static List<Treasure> rewardsFrom(String itemId) {
+        return REWARDS.getOrDefault(itemId, List.of());
     }
 
     public static String mineLetter(String fullName) {

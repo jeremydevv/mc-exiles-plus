@@ -10,11 +10,22 @@ class ItemCatalogTest {
         assertEquals(941, entries.size());
         assertEquals(entries.size(), entries.stream().map(ItemCatalog.Entry::id).distinct().count());
         assertEquals(41, entries.stream().filter(entry -> entry.category().equals("Mine Block")).count());
-        assertEquals(218, entries.stream().mapToInt(entry -> entry.recipes().size()).sum());
+        assertEquals(228, entries.stream().mapToInt(entry -> entry.recipes().size()).sum());
         for (var entry : entries) {
             assertSame(entry, ItemCatalog.find(entry.id()));
             assertTrue(entry.wikiUrl().startsWith("https://minebounds.com/wiki/"));
             assertFalse(entry.sources().isEmpty() && entry.mines().isEmpty() && entry.recipes().isEmpty());
+            for (var treasure : entry.treasure()) {
+                assertEquals(treasure.id(), ItemCatalog.find(treasure.id()).id());
+            }
+            for (var paragraph : List.of(entry.does(), entry.get(), entry.otherSources())) {
+                for (var span : paragraph) {
+                    if (span.path().startsWith("/wiki/items/")) {
+                        String slug = span.path().substring("/wiki/items/".length()).split("#")[0];
+                        assertEquals(slug, ItemCatalog.find(slug).id());
+                    }
+                }
+            }
             for (var recipe : entry.recipes()) {
                 assertTrue(recipe.quantity() > 0);
                 assertFalse(recipe.ingredients().isEmpty());
@@ -58,6 +69,41 @@ class ItemCatalogTest {
                 .filter(recipe -> !recipe.fee().isBlank()).count());
         assertTrue(ItemCatalog.find("fruit_golden_blackberries").description().startsWith("+35% All Resistances for 2m."));
         assertTrue(ItemCatalog.find("bogged_hatchet").recipes().getFirst().fee().isEmpty());
+    }
+
+    @Test void preservesLinkedWikiProseAndTreasureTiers() {
+        var bomb = ItemCatalog.find("bomb_shard_bomb");
+        assertEquals("minebomb", bomb.family());
+        assertEquals(List.of(new ItemCatalog.Span("shards", "/wiki/shards-and-gems"),
+                new ItemCatalog.Span("mine bombs", "/wiki/mine-bombs")),
+                bomb.does().stream().filter(span -> !span.path().isEmpty()).toList());
+        assertEquals(List.of(new ItemCatalog.Span("Boomer", "/wiki/npcs/boomer"),
+                new ItemCatalog.Span("Fuse Cord", "/wiki/items/fuse_cord"),
+                new ItemCatalog.Span("Saltpeter", "/wiki/items/saltpeter"),
+                new ItemCatalog.Span("Charcoal", "/wiki/items/charcoal"),
+                new ItemCatalog.Span("Battle Pass", "/wiki/battle-pass"),
+                new ItemCatalog.Span("Millennium Trove", "/wiki/items/millennium_trove")),
+                bomb.get().stream().filter(span -> !span.path().isEmpty()).toList());
+        assertEquals(bomb.sources().getLast(), String.join("", bomb.get().stream().map(ItemCatalog.Span::text).toList()));
+        assertTrue(bomb.otherSources().isEmpty());
+        assertEquals(List.of(new ItemCatalog.Treasure("treasure_weathered", "Common"),
+                new ItemCatalog.Treasure("treasure_standard", "Common"),
+                new ItemCatalog.Treasure("treasure_luxury", "Common"),
+                new ItemCatalog.Treasure("treasure_elder", "Uncommon")), bomb.treasure());
+        assertEquals("Boomer · 30 minutes", bomb.recipes().getFirst().station());
+        assertEquals(List.of(new ItemCatalog.Ingredient("Fuse Cord", 1),
+                new ItemCatalog.Ingredient("Saltpeter", 2), new ItemCatalog.Ingredient("Charcoal", 2)),
+                bomb.recipes().getFirst().ingredients());
+        assertTrue(ItemCatalog.find("saltpeter").uses().contains(bomb.name()));
+        assertTrue(ItemCatalog.find("bomb_stock_bomb").recipes().isEmpty());
+    }
+
+    @Test void linksAcquisitionSourcesAndRestrictsWikiPaths() {
+        assertEquals("/wiki/npcs/ruth", ItemCatalog.find("snap_trap").otherSources().getFirst().path());
+        assertEquals("/wiki/mobs/kobold_grunt", ItemCatalog.find("adventurer_bow").otherSources().getFirst().path());
+        assertEquals("/wiki/devourer", ItemCatalog.find("assorted_cores").otherSources().getFirst().path());
+        assertThrows(IllegalArgumentException.class, () -> new ItemCatalog.Span("Other", "//example.com"));
+        assertThrows(IllegalArgumentException.class, () -> new ItemCatalog.Span("Other", "/wiki/../shop"));
     }
 
     @Test void distinguishesRecipesShopsAndMines() {
