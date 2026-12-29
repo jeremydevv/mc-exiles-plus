@@ -8,6 +8,8 @@ issueTrackerURL="https://github.com/jeremydevv/mc-exiles-plus/issues"
 modId="exiles_plus"
 version="${version}"
 displayName="Exiles+"
+authors="jeremydevv"
+displayURL="https://modrinth.com/mod/exilesplus"
 logoFile="assets/exiles_plus/icon.png"
 description="An independent client-side companion for MineBounds Exiles."
 
@@ -15,5 +17,15 @@ description="An independent client-side companion for MineBounds Exiles."
 modId="minecraft"
 mandatory=true
 versionRange="[26.4,26.4.1]"
+ordering="NONE"
+side="CLIENT"
+
+[features.exiles_plus]
+javaVersion="[25,)"
+
+[[dependencies.exiles_plus]]
+modId="forge"
+mandatory=true
+versionRange="[67.0.8,68),[68.0.2,69)"
 ordering="NONE"
 side="CLIENT"

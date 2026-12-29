@@ -55,7 +55,7 @@ def notes(number, entries):
     body = "\n\n".join(sections)
     install = {
         "": "Use Fabric Loader 0.20.1 or later and the matching Fabric API on Minecraft Java 26.4 or 26.4.1.",
-        "forge": "Use Forge 67.0.8 on Minecraft Java 26.4 or Forge 68.0.2 on 26.4.1.",
+        "forge": "Requires Java 25 or newer. Use Forge 67.0.8 on Minecraft 26.4 or Forge 68.0.2 on 26.4.1. No additional mods are required.",
     }
     return {
         Path("releases") / folder / f"{number}.md": (
