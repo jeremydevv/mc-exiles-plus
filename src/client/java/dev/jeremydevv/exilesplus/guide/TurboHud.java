@@ -29,7 +29,8 @@ final class TurboHud {
         String percentage = charge.percentage();
         int titleWidth = font.width(title);
         int warningWidth = titleWidth + 7 + font.width(percentage);
-        String action = permanentDismiss ? "Dismiss all" : "Dismiss";
+        String action = permanentDismiss ? "Shift + right-click to turn off" : "Dismiss";
+        if (permanentDismiss && warningWidth + 38 + font.width(action) > width) action = "Shift + RMB";
         int labelWidth = warningWidth + 26 + font.width(action);
         int x = (width - labelWidth) / 2;
         int y = height / 2 + 28;

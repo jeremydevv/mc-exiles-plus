@@ -59,7 +59,8 @@ final class PickaxeHud {
         String where = pickaxe == null ? "HUD preview" : pickaxe.held() ? "In hand" : "Inventory";
         int hintLeft = end - 6;
         if (count > 0 && expanded) {
-            hintLeft = drawBalance(art, g, session.shards().display(), x + 29, hintLeft, y + 19);
+            hintLeft = drawBalance(art, g, session.shards().display(),
+                    session.shards().refreshing(System.nanoTime()), x + 29, hintLeft, y + 19);
         } else if (count > 0 && keyLabel != null && !keyLabel.isBlank()) {
             hintLeft = holdHint(art, keyLabel, x + 29, hintLeft, y + 19);
         }
@@ -89,13 +90,15 @@ final class PickaxeHud {
         }
     }
 
-    static int drawBalance(MenuArt art, GuiGraphicsExtractor g, String balance, int left, int right, int cy) {
-        String value = balance == null ? "Unknown" : balance;
+    static int drawBalance(MenuArt art, GuiGraphicsExtractor g, String balance, boolean refreshing,
+                           int left, int right, int cy) {
+        String value = balance != null ? balance : refreshing ? "Checking…" : "Awaiting refresh";
         int amountX = right - art.width(value);
         if (amountX < left) return right;
         int iconX = amountX - 11;
-        int labelX = iconX - art.width("Current Shards") - 4;
-        if (labelX >= left) art.text("Current Shards", labelX, cy, SILVER);
+        String label = balance == null || balance.startsWith("Last: ") ? "Shards" : "Current Shards";
+        int labelX = iconX - art.width(label) - 4;
+        if (labelX >= left) art.text(label, labelX, cy, SILVER);
         else labelX = iconX;
         if (iconX >= left) shard(art, g, iconX, cy - 4);
         else labelX = amountX;
@@ -126,7 +129,7 @@ final class PickaxeHud {
         if (quote.status() == ShardBalance.Status.MAX) return new Price(quote, "Max", "Fully upgraded", "", "", MINT);
         if (quote.cost() <= 0) return new Price(quote, "—", "Price unavailable", "", "", MUTED);
         String next = amount(quote.cost());
-        if (quote.affordable() < 0) return new Price(quote, next, "Affordability unknown", "", "", MUTED);
+        if (quote.affordable() < 0) return new Price(quote, next, "Next upgrade", "", "", MUTED);
         if (quote.maxAffordable() == 0) return new Price(quote, next, "Insufficient", "0 (x0)", "(x0)", CORAL);
         boolean range = quote.affordable() != quote.maxAffordable();
         String count = range ? quote.affordable() + "–" + quote.maxAffordable() : Integer.toString(quote.affordable());

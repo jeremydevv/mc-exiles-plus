@@ -27,6 +27,23 @@ class MapWarpTest {
         assertNull(MapWarp.offer(mine("waystone:a","mines","b")));
     }
 
+    @Test void wardenfallUsesOnlyTheCanonicalSpawnCommandWithoutAPrice() {
+        var point = new WikiPoi("warp:spawn", "Wardenfall", "spawn", "spawn", 21.5, 121, 320.5, "Spawn", "");
+        assertEquals("spawn", MapWarp.key(point));
+        var offer = MapWarp.offer(point);
+        assertEquals(MapWarp.Status.SPAWN_COMMAND, offer.status());
+        assertTrue(offer.gems().isEmpty());
+        assertFalse(offer.direct());
+        assertEquals(offer, MapWarp.offer(new WikiPoi("warp:spawn", "Wardenfall", "spawn", "spawn",
+                22.5, 121, 320.5, "Spawn", "")));
+        assertNull(MapWarp.offer(new WikiPoi("warp:spawn", "Wardenfall", "special", "spawn",
+                21.5, 121, 320.5, "Spawn", "")));
+        assertNull(MapWarp.offer(new WikiPoi("other:spawn", "Wardenfall", "spawn", "spawn",
+                21.5, 121, 320.5, "Spawn", "")));
+        assertNull(MapWarp.offer(new WikiPoi("market:wardenfall", "Wardenfall Market", "spawn", "spawn",
+                21.5, 121, 320.5, "Spawn", "")));
+    }
+
     @Test void aMapClickNeedsAnExplicitServerPriceIncludingFree() {
         assertFalse(new MapWarp.Offer(OptionalLong.empty(), "a").direct());
         assertTrue(new MapWarp.Offer(OptionalLong.of(0), "a").direct());

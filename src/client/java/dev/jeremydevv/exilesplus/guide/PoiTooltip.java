@@ -30,10 +30,14 @@ public final class PoiTooltip {
     record Line(String label, String value, int rightWidth, int color, int labelColor, int y,
                 boolean heading, String image, boolean block) { }
     private static final int WARP_ROW_HEIGHT = 20;
-    record WarpPanel(String price, String action) {
+    record WarpPanel(String price, String action, String hint) {
+        WarpPanel(String price, String action) { this(price, action, null); }
         static WarpPanel from(MapWarp.Offer offer, boolean checking) {
             if (offer == null) return null;
-            if (!offer.direct()) return new WarpPanel(checking ? "Checking…" : "Not listed", null);
+            if (offer.status() == MapWarp.Status.SPAWN_COMMAND) return new WarpPanel("/spawn", "Go to spawn");
+            if (offer.status() == MapWarp.Status.LOCKED)
+                return new WarpPanel("Warp locked", null, !checking && offer.key().length() == 1 ? "R · Check nearby" : null);
+            if (!offer.direct()) return new WarpPanel(checking ? "Checking…" : offer.blockedReason(), null);
             long gems = offer.gems().getAsLong();
             String price = gems == 0 ? "Free" : String.format(Locale.ROOT, "%,d gems", gems);
             return new WarpPanel(price, MapWarp.changed(offer) ? "Confirm warp" : "Instant warp");
@@ -235,13 +239,19 @@ public final class PoiTooltip {
 
         int priceX = right - art.width(panel.price);
         if (panel.action == null) {
-            art.text("Warp", left, cy, SILVER);
+            if (panel.hint != null) art.text(art.fit(panel.hint, priceX - left - 6), left, cy, SILVER);
+            else if (!panel.price.equals("Warp locked")) art.text("Warp", left, cy, SILVER);
             art.text(panel.price, priceX, cy, MUTED);
             return;
         }
         // Group the input with its action and the currency icon with its amount.
         drawRightMouse(art, left, cy);
         int labelX = left + 19;
+        if (panel.price.equals("/spawn")) {
+            art.text(art.fit(panel.action, priceX - labelX - 6), labelX, cy, WHITE);
+            art.text(panel.price, priceX, cy, MINT);
+            return;
+        }
         int gemX = priceX - 9;
         art.text(art.fit(panel.action, gemX - 4 - 8 - labelX), labelX, cy, WHITE);
         MenuIcon.GEM.draw(art, gemX, cy, 1, MINT);

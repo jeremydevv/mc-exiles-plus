@@ -71,7 +71,7 @@ class MineHudTest {
         assertEquals("700 (x1)", PickaxeHud.price(new Upgrade(700, Status.AVAILABLE, 1, 700, 0), false).total());
         assertEquals("0 (x0)", PickaxeHud.price(new Upgrade(700, Status.UNAVAILABLE, 0, 0, 200), false).total());
         assertEquals("Insufficient", PickaxeHud.price(new Upgrade(700, Status.UNAVAILABLE, 0, 0, -1), false).detail());
-        assertEquals("Affordability unknown", PickaxeHud.price(new Upgrade(700, Status.UNKNOWN, -1, -1, -1), false).detail());
+        assertEquals("Next upgrade", PickaxeHud.price(new Upgrade(700, Status.UNKNOWN, -1, -1, -1), false).detail());
         assertEquals("Price unavailable", PickaxeHud.price(new Upgrade(-1, Status.UNKNOWN, -1, -1, -1), false).detail());
         assertEquals("Max", PickaxeHud.price(new Upgrade(0, Status.MAX, 0, 0, 0), false).next());
     }
@@ -87,14 +87,17 @@ class MineHudTest {
 
     @Test void currentShardHeaderFitsTheBalanceAndAvoidsOverflow() {
         var art = new Metrics();
-        int left = PickaxeHud.drawBalance(art, null, "19.2K", 29, 244, 19);
+        int left = PickaxeHud.drawBalance(art, null, "19.2K", false, 29, 244, 19);
         assertEquals(java.util.List.of("Current Shards", "19.2K"), art.labels);
         assertTrue(left > 29);
         art.labels.clear();
-        PickaxeHud.drawBalance(art, null, null, 29, 244, 19);
-        assertEquals(java.util.List.of("Current Shards", "Unknown"), art.labels);
+        PickaxeHud.drawBalance(art, null, null, true, 29, 244, 19);
+        assertEquals(java.util.List.of("Shards", "Checking…"), art.labels);
         art.labels.clear();
-        PickaxeHud.drawBalance(art, null, "19.2K", 29, 88, 19);
+        PickaxeHud.drawBalance(art, null, null, false, 29, 244, 19);
+        assertEquals(java.util.List.of("Shards", "Awaiting refresh"), art.labels);
+        art.labels.clear();
+        PickaxeHud.drawBalance(art, null, "19.2K", false, 29, 88, 19);
         assertEquals(java.util.List.of("19.2K"), art.labels);
     }
 

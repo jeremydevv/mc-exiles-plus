@@ -10,6 +10,7 @@ GuideRuntime
 GuideSession
 MerchantUse
 MineObservations
+SidebarRows
 auction/AuctionBoard
 auction/AuctionBody
 auction/AuctionBrowse
@@ -18,6 +19,8 @@ auction/AuctionCanvas
 auction/AuctionDeepPanel
 auction/AuctionDeepSearch
 auction/AuctionLayout
+auction/AuctionNavigation
+auction/AuctionPageCache
 auction/AuctionSale
 auction/AuctionScreen
 auction/AuctionSearch
@@ -114,6 +117,15 @@ guide/WikiTables
 guide/combat/AreaIndicator
 guide/combat/AttackWarning
 inventory/CursorPickup
+items/InventoryOverlay
+items/ItemCatalog
+items/ItemDetailScreen
+items/ItemGridLayout
+items/ItemGuideBody
+items/ItemGuideParagraph
+items/ItemGuideStyle
+items/ItemGuideTopic
+items/ItemIcons
 mines/MineEvent
 mines/MineLayout
 mines/MineTimers
@@ -129,11 +141,15 @@ mixin/CursorPacketMixin
 mixin/CursorPickupMixin
 mixin/ExilesLogoMixin
 mixin/ExilesLogoTextureMixin
+mixin/InventoryEffectsMixin
+mixin/InventoryGuideMixin
+mixin/InventoryInputMixin
 mixin/MerchantUseMixin
 mixin/OpeningHudMixin
 mixin/OpeningInventoryMixin
 mixin/OpeningKeysMixin
 mixin/OpeningPacketsMixin
+mixin/PlayerTabOverlayAccess
 mixin/ShopDialogMixin
 mixin/StockCommandMixin
 mixin/TextDisplayAccess
@@ -159,6 +175,7 @@ pickaxe/EquippedUpgradeScreen
 pickaxe/PickaxeCatalog
 pickaxe/PickaxeReader
 pickaxe/ShardBalance
+pickaxe/ShardWallet
 pickaxe/UpgradeHint
 pickaxe/UpgradeRequest
 poi/CollectibleJourney

@@ -9,6 +9,10 @@ import static dev.jeremydevv.exilesplus.poi.CollectibleKind.*;
 public final class CollectibleFixtures {
     private CollectibleFixtures() { }
 
+    public static Collectibles emptyBook(Path folder) {
+        return new Collectibles(folder, Runnable::run, java.util.List.of());
+    }
+
     public static Collectibles book(Path folder) {
         return book(folder, Runnable::run);
     }

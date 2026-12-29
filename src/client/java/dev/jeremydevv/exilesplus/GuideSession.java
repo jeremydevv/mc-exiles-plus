@@ -54,6 +54,7 @@ public final class GuideSession implements AutoCloseable {
     private final ShardBalance shards = new ShardBalance();
     private PickaxeReader.Snapshot pickaxe;
     private int pickaxePoll;
+    private boolean sendingBalance;
     private final MineTimers mineTimers = new MineTimers();
     private final MineObservations mineObservations = new MineObservations();
     private final CombatTimer combat = new CombatTimer();
@@ -179,7 +180,7 @@ public final class GuideSession implements AutoCloseable {
         var p = client.player;
         var result = journey.advance(skip, p.getX(), p.getY(), p.getZ());
         String message = switch (result) {
-            case FINISHED -> "All mapped stops found";
+            case FINISHED -> "Journey ended · " + collectibles.count(Region.ALL) + "/" + Region.ALL.total + " found";
             case SKIPPED_ALL -> "Journey ended · Skipped stops are still missing";
             case NEXT -> (skip ? "Skipped" : "Found") + " · Next up  " + journey.target().name();
             default -> claim == null ? null : "Found · " + claim;
@@ -224,6 +225,7 @@ public final class GuideSession implements AutoCloseable {
             hudPlayer = gameplay == null ? null : client.player;
             counters.clear();
             clearPickaxe();
+            shards.reset();
             mineObservations.reset();
             mineTimers.clear();
             if (gameplay != null && millennium.opening() != null) {
@@ -256,8 +258,8 @@ public final class GuideSession implements AutoCloseable {
             String claim = observer.tick(client);
             if (journey.active() || claim != null) advance(client, false, claim);
             if (selected != null && collectibles.found(selected)) stop();
-            repository.updateIfDue();
         }
+        repository.updateIfDue();
         var catalog = repository.view().catalog();
         if (catalog != mineScheduleCatalog) {
             mineScheduleCatalog = catalog;
@@ -272,22 +274,66 @@ public final class GuideSession implements AutoCloseable {
         if (mineLayout.pickaxeVisible()) {
             if (--pickaxePoll <= 0) {
                 pickaxe = pickaxeReader.read(client).orElse(null);
-                if (pickaxe == null) shards.reset();
-                else shards.poll(client);
                 pickaxePoll = 5;
             }
         } else if (pickaxePoll != 0) {
             clearPickaxe();
         }
+        boolean listDown = client.options.keyPlayerList.isDown() && client.gui.screen() == null
+                && client.gui.overlay() == null && client.isWindowActive();
+        if (walletActive(client) && client.player.isAlive() && !client.player.isSpectator()
+                && shards.tick(client, listDown, pickaxe != null)) requestBalance(client);
         counters.tick(client.player.getInventory());
-        if (active()) mineObservations.tick(client, mineTimers);
+        mineObservations.tick(client, mineTimers, active());
         millennium.update(mineTimers.millenniumOpening());
         if (selected != null && destination() == null) stop();
     }
 
+    private boolean walletActive(Minecraft client) {
+        return hudActive(client) && client.player != null && client.getConnection() == client.player.connection
+                && GuideRuntime.onMineBounds();
+    }
+
+    private void requestBalance(Minecraft client) {
+        sendingBalance = true;
+        try {
+            client.player.connection.sendCommand("bal");
+        } finally {
+            sendingBalance = false;
+        }
+    }
+
+    void manualCommand(String command) {
+        // The wallet owns filtering only for its own background query.
+        if (!sendingBalance && walletActive(Minecraft.getInstance())) shards.manualRequest(command, System.nanoTime());
+    }
+
+    boolean hideBalance(Component message, boolean overlay) {
+        var client = Minecraft.getInstance();
+        return !overlay && walletActive(client)
+                && shards.receive(message, client.player.getGameProfile().name(),
+                        account -> possibleWalletAlias(client, account), System.nanoTime());
+    }
+
+    private static boolean possibleWalletAlias(Minecraft client, String account) {
+        var connection = client.player.connection;
+        var named = connection.getPlayerInfo(account);
+        if (named != null && !named.getProfile().id().equals(client.player.getUUID())) return false;
+        for (var player : connection.getListedOnlinePlayers()) {
+            var label = player.getTabListDisplayName();
+            if (label != null && !player.getProfile().id().equals(client.player.getUUID())
+                    && label.getString().strip().equalsIgnoreCase(account)) return false;
+        }
+        var self = connection.getPlayerInfo(client.player.getUUID());
+        var display = self == null ? null : self.getTabListDisplayName();
+        if (display == null) return true;
+        String name = display.getString().strip();
+        return !name.matches("[A-Za-z0-9_]{1,16}") || name.equals(account)
+                || name.equals(client.player.getGameProfile().name());
+    }
+
     private void clearPickaxe() {
         pickaxeReader.reset();
-        shards.reset();
         pickaxe = null;
         pickaxePoll = 0;
     }

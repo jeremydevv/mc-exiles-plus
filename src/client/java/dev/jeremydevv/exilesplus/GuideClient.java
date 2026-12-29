@@ -11,10 +11,12 @@ import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.InteractionResult;
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.jeremydevv.exilesplus.browser.MapBrowser;
 import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
 import dev.jeremydevv.exilesplus.guide.PoiGuide;
+import dev.jeremydevv.exilesplus.items.ItemGuideStyle;
 import dev.jeremydevv.exilesplus.pickaxe.PickaxeCatalog;
 import dev.jeremydevv.exilesplus.opening.LootOpenings;
 import net.fabricmc.api.ClientModInitializer;
@@ -22,6 +24,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
@@ -34,6 +37,10 @@ public final class GuideClient extends GuideRuntime implements ClientModInitiali
         session = new GuideSession(FabricLoader.getInstance().getGameDir());
         ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 id("enchantment_icons"), (ResourceManagerReloadListener) resources -> PickaxeCatalog.release());
+        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+                id("warp_glyphs"), (ResourceManagerReloadListener) MapBrowser::reloadWarps);
+        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+                id("item_guide_icons"), (ResourceManagerReloadListener) ItemGuideStyle::reload);
         var openings = LootOpenings.create(session);
         UseItemCallback.EVENT.register(openings::use);
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
@@ -55,6 +62,7 @@ public final class GuideClient extends GuideRuntime implements ClientModInitiali
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             openings.disconnected(client);
+            session.shards().reset();
             BlockedAdChat.clear();
         });
         ClientTickEvents.END_CLIENT_TICK.register(openings::observeTick);
@@ -66,7 +74,12 @@ public final class GuideClient extends GuideRuntime implements ClientModInitiali
         // Timer observations also need notices the player has chosen to hide.
         ClientReceiveMessageEvents.GAME.register(GuideClient::observeMineNotice);
         ClientReceiveMessageEvents.GAME_CANCELED.register(GuideClient::observeMineNotice);
+        ClientSendMessageEvents.ALLOW_COMMAND.register(command -> {
+            session.manualCommand(command);
+            return true;
+        });
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
+            if (session.hideBalance(message, overlay)) return false;
             var settings = session.chatPreferences().get();
             return overlay || !settings.filtering() || !onMineBounds()
                     || allowChat(ChatLine.fromGame(message.getString()), message, settings);

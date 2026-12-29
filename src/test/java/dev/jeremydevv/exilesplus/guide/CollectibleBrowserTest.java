@@ -27,6 +27,45 @@ class CollectibleBrowserTest {
 
     private Results list(Filter filter) { return CollectibleBrowser.list(book, filter, null, true, 0, 0, 0); }
 
+    @Test void bundledMapOffersUncheckedPinsWithPartialServerCounts() {
+        book = new Collectibles(directory);
+        book.player(UUID.randomUUID());
+        var spawnPins = book.entries().stream().filter(pin -> pin.kind().region == Region.SPAWN).limit(9).toList();
+        assertEquals(9, spawnPins.size());
+        for (var pin : spawnPins) assertTrue(book.confirm(pin.id(), false));
+        book.importCounts(Map.of(Region.SPAWN, 9, Region.FOREST, 4), Map.of());
+
+        var missing = list(Filter.DEFAULT);
+        assertEquals(13, missing.progress());
+        assertEquals(276, missing.mapped());
+        assertEquals(267, missing.rows().size());
+        assertEquals(21, list(Filter.DEFAULT.biome(Region.SPAWN)).missing());
+        assertEquals(9, list(Filter.DEFAULT.state(State.FOUND)).rows().size());
+    }
+
+    @Test void sparseMapWithThirteenFindsDoesNotClaimCompletion() {
+        book = CollectibleFixtures.emptyBook(directory);
+        book.player(UUID.randomUUID());
+        for (int i = 0; i < 9; i++) {
+            var item = book.discover(new Collectibles.Discovery(FOSSIL_DRAGON_PLUSHIE, i * 10, 64, 0));
+            assertTrue(book.confirm(item.id(), false));
+        }
+        book.importCounts(Map.of(Region.SPAWN, 9, Region.FOREST, 4), Map.of());
+        var result = list(Filter.DEFAULT);
+        assertTrue(result.rows().isEmpty());
+        assertEquals(9, result.marked());
+        assertEquals(13, result.progress());
+        assertEquals("No more known locations · 392 still to find", result.emptyMessage(Filter.DEFAULT));
+        var found = list(Filter.DEFAULT.state(State.FOUND));
+        assertEquals(9, found.rows().size());
+        assertEquals(13, found.progress());
+        var forest = Filter.DEFAULT.biome(Region.FOREST);
+        assertEquals("No locations mapped here yet", list(forest).emptyMessage(forest));
+        book.importCounts(Map.of(Region.SPAWN, 30), Map.of());
+        var spawn = Filter.DEFAULT.biome(Region.SPAWN);
+        assertEquals("Collection complete", list(spawn).emptyMessage(spawn));
+    }
+
     @Test void biomeTypeAndStatusNarrowTheSamePinsWithoutEditingProgress() {
         assertEquals(103, list(Filter.DEFAULT).rows().size());
         var swamp = Filter.DEFAULT.biome(Region.SWAMP);

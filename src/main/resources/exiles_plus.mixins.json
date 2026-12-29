@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.jeremydevv.exilesplus.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["AuctionDialogMixin", "AuctionPacketMixin", "BlockedAdChatMixin", "BlockedAdClickMixin", "BossHealthOverlayAccess", "ChestShopContainerMixin", "CombatDamageMixin", "CursorMenuMixin", "CursorPacketMixin", "CursorPickupMixin", "ExilesLogoMixin", "ExilesLogoTextureMixin", "MerchantUseMixin", "OpeningHudMixin", "OpeningInventoryMixin", "OpeningKeysMixin", "OpeningPacketsMixin", "ShopDialogMixin", "StockCommandMixin", "TextDisplayAccess", "TurboMouseMixin", "TutorialToastMixin"],
+  "client": ["AuctionDialogMixin", "AuctionPacketMixin", "BlockedAdChatMixin", "BlockedAdClickMixin", "BossHealthOverlayAccess", "ChestShopContainerMixin", "CombatDamageMixin", "CursorMenuMixin", "CursorPacketMixin", "CursorPickupMixin", "ExilesLogoMixin", "ExilesLogoTextureMixin", "InventoryEffectsMixin", "InventoryGuideMixin", "InventoryInputMixin", "MerchantUseMixin", "OpeningHudMixin", "OpeningInventoryMixin", "OpeningKeysMixin", "OpeningPacketsMixin", "PlayerTabOverlayAccess", "ShopDialogMixin", "StockCommandMixin", "TextDisplayAccess", "TurboMouseMixin", "TutorialToastMixin"],
   "injectors": { "defaultRequire": 1 }
 }

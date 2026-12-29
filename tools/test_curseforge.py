@@ -34,6 +34,17 @@ class CurseForgeTest(unittest.TestCase):
             self.assertEqual(data.get("relations", {}).get("projects", []),
                              [{"slug": "fabric-api", "type": "requiredDependency"}] if loader == "fabric" else [])
 
+    def test_forge_java_tag_comes_from_catalog(self):
+        catalog = self.versions + [dict(name="Java 25", id=81), dict(name="Java 21", id=82)]
+        data = curseforge.metadata(self.release("forge"), catalog, 41)
+        self.assertEqual(data["gameVersions"], [1, 3, 4, 5, 81])
+        self.assertNotIn("relations", data)
+        types = self.types + [dict(id=52, name="Java")]
+        numbers = [dict(name="25", id=90, gameVersionTypeID=1), dict(name="25", id=81, gameVersionTypeID=52)]
+        self.assertEqual(curseforge.metadata(self.release("forge"), self.versions + numbers, 41, types), data)
+        with self.assertRaises(SystemExit):
+            curseforge.metadata(self.release("forge"), catalog + [dict(name="Java 25", id=83)], 41)
+
     def test_missing_ambiguous_or_invalid_version(self):
         for versions in (self.versions[:-1], self.versions + [dict(name="26.4", id=44, gameVersionTypeID=41)],
                          self.versions[:-1] + [dict(name="26.4.1", id=i, gameVersionTypeID=41) for i in (0, False, -1)],

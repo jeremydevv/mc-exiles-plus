@@ -28,6 +28,8 @@ jobs:
             forge/settings.gradle
             gradle/wrapper/gradle-wrapper.properties
       - run: ./tools/stage-public-release --forge --no-daemon --no-build-cache
+      - name: Verify packaged Forge requirements
+        run: python3 -B tools/verify_forge_metadata.py forge/build/public-release/*.jar
       - id: player
         run: echo "digest=$(sha512sum forge/build/public-release/*.jar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

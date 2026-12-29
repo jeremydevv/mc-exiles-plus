@@ -17,7 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -37,6 +37,7 @@ public class PoiGuide implements GuideModule {
     private final WaypointInput input = new WaypointInput();
     final TrailRenderer trail = new TrailRenderer();
     private ClientLevel level;
+    private LocalPlayer turboPlayer;
     WalkingGuide route;
     StylePreferences styles;
 
@@ -63,8 +64,6 @@ public class PoiGuide implements GuideModule {
             case NONE -> { }
         }
         if (changedWorld) {
-            turbo.leaveGameplay(session.miningPress());
-            bossNames.clear();
             if (route != null) route.clear();
             if (level != null && session.level() == null) {
                 MapBrowser.disconnect(client);
@@ -97,6 +96,10 @@ public class PoiGuide implements GuideModule {
 
     private void updateTurbo(Minecraft client) {
         long press = session.miningPress();
+        if (turboPlayer != client.player) {
+            turboPlayer = client.player;
+            turbo.leaveGameplay(press);
+        }
         if (!turboGameplay(client)) {
             turbo.leaveGameplay(press);
             return;
@@ -120,7 +123,7 @@ public class PoiGuide implements GuideModule {
     @Override public void pickaxeUpgrades(GuiGraphicsExtractor g) { MineHud.renderUpgrades(g, session); }
 
     @Override public boolean dismissTurbo(Minecraft client) {
-        if (!turboGameplay(client) || !turbo.dismiss(styles, session.miningPress())) return false;
+        if (!turboGameplay(client) || !turbo.dismiss(styles, session.miningPress(), client.hasShiftDown())) return false;
         styles.flush();
         return true;
     }

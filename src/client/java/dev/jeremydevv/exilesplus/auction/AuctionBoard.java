@@ -8,6 +8,8 @@ import java.util.regex.Pattern;
 import dev.jeremydevv.exilesplus.guide.MenuArt;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
@@ -53,7 +55,15 @@ final class AuctionBoard {
         canvas.review().ifPresent(review -> {
             var amounts = LinearLayout.vertical();
             balance(amounts, font, width, Component.literal("Price"), review.price(), gems, GEM_COLOR);
-            balance(amounts, font, width, review.balanceLabel(), review.balance(), gems, GEM_COLOR);
+            if (!AuctionText.display(review.balance()).isBlank()) {
+                balance(amounts, font, width, review.balanceLabel(), review.balance(), gems, GEM_COLOR);
+            } else {
+                var reading = dev.jeremydevv.exilesplus.GuideClient.gemBalance();
+                if (reading != null && reading.fresh() && !reading.display().startsWith("Last: ")) {
+                    String value = (reading.exact() ? "" : "≈") + reading.display();
+                    balance(amounts, font, width, Component.literal("Observed gems"), Component.literal(value), gems, GEM_COLOR);
+                }
+            }
             String after = AuctionText.display(review.after());
             int afterColor = after.startsWith("-") || after.startsWith("−") ? MenuArt.CORAL : GEM_COLOR;
             balance(amounts, font, width, review.afterLabel(), review.after(), gems, afterColor);
@@ -243,9 +253,35 @@ final class AuctionBoard {
         return b;
     }
 
+    /** Prepare the local item tooltip once per hover, retaining vanilla images and styles. */
+    static final class ItemPreview {
+        private List<Component> lines;
+
+        void show(GuiGraphicsExtractor graphics, Font font, ItemStack stack, boolean highlighted,
+                  String detail, String price) {
+            if (highlighted && lines == null) {
+                lines = new ArrayList<>(Screen.getTooltipFromItem(Minecraft.getInstance(), stack));
+                if (!detail.isBlank()) lines.add(Component.literal(detail).withColor(MenuArt.MUTED));
+                if (!price.isBlank()) lines.add(Component.literal(price).withColor(MenuArt.GOLD));
+            }
+            show(graphics, font, stack, highlighted);
+        }
+
+        void show(GuiGraphicsExtractor graphics, Font font, ItemStack stack, boolean highlighted) {
+            if (!highlighted) {
+                lines = null;
+                return;
+            }
+            if (lines == null) lines = Screen.getTooltipFromItem(Minecraft.getInstance(), stack);
+            graphics.setTooltipForNextFrame(font, lines, stack.getTooltipImage(), graphics.mouseX(),
+                    graphics.mouseY(), stack.get(DataComponents.TOOLTIP_STYLE));
+        }
+    }
+
     private static final class Listing extends Button {
         private final Font font;
         private final ItemStack stack;
+        private final ItemPreview preview = new ItemPreview();
         private final String name, detail, price;
         private final boolean card;
         private final Gems gems;
@@ -266,7 +302,7 @@ final class AuctionBoard {
             name = label.isEmpty() && !stack.isEmpty() ? stack.getHoverName().getString() : label;
             detail = AuctionText.display(entry.detail());
             price = review ? "" : AuctionText.display(entry.price());
-            active = entry.click() != null;
+            active = entry.click() != null || browse && entry.hover() instanceof HoverEvent.ShowItem;
             if (entry.hover() instanceof HoverEvent.ShowText text) setTooltip(Tooltip.create(text.value()));
         }
 
@@ -315,7 +351,7 @@ final class AuctionBoard {
             g.fill(x + 5, y - 2, x + 25, y + 18, MenuArt.DARK);
             g.item(stack, x + 7, y);
             g.itemDecorations(font, stack, x + 7, y);
-            if (isHighlighted()) g.setTooltipForNextFrame(font, stack, g.mouseX(), g.mouseY());
+            preview.show(g, font, stack, isHighlighted());
         }
 
         private int price(GuiGraphicsExtractor g, int right, int cy) {

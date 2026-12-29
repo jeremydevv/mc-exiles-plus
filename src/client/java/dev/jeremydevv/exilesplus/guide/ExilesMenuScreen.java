@@ -20,7 +20,7 @@ import static dev.jeremydevv.exilesplus.guide.MenuArt.*;
 
 class ExilesMenuScreen extends MenuScreen {
     enum Page {
-        HOME(""), MISC("Misc"), TURBO("Turbo"), TWEAKS("Tweaks"), NAVIGATION("Navigation"), SETTINGS("Settings");
+        HOME(""), MISC("Misc"), WARNINGS("Screen warnings"), TURBO("Turbo"), TWEAKS("Tweaks"), NAVIGATION("Navigation"), SETTINGS("Settings");
         final String title;
         Page(String title) { this.title = title; }
     }
@@ -52,6 +52,7 @@ class ExilesMenuScreen extends MenuScreen {
         return switch (page) {
             case HOME -> MenuLayout.home(width, height);
             case MISC -> MenuLayout.misc(width, height);
+            case WARNINGS -> MenuLayout.warnings(width, height);
             case TWEAKS -> MenuLayout.tweaks(width, height);
             case TURBO -> MenuLayout.turbo(width, height);
             case NAVIGATION -> MenuLayout.navigation(width, height);
@@ -85,6 +86,7 @@ class ExilesMenuScreen extends MenuScreen {
                 }, (a, b, hot, active) -> a.action(b, MenuIcon.DOWNLOAD, updateLabel, hot, active, GOLD));
             }
             case MISC -> misc();
+            case WARNINGS -> warnings();
             case TWEAKS -> tweaks();
             case TURBO -> turbo();
             case NAVIGATION -> navigation();
@@ -101,12 +103,12 @@ class ExilesMenuScreen extends MenuScreen {
     }
 
     private void misc() {
-        button(layout.tile(0, 2, 6), "Mine timers", () -> minecraft.gui.setScreen(new MineTimersScreen(this, session)),
+        button(layout.tile(0, 2, 3), "Mine timers", () -> minecraft.gui.setScreen(new MineTimersScreen(this, session)),
                 (a, b, hot, active) -> a.action(b, MenuIcon.CLOCK, "Mine timers", hot, active, GOLD));
-        button(layout.tile(1, 2, 6), "Map counters", () -> minecraft.gui.setScreen(new CounterSettingsScreen(this, session)),
+        button(layout.tile(1, 2, 3), "Map counters", () -> minecraft.gui.setScreen(new CounterSettingsScreen(this, session)),
                 (a, b, hot, active) -> a.action(b, MenuIcon.MAP, "Map counters", hot, active, BLUE));
         var preferences = session.mineLayout();
-        pickaxe = button(layout.fullRow(1, 6), "Pickaxe HUD", () -> {
+        pickaxe = button(layout.fullRow(2, 3), "Pickaxe HUD", () -> {
             preferences.setPickaxeVisible(!preferences.pickaxeVisible());
             if (!preferences.save() && minecraft.player != null) {
                 minecraft.player.sendSystemMessage(Component.literal("Exiles+ could not save the HUD layout."));
@@ -114,27 +116,29 @@ class ExilesMenuScreen extends MenuScreen {
             updateContent();
         }, (a, b, hot, active) -> a.feature(b, MenuIcon.GEM, GOLD, "Pickaxe HUD", "Your pickaxe and equipped enchants",
                 preferences.pickaxeVisible() ? End.ON : End.OFF, "", hot, active));
-        attackWarning = button(layout.fullRow(2, 6), "Attack warning", () -> {
+        button(layout.tile(2, 2, 3), "Screen warnings", () -> open(Page.WARNINGS),
+                (a, b, hot, active) -> a.action(b, MenuIcon.WARNING, "Screen warnings", hot, active, CORAL));
+        button(layout.tile(3, 2, 3), "Tweaks", () -> open(Page.TWEAKS),
+                (a, b, hot, active) -> a.action(b, MenuIcon.SETTINGS, "Tweaks", hot, active, BLUE));
+    }
+
+    private void warnings() {
+        attackWarning = button(layout.tile(0, 2, 1), "Attack warning", () -> {
             styles.change(styles.get().toggleAttackWarning());
             updateContent();
-        },
-                (a, b, hot, active) -> a.feature(b, MenuIcon.WARNING, CORAL, "Attack warning",
-                        "Red edges inside mob attacks", styles.get().attackWarning() ? End.ON : End.OFF, "", hot, active));
-        button(layout.fullRow(3, 6), "Turbo", () -> open(Page.TURBO),
-                (a, b, hot, active) -> a.feature(b, MenuIcon.PULSE, PURPLE, "Turbo",
-                        "Charge warning and dismissal", End.OPEN, "", hot, active));
-        button(layout.fullRow(4, 6), "Tweaks", () -> open(Page.TWEAKS),
-                (a, b, hot, active) -> a.feature(b, MenuIcon.SETTINGS, BLUE, "Tweaks",
-                        "Inventory behavior", End.OPEN, "", hot, active));
-        openingMode = button(layout.fullRow(5, 6), "Loot openings", () -> change(GuideSettings::cycleOpenings),
-                (a, b, hot, active) -> a.feature(b, MenuIcon.GEM, GOLD, "Loot openings",
-                        "How your rewards appear", End.VALUE, settings.openings().label, hot, active));
+        }, (a, b, hot, active) -> a.feature(b, MenuIcon.WARNING, CORAL, "Attack warning",
+                "Mob attacks", styles.get().attackWarning() ? End.ON : End.OFF, "", hot, active));
+        button(layout.tile(1, 2, 1), "Turbo", () -> open(Page.TURBO),
+                (a, b, hot, active) -> a.action(b, MenuIcon.PULSE, "Turbo", hot, active, PURPLE));
     }
 
     private void tweaks() {
-        ghostCursorFix = button(layout.fullRow(0, 1), "Ghost cursor fix", () -> change(GuideSettings::toggleGhostCursorFix),
+        ghostCursorFix = button(layout.fullRow(0, 2), "Ghost cursor fix", () -> change(GuideSettings::toggleGhostCursorFix),
                 (a, b, hot, active) -> a.feature(b, MenuIcon.SETTINGS, BLUE, "Ghost cursor fix",
                         "Wait for server-confirmed pickups", settings.ghostCursorFix() ? End.ON : End.OFF, "", hot, active));
+        openingMode = button(layout.fullRow(1, 2), "Loot openings", () -> change(GuideSettings::cycleOpenings),
+                (a, b, hot, active) -> a.feature(b, MenuIcon.GEM, GOLD, "Loot openings",
+                        "How your rewards appear", End.VALUE, settings.openings().label, hot, active));
     }
 
     private void turbo() {
@@ -267,8 +271,8 @@ class ExilesMenuScreen extends MenuScreen {
 
     private String dismissEffect() {
         return styles.get().permanentTurboDismiss()
-                ? "Until you turn the warning on"
-                : "Until you mine again";
+                ? "Shift + right-click to turn off"
+                : "Right-click until you mine again";
     }
 
     private void navigation() {
@@ -348,15 +352,14 @@ class ExilesMenuScreen extends MenuScreen {
                 waypointSwitch.describe("Waypoints " + text(settings.markers() ? "on" : "off"), null);
                 trailSwitch.describe("Trail guide " + text(settings.trail() ? "on" : "off"), null);
             }
-            case MISC -> {
-                pickaxe.describe("Pickaxe HUD " + text(session.mineLayout().pickaxeVisible() ? "on" : "off"),
-                        "Your pickaxe and equipped enchants");
+            case MISC -> pickaxe.describe("Pickaxe HUD " + text(session.mineLayout().pickaxeVisible() ? "on" : "off"),
+                    "Your pickaxe and equipped enchants");
+            case WARNINGS -> attackWarning.describe("Attack warning " + text(styles.get().attackWarning() ? "on" : "off"),
+                    "Red edges inside mob attacks");
+            case TWEAKS -> {
+                ghostCursorFix.describe("Ghost cursor fix " + text(settings.ghostCursorFix() ? "on" : "off"), CURSOR_HINT);
                 openingMode.describe("Loot openings · " + settings.openings().label, "Choose reel, summary, or off");
-                attackWarning.describe("Attack warning " + text(styles.get().attackWarning() ? "on" : "off"),
-                        "Red edges inside mob attacks");
             }
-            case TWEAKS -> ghostCursorFix.describe("Ghost cursor fix " + text(settings.ghostCursorFix() ? "on" : "off"),
-                    CURSOR_HINT);
             case TURBO -> {
                 turboWarning.describe("Turbo warning " + text(styles.get().turboWarning() ? "on" : "off"),
                         "Show a purple glow while mining");

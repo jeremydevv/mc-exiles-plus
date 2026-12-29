@@ -1,14 +1,23 @@
 package dev.jeremydevv.exilesplus.guide;
 
+import dev.jeremydevv.exilesplus.browser.MapWarp;
 import dev.jeremydevv.exilesplus.guide.PoiFacts.Info;
 import dev.jeremydevv.exilesplus.guide.PoiFacts.Row;
 import dev.jeremydevv.exilesplus.poi.WikiPoi;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PoiTooltipTest {
+    @Test void spawnActionIsVisibleDuringPriceRefreshWithoutAGemQuote() {
+        var offer = new MapWarp.Offer(OptionalLong.empty(), "spawn", MapWarp.Status.SPAWN_COMMAND);
+        var panel = PoiTooltip.WarpPanel.from(offer, true);
+        assertEquals("Go to spawn", panel.action());
+        assertEquals("/spawn", panel.price());
+        assertEquals(panel, PoiTooltip.WarpPanel.from(offer, false));
+    }
     private final MenuArt art = new MenuArt() {
         void fill(int x, int y, int end, int bottom, int color) { }
         void badge(MenuBadge badge, int x, int y) { fail("POI tooltip drew a menu badge"); }
@@ -24,6 +33,18 @@ class PoiTooltipTest {
 
     private PoiTooltip.Card show(Info facts, boolean hud) {
         return tip.layout(art, camp, facts, 192, 240, 73, false, true, hud, "");
+    }
+
+    @Test void lockedWarpHasNoRightClickAction() {
+        var locked = new MapWarp.Offer(OptionalLong.empty(), "q", MapWarp.Status.LOCKED);
+        var panel = PoiTooltip.WarpPanel.from(locked, false);
+        assertEquals("Warp locked", panel.price());
+        assertNull(panel.action());
+        assertEquals("R · Check nearby", panel.hint());
+        assertNull(PoiTooltip.WarpPanel.from(locked, true).hint());
+        var unknown = new MapWarp.Offer(OptionalLong.empty(), "q");
+        assertEquals("Checking…", PoiTooltip.WarpPanel.from(unknown, true).price());
+        assertEquals("Unverified", PoiTooltip.WarpPanel.from(unknown, false).price());
     }
 
     @Test void secondaryClickOnlyOpensThisMenusDropList() {

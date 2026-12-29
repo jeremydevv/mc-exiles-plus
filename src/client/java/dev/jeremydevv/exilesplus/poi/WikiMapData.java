@@ -53,9 +53,9 @@ public final class WikiMapData {
         validateWorld(catalog);
         // Tooltips, pins and terrain use one version of the public data. Never execute site scripts.
         PoiFacts.accept(data, parsed.rows, catalog);
-        // The background and the place index fail independently. Retain the last good terrain.
+        // MapStore keeps the last drawable terrain while discovery retries a missing revision.
         try { ground = parseGround(data); }
-        catch (IOException ignored) { }
+        catch (IOException unavailable) { ground = null; }
         return catalog;
     }
 

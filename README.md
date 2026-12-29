@@ -51,15 +51,19 @@ Exiles+ plans the long route on the static map, then checks each nearby step aga
 
 The [official Exiles wiki](https://www.minebounds.com/wiki) is the reference for game data. Follow the [server rules](https://minebounds.com/rules). Exiles+ has no staff endorsement. It does not track other players or move your character.
 
+### Inventory item guide
+
+Open your inventory on MineBounds and type in **Search items**. Hover over an item for a quick summary. Left-click for its recipe and right-click for the full entry. Hold **Alt** (Option on Mac) with the same clicks to look up a stack in your own inventory. Follow a highlighted name or illustrated card to open its entry. Treasure maps list their possible rewards, ingredients link to recipes, and mine entries lead to the map and warp options. **Back** returns to your place. **Wiki** opens the official page.
+
 ### Auction house
 
-Type **/ah** on MineBounds to open the Exiles+ auction house. Browse shows each listing’s item, seller, age and total gem price. Type an item or seller to update the results. Suggestions show item images or a seller icon. Use **↑/↓** and **Tab** to choose one. Press **Enter** or click outside the field to dismiss suggestions and keep searching with the text you typed. **Filters** opens the server’s weapon type and level options. Browse opens with the cheapest listings and can show two adjacent server pages together. Hover over the sort icon to see the current order. Scroll to turn pages, or use the pager. The view button switches between rows and cards. **Deep search** scans pages for an item, seller or price. You can stop the scan and return to the live page for a match.
+Type **/ah** on MineBounds to open the Exiles+ auction house. Browse shows each listing’s item, seller, age and total gem price. Type an item or seller to update the results. Suggestions show item images or a seller icon. Use **↑/↓** and **Tab** to choose one. Press **Enter** or click outside the field to dismiss suggestions and keep searching with the text you typed. **Filters** opens the server’s weapon type and level options. Browse opens with the cheapest listings and can show two adjacent server pages together. Hover over the sort icon to see the current order. Scroll to turn pages, or use the pager. The view button switches between rows and cards. **Deep search** scans pages for an item, seller or price. Select a cached result to open its listing review. A loading window shows the page progress while the server changes pages. You can cancel during navigation. If the item, seller, price or slot changed, select the listing again. Buying remains a separate action.
 
 Select a listing to review the item, price and remaining balance before choosing **Buy**. Use the **Sell** slot grid to choose a sellable stack from your inventory and **My listings** to manage your offers. [Auction house guide](https://minebounds.com/wiki/auction-house)
 
 ### Collectibles
 
-This build bundles zero collectible locations. A fresh profile starts with an empty collectible map. Recognized claims and older marked locations populate your local map. **Sync** imports counts from the server. Tap **M** and open the **Collectibles** tile. If your profile has unchecked pins, choose a **Biome** or **Type**, then **Start journey**. Follow the gem waypoint and right-click the highlighted item. Each confirmed find points you to the nearest remaining pin in your selection. **Skip this pin** leaves it unchecked for another trip. **Stop** ends the journey.
+Tap **M** and open **Collectibles** to see 276 mapped locations across six regions. Choose a **Biome** or **Type**, then **Start journey** to visit unchecked pins. Follow the gem waypoint and right-click the highlighted item. Each confirmed find points you to the nearest remaining pin in your selection. **Skip this pin** leaves it unchecked for another trip. **Stop** ends the journey.
 
 Use **Status** to review found or missing pins. **Sort** orders the list by distance, biome, name or number. The current target stays at the top of matching results. **Reset filters** keeps your progress.
 
@@ -67,7 +71,7 @@ For older finds, **Sync** opens `/collectibles`. Open a region there to sync its
 
 ### Mob attack warning
 
-When an attack marks the ground under your feet, a red vignette appears around the screen edges. It follows the shape and lifetime of the server’s ground indicator, including circles, cones and lanes. It starts on. Use **M → Misc → Attack warning** to toggle it.
+When an attack marks the ground under your feet, a red vignette appears around the screen edges. It follows the shape and lifetime of the server’s ground indicator, including circles, cones and lanes. It starts on. Use **M → Misc → Screen warnings → Attack warning** to toggle it.
 
 ### Chat
 
@@ -85,7 +89,7 @@ In **/enchants**, hover over an equipped socket to see its price and right-mouse
 
 The pickaxe panel shows your held pickaxe, its skin and the enchantment names and levels the item reports. It follows the pickaxe in your inventory when you switch tools. The enchant icons match the [official wiki](https://minebounds.com/wiki/enchants) and load from the active MineBounds resource pack.
 
-Hold **Tab** to see upgrades for each equipped enchantment. Its first price is the next level. The line underneath shows how many consecutive levels your current shards could fund for that enchantment alone and their total cost. A rounded wallet balance can produce a range. When the balance is unavailable, the next price still appears. Release the key to collapse the panel. The hint follows your **List Players** key binding.
+Hold **Tab** to see upgrades for each equipped enchantment. Its first price is the next level. The line underneath shows how many consecutive levels your current shards could fund for that enchantment alone and their total cost. A rounded wallet balance can produce a range. Pressing **List Players** in gameplay checks the visible gem and shard balances, even with a different item in hand. When a balance is missing, old or rounded, the mod can send one background `/bal`. Repeated presses share the pending request. A recent exact reply can clarify a rounded HUD amount while the two readings agree. The equipped pickaxe also refreshes missing shard data in the background. **Checking…** means a request is in flight. **Last:** marks the last confirmed amount while the panel retries. Commands you enter yourself stay visible. Release the key to collapse the panel. The hint follows your **List Players** key binding.
 
 Mutation rank changes the price. A label such as **Mut. 2** identifies a twice-mutated enchantment. Each new level on a mutated enchant also requires its mining quest. [Enchanting](https://minebounds.com/wiki/enchanting) · [Mutations](https://minebounds.com/wiki/mutations)
 
@@ -105,13 +109,13 @@ Open a completed treasure map, signed contract, Millennium Trove, card pack, cur
 
 Items without a known reward pool use the normal server screen, even if you just opened a treasure map.
 
-Press **Esc** to jump to the result or dismiss it. **M → Misc → Loot openings** cycles through **Reel**, **Summary** and **Off**. Setting Minecraft’s distortion effects to zero also selects the still reveal. [Reward pools and opening design](docs/opening-pools.md)
+Press **Esc** to jump to the result or dismiss it. **M → Misc → Tweaks → Loot openings** cycles through **Reel**, **Summary** and **Off**. Setting Minecraft’s distortion effects to zero also selects the still reveal. [Reward pools and opening design](docs/opening-pools.md)
 
 ### Turbo warning
 
-**M → Misc → Turbo → Turbo warning** shows a purple side glow and “Turbo imminent” when you mine at or above the charge you choose. Type a percentage from 1 to 100 in the **Warn at** field and press Enter, or drag the slider. With the slider focused, the left and right arrows adjust it by one point. Your choice saves automatically and defaults to 98%. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
+**M → Misc → Screen warnings → Turbo → Turbo warning** is on by default. It shows a purple side glow and “Turbo imminent” when you mine at or above the charge you choose. Type a percentage from 1 to 100 in the **Warn at** field and press Enter, or drag the slider. With the slider focused, the left and right arrows adjust it by one point. Your choice saves automatically and defaults to 98%. Refreshing the server HUD or closing a menu while idle keeps a hidden warning hidden.
 
-Right-click the warning to dismiss it. Under **M → Misc → Turbo → Turbo dismiss**, **Temporary** (the default) hides the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. **Permanent** turns off future warnings until you switch **Turbo warning** back on.
+Under **M → Misc → Screen warnings → Turbo → Turbo dismiss**, **Temporary** (the default) lets you right-click to hide the warning until you start mining again. If you dismiss while mining, release attack and press it again on a block. In **Permanent** mode, hold Shift and right-click the visible warning to switch **Turbo warning** off. Ordinary right-clicks keep their normal gameplay action. Turn the warning back on in the Turbo menu.
 
 ### Mine countdowns
 

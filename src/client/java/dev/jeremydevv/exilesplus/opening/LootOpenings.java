@@ -11,7 +11,12 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
 import net.minecraft.util.Util;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -26,6 +31,7 @@ public final class LootOpenings extends Overlay {
     private final GuideSession session;
     private final OpeningObserver observer = new OpeningObserver(this::show);
     private final OpeningReel reel = new OpeningReel();
+    private SoundInstance music;
     private LocalPlayer opener;
     private Screen rewardScreen;
     private String waitingFor;
@@ -39,7 +45,10 @@ public final class LootOpenings extends Overlay {
         return instance;
     }
 
-    public void observeTick(Minecraft client) { observer.tick(client); }
+    public void observeTick(Minecraft client) {
+        if (music != null && (client.gui.overlay() != this || !reel.spinning())) stopMusic(client);
+        observer.tick(client);
+    }
 
     public void disconnected(Minecraft client) {
         observer.reset();
@@ -54,14 +63,15 @@ public final class LootOpenings extends Overlay {
     }
 
     public void message(Component message, boolean actionBar) {
-        if (!actionBar && observer.pending()) observer.message(message);
+        if (!actionBar && observer.following(Minecraft.getInstance())) observer.message(message);
     }
 
     public static OpeningObserver observing(ClientPacketListener connection) {
         var current = instance;
         if (current == null || !current.observer.pending()) return null;
         var client = Minecraft.getInstance();
-        return connection == client.getConnection() && connection.getLevel() == client.level ? current.observer : null;
+        return connection == client.getConnection() && connection.getLevel() == client.level
+                && current.observer.following(client) ? current.observer : null;
     }
 
     /** Packet handlers call this before the next frame can extract the newly opened container. */
@@ -99,9 +109,23 @@ public final class LootOpenings extends Overlay {
         reel.start(result.source(), cards.rewards(), cards.previews(),
                 mode == OpeningMode.SUMMARY || client.options.screenEffectScale().get() == 0);
         if (client.gui.overlay() != this) attach(client);
+        stopMusic(client);
+        if (reel.spinning()) {
+            music = new SimpleSoundInstance(Identifier.fromNamespaceAndPath("exiles_plus", "opening.reel"),
+                    SoundSource.MUSIC, 0.65f, 1.0f, RandomSource.create(), true, 0,
+                    SoundInstance.Attenuation.NONE, 0, 0, 0, true);
+            client.getSoundManager().play(music);
+        }
+    }
+
+    private void stopMusic(Minecraft client) {
+        if (music == null) return;
+        client.getSoundManager().stop(music);
+        music = null;
     }
 
     public void skip() {
+        stopMusic(Minecraft.getInstance());
         if (waitingFor != null) {
             observer.reset();
             dismiss(Minecraft.getInstance());
@@ -112,6 +136,7 @@ public final class LootOpenings extends Overlay {
     }
 
     private void dismiss(Minecraft client) {
+        stopMusic(client);
         reel.dismiss();
         waitingFor = null;
         opener = null;

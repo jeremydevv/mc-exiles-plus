@@ -63,7 +63,7 @@ class MenuLayoutTest {
                 var detail = MenuLayout.fit(width, height);
                 var generalSettings = MenuLayout.generalSettings(width, height);
                 var settings = MenuLayout.settingsPage(width, height);
-                for (var layout : new MenuLayout[]{tweaks, turbo, navigation, detail, generalSettings, settings, MenuLayout.chat(width, height)}) {
+                for (var layout : new MenuLayout[]{tweaks, MenuLayout.warnings(width, height), turbo, navigation, detail, generalSettings, settings, MenuLayout.chat(width, height)}) {
                     contains(screen, layout.panel());
                     contains(screen, layout.back());
                     contains(layout.panel(), layout.close());
@@ -80,8 +80,9 @@ class MenuLayoutTest {
                 var misc = MenuLayout.misc(width, height);
                 contains(screen, misc.panel());
                 contains(screen, misc.back());
-                checkGrid(misc, 1, 6);
-                checkGrid(tweaks, 1, 1);
+                checkGrid(misc, 2, 3);
+                checkGrid(MenuLayout.warnings(width, height), 2, 1);
+                checkGrid(tweaks, 1, 2);
                 checkGrid(turbo, 1, 3);
                 checkGrid(generalSettings, 1, 3);
                 var updates = MenuLayout.updates(width, height);

@@ -98,7 +98,7 @@ public final class MapInset {
         double px = at == null ? 0 : at.x, pz = at == null ? 260 : at.z;
         if (ground == null || !ground.surveyed(px, pz)) {
             g.fill(x,y,x+s,y+s,0xff192024);
-            String text = ground == null ? MapBrowser.STORE.failed() ? "No map" : "Loading" : "Off map";
+            String text = ground == null ? MapBrowser.STORE.failed() ? "Retrying" : "Loading" : "Off map";
             if (client.font.width(text) > s) text = ground == null ? "..." : "—";
             g.text(client.font,text,x+(s-client.font.width(text))/2,y+s/2-4,0xffc8d6da,false);
             return;
