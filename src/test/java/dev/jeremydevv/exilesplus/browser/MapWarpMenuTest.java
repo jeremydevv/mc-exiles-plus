@@ -53,7 +53,8 @@ class MapWarpMenuTest {
     @Test void blankPaperMustMatchTheBorderModelNameAndLore() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
-        var blank = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.PAPER);
+        var blank = new net.minecraft.world.item.ItemStack(net.minecraft.core.Holder.direct(
+                net.minecraft.world.item.Items.PAPER, net.minecraft.core.component.DataComponentMap.EMPTY));
         blank.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.empty());
         blank.set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA,
                 new net.minecraft.world.item.component.CustomModelData(List.of(1011f), List.of(), List.of(), List.of()));
