@@ -20,6 +20,95 @@ class ShardBalanceTest {
         return balance.receive(message, "Example", alias -> !alias.equals("Other"), now);
     }
 
+    @Test void tabRequestsMissingCurrencyWithoutReplacingVisibleGems() {
+        balance.observeGems(ShardBalance.amount("1.2K"), 10);
+        assertFalse(balance.demand(false, false, 10));
+        assertTrue(balance.demand(true, false, 11));
+        assertFalse(balance.requestOnTab(12));
+        assertTrue(receive(balances("Example", "5,000"), 13));
+        assertEquals("1.2K", balance.gems().display());
+        assertEquals(1150, balance.gems().low());
+        assertEquals(1299, balance.gems().high());
+        assertEquals(10, balance.gems().observedAt());
+        assertTrue(balance.gems().live());
+        assertEquals("5,000", balance.shards().display());
+        assertFalse(balance.requestOnTab(14));
+        balance.observeGems(null, 15);
+        assertEquals("2.5K", balance.gems().display());
+        assertEquals(13, balance.gems().observedAt());
+        assertFalse(balance.gems().live());
+        assertTrue(balance.requestOnTab(13 + ShardWallet.FRESHNESS));
+        assertFalse(balance.gems().fresh());
+        assertEquals("Last: 2.5K", balance.gems().display());
+        balance.reset();
+        assertNull(balance.gems());
+        assertNull(balance.shards());
+    }
+
+    @Test void tabSkipsFreshVisiblePairAndRetriesOnlyAfterBackoff() {
+        balance.observe(Component.literal("Gems: 200"));
+        balance.observeHud(ShardBalance.amount("0"), 1);
+        assertFalse(balance.requestOnTab(2));
+        balance.observeGems(null, 3);
+        assertEquals("Last: 200", balance.gems().display());
+        assertFalse(balance.requestOnTab(ShardWallet.FRESHNESS - 1));
+        assertTrue(balance.requestOnTab(ShardWallet.FRESHNESS));
+        assertFalse(balance.requestOnTab(ShardWallet.FRESHNESS + ShardWallet.BACKOFF - 1));
+        assertTrue(balance.requestOnTab(ShardWallet.FRESHNESS + ShardWallet.BACKOFF));
+        assertEquals("0", balance.display());
+    }
+
+    @Test void tabReadsOnlyExplicitSelfFieldsAcrossHeaderAndFooter() {
+        var fields = ShardBalance.tabFields(Component.literal("Other: Gems: 99\nYour gems: 1,000"),
+                Component.literal("Price: 200 shards\nYour shards: 5K\nGems: 99"));
+        assertEquals(1000, fields.gems.low());
+        assertEquals("5K", fields.shards.display());
+        assertNull(ShardBalance.tabFields(Component.literal("Your gems: 1"), Component.literal("Your gems: 2")).gems);
+    }
+
+    @Test void teamSidebarCanSplitTheLabelAndAmountWithoutTurningPricesIntoBalances() {
+        var fields = new ShardBalance.Observations();
+        fields.addSidebar(Component.literal("Your gems:"), Component.literal("1,250"));
+        fields.addSidebar(Component.literal("Shard price:"), Component.literal("500"));
+        assertEquals(1250, fields.gems.low());
+        assertNull(fields.shards);
+        var rounded = ShardBalance.amount("1.2K");
+        assertEquals(fields.gems, ShardBalance.refineFromTab(rounded, fields.gems));
+        assertEquals(rounded, ShardBalance.refineFromTab(rounded, ShardBalance.amount("500")));
+    }
+
+    @Test void exactResponseRefinesOnlyCompatibleUnchangedVisibleBounds() {
+        var gems = ShardBalance.amount("1.2K");
+        var shards = ShardBalance.amount("5K");
+        balance.observeGems(gems, 1);
+        balance.observeHud(shards, 1);
+        assertTrue(balance.requestOnTab(2));
+        assertTrue(receive(Component.literal("Balances (Example)\n• ꑛ1,234\n• ꑝ5,230"), 3));
+        balance.observeGems(gems, 4);
+        balance.observeHud(shards, 4);
+        assertEquals(1234, balance.gems().low());
+        assertEquals(3, balance.gems().observedAt());
+        assertEquals("5,230", balance.display());
+        assertFalse(balance.requestOnTab(5));
+        balance.observeGems(ShardBalance.amount("2K"), 6);
+        balance.observeHud(ShardBalance.amount("6K"), 6);
+        assertEquals("2K", balance.gems().display());
+        assertEquals("6K", balance.display());
+        balance.observeGems(gems, 7);
+        balance.observeHud(shards, 7);
+        assertFalse(balance.gems().exact());
+        assertFalse(balance.exact());
+        assertFalse(balance.requestOnTab(8));
+    }
+
+    @Test void minebucksNeverFillMissingGemsInEitherGlyphOrder() {
+        for (String text : List.of("\ue905100 \ue90325", "100\ue905 25\ue903", "\ue90325 \ue905100", "25\ue903 100\ue905")) {
+            balance.observe(hud("hud_text_plain_h6_am606500", text));
+            assertEquals("25", balance.display(), text);
+            assertNull(balance.gems(), text);
+        }
+    }
+
     @Test void backgroundWalletExpiresAndRequotes() {
         assertTrue(balance.request(0));
         assertFalse(balance.request(1));
@@ -290,6 +379,8 @@ class ShardBalanceTest {
                 .append(hud("hud", "\uf06e"))
                 .append(hud("hud_glyphs_7", "\udb81\ude1b"));
         balance.observe(bar);
+        assertEquals("345K", balance.gems().display());
+        assertFalse(balance.gems().exact());
         assertEquals("12.3K", balance.display());
         assertFalse(balance.exact());
         balance.observe(Component.empty().append(bar).append(bar));

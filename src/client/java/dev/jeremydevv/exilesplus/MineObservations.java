@@ -20,8 +20,6 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
-import net.minecraft.world.scores.DisplaySlot;
-import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -34,16 +32,17 @@ final class MineObservations {
     private static final AABB BOARD_TEXT = new AABB(MILLENNIUM_BOARD).inflate(2, 3, 2);
 
     private AbstractContainerScreen<?> lastMenu;
-    private final Map<Integer, List<String>> menuText = new HashMap<>();
+    private Map<Integer, List<String>> menuText = Map.of();
     private List<List<String>> lastBoard = List.of();
     private List<String> lastSign = List.of();
     private List<String> lastOffer = List.of();
     private Set<String> hudRows = Set.of();
     private int cooldown;
+    private int lastRevision;
 
     void reset() {
         lastMenu = null;
-        menuText.clear();
+        menuText = Map.of();
         lastBoard = List.of();
         lastSign = List.of();
         lastOffer = List.of();
@@ -52,28 +51,30 @@ final class MineObservations {
     }
 
     void tick(Minecraft client, MineTimers timers, boolean publicMap) {
-        if (cooldown-- > 0) return;
+        var menu = client.gui.screen() instanceof AbstractContainerScreen<?> container
+                && container.getMenu() == client.player.containerMenu
+                && container.getMenu() != client.player.inventoryMenu ? container : null;
+        boolean opened = menu != lastMenu;
+        if (opened) {
+            menuText = Map.of();
+            lastMenu = menu;
+        }
+        boolean due = cooldown-- <= 0;
+        if (menu != null && (opened || due || lastRevision != menu.getMenu().getStateId())) {
+            lastRevision = menu.getMenu().getStateId();
+            readSchedule(client, menu, timers, System.currentTimeMillis());
+        }
+        if (!due) return;
         cooldown = 9;
         long now = System.currentTimeMillis();
         var rows = new LinkedHashSet<String>();
         var overlay = (BossHealthOverlayAccess) client.gui.hud.getBossOverlay();
         for (var bar : overlay.exilesPlus$events().values()) addRow(rows, bar.getName());
-        var scoreboard = client.level.getScoreboard();
-        var sidebar = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR);
-        if (sidebar != null) {
-            for (var row : scoreboard.listPlayerScores(sidebar)) {
-                if (!row.isHidden()) addRow(rows, PlayerTeam.formatNameForTeam(scoreboard.getPlayerTeam(row.owner()), row.ownerName()));
-            }
-        }
+        SidebarRows.visit(client.level.getScoreboard(), client.player.getScoreboardName(), (label, value) -> {
+            addRow(rows, label);
+            if (!value.getString().isBlank()) addRow(rows, label.copy().append(" ").append(value));
+        });
         observeRows(timers, rows, now);
-        var menu = client.gui.screen() instanceof AbstractContainerScreen<?> container
-                && container.getMenu() == client.player.containerMenu
-                && container.getMenu() != client.player.inventoryMenu ? container : null;
-        if (menu != lastMenu) {
-            menuText.clear();
-            lastMenu = menu;
-        }
-        if (menu != null) readSchedule(client, menu, timers, now);
 
         if (!publicMap) return;
         if (client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
@@ -138,6 +139,7 @@ final class MineObservations {
     private void readSchedule(Minecraft client, AbstractContainerScreen<?> menu, MineTimers timers, long now) {
         String title = menu.getTitle().getString().strip().toLowerCase(Locale.ROOT);
         boolean schedule = title.contains("elder mine schedule");
+        var current = new HashMap<Integer, List<String>>();
         for (var slot : menu.getMenu().slots) {
             if (slot.container == client.player.getInventory()) continue;
             var stack = slot.getItem();
@@ -148,10 +150,18 @@ final class MineObservations {
             var lines = new ArrayList<String>();
             lines.add(name);
             lore.lines().stream().limit(96).map(Component::getString).forEach(lines::add);
-            if (!lines.equals(menuText.put(slot.index, lines))) {
-                timers.observeItem(name, lines.subList(1, lines.size()), now);
-            }
+            current.put(slot.index, lines);
         }
+        observeSchedule(timers, current, now);
+    }
+
+    void observeSchedule(MineTimers timers, Map<Integer, List<String>> current, long now) {
+        current.forEach((index, lines) -> {
+            if (!lines.equals(menuText.get(index))) {
+                timers.observeItem(lines.getFirst(), lines.subList(1, lines.size()), now);
+            }
+        });
+        menuText = current;
     }
 
     private static List<String> signLines(Minecraft client, SignBlockEntity sign) {

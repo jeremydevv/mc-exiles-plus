@@ -55,7 +55,15 @@ final class AuctionBoard {
         canvas.review().ifPresent(review -> {
             var amounts = LinearLayout.vertical();
             balance(amounts, font, width, Component.literal("Price"), review.price(), gems, GEM_COLOR);
-            balance(amounts, font, width, review.balanceLabel(), review.balance(), gems, GEM_COLOR);
+            if (!AuctionText.display(review.balance()).isBlank()) {
+                balance(amounts, font, width, review.balanceLabel(), review.balance(), gems, GEM_COLOR);
+            } else {
+                var reading = dev.jeremydevv.exilesplus.GuideClient.gemBalance();
+                if (reading != null && reading.fresh() && !reading.display().startsWith("Last: ")) {
+                    String value = (reading.exact() ? "" : "≈") + reading.display();
+                    balance(amounts, font, width, Component.literal("Observed gems"), Component.literal(value), gems, GEM_COLOR);
+                }
+            }
             String after = AuctionText.display(review.after());
             int afterColor = after.startsWith("-") || after.startsWith("−") ? MenuArt.CORAL : GEM_COLOR;
             balance(amounts, font, width, review.afterLabel(), review.after(), gems, afterColor);

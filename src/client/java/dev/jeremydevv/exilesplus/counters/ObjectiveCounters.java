@@ -16,6 +16,7 @@ public final class ObjectiveCounters {
     private static final class Slot {
         ItemStack stack;
         boolean incomplete;
+        boolean empty;
         Identifier model;
         Component name;
         ItemLore lore;
@@ -27,14 +28,15 @@ public final class ObjectiveCounters {
             var nextName = stack.get(DataComponents.CUSTOM_NAME);
             if (nextName == null) nextName = stack.get(DataComponents.ITEM_NAME);
             var nextLore = stack.get(DataComponents.LORE);
-            if (!incomplete && stack == this.stack && nextModel == model && nextName == name && nextLore == lore)
+            if (!incomplete && empty == stack.isEmpty() && stack == this.stack && nextModel == model && nextName == name && nextLore == lore)
                 return false;
             boolean sameItem = stack == this.stack && Objects.equals(nextModel, model) && Objects.equals(nextName, name);
             this.stack = stack;
+            empty = stack.isEmpty();
             model = nextModel;
             name = nextName;
             lore = nextLore;
-            var nextItem = stack.isEmpty() ? null : ObjectiveItem.identify(
+            var nextItem = empty ? null : ObjectiveItem.identify(
                     model == null ? "" : model.toString(), name == null ? "" : name.getString());
             String nextLine = nextItem == null || lore == null ? null
                     : ObjectiveProgress.read(nextItem, lore.lines().stream().map(Component::getString).toList());
