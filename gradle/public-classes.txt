@@ -8,6 +8,7 @@ GuideClient
 GuideModule
 GuideRuntime
 GuideSession
+MerchantUse
 MineObservations
 SidebarRows
 auction/AuctionBoard
@@ -133,6 +134,7 @@ mixin/AuctionPacketMixin
 mixin/BlockedAdChatMixin
 mixin/BlockedAdClickMixin
 mixin/BossHealthOverlayAccess
+mixin/ChestShopContainerMixin
 mixin/CombatDamageMixin
 mixin/CursorMenuMixin
 mixin/CursorPacketMixin
@@ -142,11 +144,14 @@ mixin/ExilesLogoTextureMixin
 mixin/InventoryEffectsMixin
 mixin/InventoryGuideMixin
 mixin/InventoryInputMixin
+mixin/MerchantUseMixin
 mixin/OpeningHudMixin
 mixin/OpeningInventoryMixin
 mixin/OpeningKeysMixin
 mixin/OpeningPacketsMixin
 mixin/PlayerTabOverlayAccess
+mixin/ShopDialogMixin
+mixin/StockCommandMixin
 mixin/TextDisplayAccess
 mixin/TurboMouseMixin
 mixin/TutorialToastMixin
@@ -186,6 +191,13 @@ poi/PoiCatalog
 poi/PoiRepository
 poi/WikiMapData
 poi/WikiPoi
+shop/ChestShopContainer
+shop/ShopCheckout
+shop/ShopDialog
+shop/ShopOffer
+shop/ShopWarning
+shop/StockLookup
+shop/StockPrices
 update/ModUpdates
 update/Modrinth
 update/PlayerUpdateArchive

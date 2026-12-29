@@ -2,6 +2,8 @@
   "screen.exiles_plus.title": "Exiles+",
   "key.category.exiles_plus.general": "Exiles+",
   "key.exiles_plus.pois": "Exiles+ menu (hold for map)",
+  "exiles_plus.merchant.hint": "Hold %1$s and press %2$s to use the merchant",
+  "exiles_plus.merchant.unbound": "Bind Sneak and Use Item in Controls to use the merchant",
   "exiles_plus.poi.search": "Find places, mobs, items, blocks",
   "exiles_plus.poi.map": "World map",
   "exiles_plus.poi.guide": "Guide",
