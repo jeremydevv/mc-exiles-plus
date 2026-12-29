@@ -89,7 +89,7 @@ def report_catalog(versions):
         print(f"CurseForge {name}: {len(matches)} matches", *values, flush=True)
 
 
-def metadata(release, versions, group):
+def metadata(release, versions, group, types=()):
     loader, = release["loaders"]
     require(loader in ("fabric", "forge"), "Unexpected loader")
     require(isinstance(versions, list), "Invalid CurseForge version catalog")
@@ -97,6 +97,16 @@ def metadata(release, versions, group):
     require(positive(group), "Missing Minecraft version group")
     minecraft = [v for v in versions if isinstance(v, dict) and category(v) == group]
     ids.extend(version_ids(minecraft, release["game_versions"]))
+    if loader == "forge":
+        java_groups = {row["id"] for row in types if isinstance(row, dict) and positive(row.get("id"))
+                       and row.get("name") in ("Java", "Java Versions", "Java Version")}
+        java_ids = {row["id"] for row in candidates(versions, "Java 25")}
+        java_ids.update(row["id"] for row in candidates(versions, "25") if category(row) in java_groups)
+        require(len(java_ids) <= 1, "Ambiguous CurseForge Java 25 tag")
+        if java_ids:
+            ids.extend(java_ids)
+        else:
+            print("CurseForge has no Java 25 tag. See the Forge installation requirements in the changelog.")
     require(len(ids) == len(set(ids)), "Overlapping CurseForge version IDs")
     result = {
         "displayName": f"Exiles+ {release['version_number']} ({loader.title()})",
@@ -146,18 +156,19 @@ def main():
     token = os.environ["CURSEFORGE_TOKEN"]
     require(token and token.isascii() and token.isprintable() and not any(c.isspace() for c in token),
             "Invalid upload credential")
-    group = minecraft_group(request(token, "/game/version-types"))
+    types = request(token, "/game/version-types")
+    group = minecraft_group(types)
     print("Verified Minecraft 26.4 group", group, flush=True)
     versions = request(token, "/game/versions")
     require(isinstance(versions, list), "Invalid CurseForge version catalog")
     report_catalog(versions)
     if recovery == "check":
         for loader in ("fabric", "forge"):
-            info = metadata(dict(release, loaders=[loader]), versions, group)
+            info = metadata(dict(release, loaders=[loader]), versions, group, types)
             print(f"Verified {loader} tags", *info["gameVersions"])
         print("Read-only check complete. No file submitted.")
         return
-    data = metadata(release, versions, group)
+    data = metadata(release, versions, group, types)
     print("Verified CurseForge version IDs:", *data["gameVersions"], flush=True)
     response = request(token, f"/projects/{PROJECT}/upload-file", jar=jar, data=data)
     file_id = response.get("id") if isinstance(response, dict) else None
