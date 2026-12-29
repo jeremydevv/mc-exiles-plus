@@ -21,13 +21,11 @@ public final class OpeningReel {
     }
 
     private List<Card> rewards = List.of(), previews = List.of();
-    private List<Card> featured = List.of();
     private String source;
     private long started;
     private boolean summary;
-    private final int[] lastTick = new int[2];
+    private int soundPage, previousLane, previousTick, locks;
     private int rows = 4;
-    private boolean firstLock;
     private boolean entered, tension, celebrated;
 
     public void start(String source, List<Card> rewards, List<Card> previews, boolean reducedMotion) {
@@ -35,14 +33,10 @@ public final class OpeningReel {
         this.source = source;
         this.rewards = List.copyOf(rewards);
         this.previews = List.copyOf(previews);
-        featured = this.rewards.stream().sorted(java.util.Comparator.comparingInt((Card card) -> tier(card.rarity())).reversed())
-                .limit(OpeningMotion.lanes(this.rewards.size())).toList();
         summary = reducedMotion || previews.isEmpty();
         started = System.nanoTime();
-        java.util.Arrays.fill(lastTick, 0);
-        firstLock = false;
+        soundPage = -1;
         entered = false;
-        tension = false;
         celebrated = false;
     }
 
@@ -54,16 +48,20 @@ public final class OpeningReel {
         return active(elapsed());
     }
 
+    boolean spinning() {
+        return !rewards.isEmpty() && !OpeningMotion.scene(elapsed(), rewards.size(), rows, summary).summary();
+    }
+
     private boolean active(long time) {
         if (rewards.isEmpty()) return false;
-        if (OpeningMotion.at(time, rewards.size(), rows, summary).finished()) dismiss();
+        if (OpeningMotion.scene(time, rewards.size(), rows, summary).finished()) dismiss();
         return !rewards.isEmpty();
     }
 
     public void skip() {
         long time = elapsed();
         if (!active(time)) return;
-        if (OpeningMotion.at(time, rewards.size(), rows, summary).summary()) {
+        if (OpeningMotion.scene(time, rewards.size(), rows, summary).summary()) {
             dismiss();
         } else {
             summary = true;
@@ -72,7 +70,6 @@ public final class OpeningReel {
     }
 
     public void dismiss() {
-        featured = List.of();
         rewards = List.of();
         previews = List.of();
     }
@@ -81,16 +78,15 @@ public final class OpeningReel {
         rows = Math.max(1, (height - 44) / 28);
         long time = elapsed();
         if (!active(time)) return;
-        var frame = OpeningMotion.at(time, rewards.size(), rows, summary);
-        int count = frame.count();
-        int first = Math.max(0, frame.first());
+        var scene = OpeningMotion.scene(time, rewards.size(), rows, summary);
+        int count = scene.count();
+        int first = scene.first();
         int center = width / 2;
-        int lanes = featured.size();
-        int cardHeight = lanes == 1 ? Math.clamp(height / 4, 36, 74) : Math.clamp((height - 101) / 3, 22, 58);
-        int labelSpace = lanes == 1 ? 46 : 30;
-        int bandHeight = frame.summary() ? 37 + count * 28 : 40 + lanes * (cardHeight + labelSpace);
+        var layout = OpeningMotion.layout(width, height, count);
+        int bandHeight = scene.summary() ? 37 + count * 28 : layout.bandHeight();
         int top = (height - bandHeight) / 2, bottom = top + bandHeight;
-        int color = frame.landed() ? rarityColor(featured.getFirst().rarity()) : GOLD;
+        boolean firstLanded = scene.summary() || scene.pageTime() >= OpeningMotion.stop(0);
+        int color = firstLanded ? rarityColor(rewards.get(first).rarity()) : GOLD;
         Font font = Minecraft.getInstance().font;
         g.nextStratum();
         g.fillGradient(0, top - 14, width, top, 0x00101517, 0xb5101517);
@@ -98,14 +94,13 @@ public final class OpeningReel {
         g.fillGradient(0, bottom, width, bottom + 14, 0xb5101517, 0x00101517);
         g.fill(0, top, width, top + 1, tint(color, 125));
         g.fill(0, bottom - 1, width, bottom, tint(color, 80));
-        var lastLane = lanes == 1 || frame.summary() ? frame : OpeningMotion.spin(time, 1);
-        sounds(frame, lastLane);
         String position = rewards.size() == 1 ? "" : "  ·  " + rewards.size() + " rewards";
-        if (frame.summary() && rewards.size() > rows) position = "  ·  " + (first + 1)
+        if (rewards.size() > count) position = "  ·  " + (first + 1)
                 + (count > 1 ? "–" + (first + count) : "") + " / " + rewards.size();
         String title = fit(font, source, width - 16 - font.width(position)) + position;
         centered(g, font, title, center, top + 7, width - 16, MUTED);
-        if (frame.summary()) {
+        if (scene.summary()) {
+            if (!celebrated) celebrate(0, false);
             int inset = Math.max(8, (width - 390) / 2);
             for (int i = 0; i < count; i++) {
                 Card card = rewards.get(first + i);
@@ -119,29 +114,36 @@ public final class OpeningReel {
             return;
         }
 
-        for (int lane = 0; lane < lanes; lane++) {
-            int y = top + 23 + lane * (cardHeight + labelSpace);
-            drawLane(g, font, width, y, cardHeight, lane, lane == 0 ? frame : lastLane, time);
+        int landed = 0;
+        OpeningMotion.Frame ticking = null;
+        for (int lane = 0; lane < count; lane++) {
+            var frame = OpeningMotion.spin(scene.pageTime(), lane);
+            if (frame.landed()) landed++;
+            else if (ticking == null) ticking = frame;
+            int y = top + 23 + (lane / layout.columns()) * (layout.cardHeight() + layout.labelSpace());
+            drawLane(g, font, layout.left(width, lane), layout.right(width, lane), y,
+                    layout, first + lane, frame, scene.pageTime() - OpeningMotion.stop(lane));
         }
+        sounds(scene, landed, ticking);
         centered(g, font, "Esc to skip", center, bottom - 12, width - 16, MUTED);
     }
 
-    private void drawLane(GuiGraphicsExtractor g, Font font, int width, int y, int cardHeight,
-                          int lane, OpeningMotion.Frame frame, long time) {
-        int center = width / 2;
+    private void drawLane(GuiGraphicsExtractor g, Font font, int left, int right, int y,
+                          OpeningMotion.Layout layout, int index, OpeningMotion.Frame frame, long sinceStop) {
+        int width = right - left, center = left + width / 2, cardHeight = layout.cardHeight();
         int pitch = OpeningMotion.cardPitch(width);
         int radius = OpeningMotion.visibleRadius(width, pitch);
         int halfCard = (pitch - 1) / 2;
-        var winner = featured.get(lane);
+        var winner = rewards.get(index);
         int color = rarityColor(winner.rarity());
         double distance = frame.distance();
         int nearest = (int) Math.round(-distance);
-        g.fill(0, y - 2, width, y + cardHeight + 2, 0xff090d10);
-        g.enableScissor(0, y, width, y + cardHeight);
+        g.fill(left, y - 2, right, y + cardHeight + 2, 0xff090d10);
+        g.enableScissor(left, y, right, y + cardHeight);
         for (int offset = nearest - radius; offset <= nearest + radius; offset++) {
             int x = center + (int) Math.round((offset + distance) * pitch);
-            if (x + halfCard < 0 || x - halfCard >= width) continue;
-            Card card = offset == 0 ? winner : previews.get(Math.floorMod(offset + 13 * lane, previews.size()));
+            if (x + halfCard < left || x - halfCard >= right) continue;
+            Card card = offset == 0 ? winner : previews.get(Math.floorMod(offset + 13 * index, previews.size()));
             int accent = rarityColor(card.rarity());
             g.fillGradient(x - halfCard, y, x + halfCard, y + cardHeight, 0xff20292f, cardBackground(card.rarity()));
             g.fillGradient(x - halfCard, y + cardHeight * 2 / 3, x + halfCard, y + cardHeight,
@@ -151,20 +153,22 @@ public final class OpeningReel {
         }
         g.disableScissor();
         g.nextStratum();
-        Card selected = nearest == 0 ? winner : previews.get(Math.floorMod(nearest + 13 * lane, previews.size()));
+        Card selected = nearest == 0 ? winner : previews.get(Math.floorMod(nearest + 13 * index, previews.size()));
         String name = selected.stack().getHoverName().getString();
         if (frame.landed()) {
-            double impact = Math.clamp((time - OpeningMotion.stop(lane)) / 450.0, 0, 1);
+            double impact = Math.clamp(sinceStop / 450.0, 0, 1);
             double spring = Math.exp(-4 * impact) * Math.sin(impact * 5);
-            g.fill(0, y - 2, width, y + cardHeight + 2, 0xab0b1013);
+            g.fill(left, y - 2, right, y + cardHeight + 2, 0xab0b1013);
+            g.enableScissor(left, y - 3, right, y + cardHeight + 3);
             landing(g, width, center, y, cardHeight, color, tier(selected.rarity()), impact);
             g.fill(center - halfCard - 2, y - 3, center + halfCard + 2, y + cardHeight + 3, color);
             g.fillGradient(center - halfCard, y - 1, center + halfCard, y + cardHeight + 1,
                     cardBackground(selected.rarity()), 0xff10181c);
             g.nextStratum();
-            icon(g, selected, center, y + cardHeight / 2, (float) (cardHeight / 18.5 * (1 + 0.22 * spring)));
-            String amount = " " + quantity(selected);
-            float textScale = featured.size() == 2 ? 1.08f : width >= 460 ? 1.5f : 1.18f;
+            icon(g, selected, center, y + cardHeight / 2, (float) (Math.min(cardHeight / 18.5, (pitch - 5) / 18.5) * (1 + 0.22 * spring)));
+            g.disableScissor();
+            String amount = selected.stack().getCount() == 1 && layout.columns() > 1 ? "" : " " + quantity(selected);
+            float textScale = layout.columns() > 1 ? 1f : layout.lanes() > 1 ? 1.08f : width >= 460 ? 1.5f : 1.18f;
             var pose = g.pose();
             pose.pushMatrix();
             try {
@@ -173,7 +177,7 @@ public final class OpeningReel {
             } finally {
                 pose.popMatrix();
             }
-            centered(g, font, selected.rarity(), center, y + cardHeight + (featured.size() == 2 ? 17 : 21), width - 12, color);
+            centered(g, font, selected.rarity(), center, y + cardHeight + (layout.lanes() > 1 ? 16 : 21), width - 12, color);
         } else {
             for (int i = 0; i < 6; i++) {
                 g.fill(center - i, y - i - 1, center + i + 1, y - i, GOLD);
@@ -216,39 +220,53 @@ public final class OpeningReel {
         return (alpha << 24) | (rgb & 0xffffff);
     }
 
-    private void sounds(OpeningMotion.Frame frame, OpeningMotion.Frame lastLane) {
+    private void sounds(OpeningMotion.Scene scene, int landed, OpeningMotion.Frame ticking) {
         var manager = Minecraft.getInstance().getSoundManager();
-        if (!entered && !frame.summary()) {
+        if (!entered) {
             manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.CHEST_OPEN), 0.88f, 0.52f));
+            entered = true;
         }
-        entered = true;
-        // One audible ratchet keeps the two rails legible. After the first lock it follows the second.
-        int lane = featured.size() == 2 && frame.landed() ? 1 : 0;
-        var ticking = lane == 0 ? frame : lastLane;
-        if (!frame.summary() && lastTick[lane] != ticking.crossed()) {
-            float brake = Math.min(1, ticking.crossed() / (float) OpeningMotion.TRAVEL);
-            manager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.55f - 0.55f * brake, 0.27f + 0.10f * brake));
+        if (soundPage != scene.first()) {
+            soundPage = scene.first();
+            previousLane = 0;
+            previousTick = 0;
+            locks = 0;
+            tension = false;
         }
-        lastTick[0] = frame.crossed();
-        lastTick[1] = lastLane.crossed();
-        if (!tension && !frame.landed() && frame.distance() <= 1.5) {
-            manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.VAULT_OPEN_SHUTTER), 1.15f, 0.30f));
-            tension = true;
-        }
-        if (!firstLock && featured.size() == 2 && frame.landed() && !frame.summary() && !lastLane.landed()) {
-            manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.VAULT_EJECT_ITEM), 1.12f, 0.33f));
-            firstLock = true;
-        }
-        if (lastLane.landed() && !celebrated) {
-            int rank = tier(featured.getFirst().rarity());
-            manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.EXPERIENCE_ORB_PICKUP), 1.0f + rank * 0.07f, 0.54f));
-            if (!frame.summary()) {
-                manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.VAULT_EJECT_ITEM), 0.82f, 0.46f));
-                if (rank >= 3) manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.AMETHYST_BLOCK_CHIME), 1.15f, 0.42f));
-                if (rank >= 4) manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.FIREWORK_ROCKET_TWINKLE), 1.12f, 0.34f));
+        // Follow the first rail still moving so ten simultaneous reels share one ratchet.
+        if (ticking != null) {
+            if (landed == previousLane && previousTick != ticking.crossed()) {
+                float brake = Math.min(1, ticking.crossed() / (float) (OpeningMotion.TRAVEL + landed * 5));
+                manager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.55f - 0.55f * brake,
+                        0.27f + 0.10f * brake));
             }
-            celebrated = true;
+            previousLane = landed;
+            previousTick = ticking.crossed();
+            if (!tension && ticking.distance() <= 1.5) {
+                manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.VAULT_OPEN_SHUTTER), 1.15f, 0.30f));
+                tension = true;
+            }
         }
+        if (landed > locks) {
+            if (scene.first() + landed == rewards.size()) {
+                int best = rewards.stream().mapToInt(card -> tier(card.rarity())).max().orElse(0);
+                celebrate(best, true);
+            } else {
+                manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.VAULT_EJECT_ITEM), 1.12f, 0.33f));
+            }
+            locks = landed;
+        }
+    }
+
+    private void celebrate(int rank, boolean animated) {
+        var manager = Minecraft.getInstance().getSoundManager();
+        manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.EXPERIENCE_ORB_PICKUP), 1.0f + rank * 0.07f, 0.54f));
+        if (animated) {
+            manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.VAULT_EJECT_ITEM), 0.82f, 0.46f));
+            if (rank >= 3) manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.AMETHYST_BLOCK_CHIME), 1.15f, 0.42f));
+            if (rank >= 4) manager.play(SimpleSoundInstance.forUI(Holder.direct(SoundEvents.FIREWORK_ROCKET_TWINKLE), 1.12f, 0.34f));
+        }
+        celebrated = true;
     }
 
     private static int tier(String rarity) {
