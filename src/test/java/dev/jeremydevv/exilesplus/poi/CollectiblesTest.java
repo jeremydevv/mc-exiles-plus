@@ -2,6 +2,7 @@ package dev.jeremydevv.exilesplus.poi;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -139,6 +140,45 @@ class CollectiblesTest {
         data.toggle(id); assertFalse(data.found(id));
         var reloaded = CollectibleFixtures.book(directory); reloaded.player(a); assertFalse(reloaded.found(id));
     }
+    @Test void retriesTransientReadFailureWithoutCreatingAnEmptyProfile() throws Exception {
+        var player = UUID.randomUUID();
+        var file = directory.resolve(player + ".json");
+        Files.createDirectory(file);
+        var data = new Collectibles(directory);
+        data.player(player);
+        assertTrue(data.problem());
+        Files.delete(file);
+        for (int tick = 0; tick < 100; tick++) data.player(player);
+        assertFalse(data.ready());
+        assertFalse(Files.exists(file));
+        var id = CollectibleKind.RED_FROG.id(4, 5, 6);
+        Files.writeString(file, "[\"" + id + "\"]");
+        for (int tick = 0; tick < 100; tick++) data.player(player);
+        assertTrue(data.ready());
+        assertFalse(data.problem());
+        assertTrue(data.found(id));
+    }
+
+    @Test void retryNeverCrossesAccountsOrOverwritesMalformedProgress() throws Exception {
+        var player = UUID.randomUUID();
+        var file = directory.resolve(player + ".json");
+        Files.createDirectory(file);
+        var data = new Collectibles(directory);
+        data.player(player);
+        var other = UUID.randomUUID();
+        data.player(other);
+        for (int tick = 0; tick < 200; tick++) data.player(other);
+        assertTrue(data.ready());
+        assertTrue(data.matches(other));
+        Files.delete(file);
+        Files.writeString(file, "not json");
+        data.player(player);
+        for (int tick = 0; tick < 200; tick++) data.player(player);
+        assertTrue(data.problem());
+        assertFalse(data.ready());
+        assertEquals("not json", Files.readString(file));
+    }
+
     @Test void malformedProgressIsNotOverwritten() throws Exception {
         var id = UUID.randomUUID(); var path = directory.resolve(id + ".json");
         java.nio.file.Files.writeString(path, "not json");

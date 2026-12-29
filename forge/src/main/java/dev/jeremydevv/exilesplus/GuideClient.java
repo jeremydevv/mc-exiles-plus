@@ -6,6 +6,7 @@ import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
 import dev.jeremydevv.exilesplus.guide.PoiGuide;
+import dev.jeremydevv.exilesplus.items.ItemGuideStyle;
 import dev.jeremydevv.exilesplus.opening.LootOpenings;
 import dev.jeremydevv.exilesplus.pickaxe.PickaxeCatalog;
 import net.minecraft.client.KeyMapping;
@@ -38,6 +39,8 @@ public final class GuideClient extends GuideRuntime {
                 (ResourceManagerReloadListener) manager -> PickaxeCatalog.release()));
         RegisterClientReloadListenersEvent.BUS.addListener(event -> event.registerReloadListener(
                 (ResourceManagerReloadListener) MapBrowser::reloadWarps));
+        RegisterClientReloadListenersEvent.BUS.addListener(event -> event.registerReloadListener(
+                (ResourceManagerReloadListener) ItemGuideStyle::reload));
         AddGuiOverlayLayersEvent.BUS.addListener(event -> event.getLayeredDraw().addBelow(
                 ForgeLayeredDraw.PRE_SLEEP_STACK, id("waypoints"), ForgeLayeredDraw.CROSSHAIR,
                 (graphics, delta) -> module.hud(graphics)));

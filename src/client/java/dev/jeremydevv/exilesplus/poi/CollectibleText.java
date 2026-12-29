@@ -76,8 +76,9 @@ public final class CollectibleText {
         for (var slot : slots) {
             var name = plain(slot.name).replace("collectables", "collectibles");
             var model = CollectibleKind.fromModel(slot.model);
-            if (model != null) models++;
-            var kind = model != null ? model : kindName(name);
+            var namedKind = kindName(name);
+            if (model != null && namedKind != null && model != namedKind) continue;
+            var kind = model != null ? model : namedKind;
             var region = kind == null ? regionName(name) : null;
             if (region == null && kind == null) continue;
             int total = kind != null ? kind.total : region.total;
@@ -86,6 +87,7 @@ public final class CollectibleText {
                 count = combine(count, ratio(normalized(line), total));
             }
             if (count == -1) continue;
+            if (model != null && count >= 0) models++;
             if (kind != null) kinds.merge(kind, count, CollectibleText::combine);
             else regions.merge(region, count, CollectibleText::combine);
         }

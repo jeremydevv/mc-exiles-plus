@@ -29,7 +29,7 @@ class AuctionSpreadTest {
         var item = new HoverEvent.ShowItem(new ItemStackTemplate(Items.DIAMOND));
         var slots = java.util.stream.IntStream.range(0, 5).mapToObj(i -> entry(title, revision + i, item)).toList();
         return new AuctionCanvas(List.of(entry("Browse", 1, null)), List.of(), slots,
-                List.of(entry("Next Page", 10, null), entry("Previous Page", 20, null)),
+                List.of(entry("Next Page", revision + 10, null), entry("Previous Page", revision + 20, null)),
                 Component.literal(page + "/5"), Component.empty(), Component.empty(), List.of(), Optional.empty());
     }
 
@@ -44,11 +44,14 @@ class AuctionSpreadTest {
         var preview = second.display().entries().get(4);
         assertNull(preview.click());
         second.select(preview, 820);
+        assertEquals("Page 2 → 1", second.loading().progress());
         assertTrue(second.resolveSelection().isEmpty());
         assertTrue(second.next(1600, false).isPresent());
         var fresh = page(1, 300, "Gem");
         AuctionSpread.attach(fresh, second, 1650);
+        assertEquals("Opening review…", second.loading().progress());
         assertEquals(fresh.entries().get(4).click(), second.resolveSelection().orElseThrow());
+        assertNull(second.loading());
         assertTrue(second.resolveSelection().isEmpty());
     }
 
@@ -108,6 +111,40 @@ class AuctionSpreadTest {
         assertTrue(spread.refresh(AuctionPageCache.TTL_MS));
         assertEquals("1 / 5", spread.label());
         assertTrue(spread.next(AuctionPageCache.TTL_MS, true).isEmpty());
+    }
+
+    @Test void takeoverCancelsPageSequenceAndDoesNotRepeatPrefetch() {
+        var first = page(1, 100, "Gem");
+        var spread = AuctionSpread.attach(first, null, 0);
+        assertTrue(spread.next(800, true).isPresent());
+        spread.select(first.entries().getFirst(), 805);
+        spread.stop();
+        assertTrue(spread.waiting());
+        AuctionSpread.attach(page(2, 200, "Ore"), spread, 810);
+        assertTrue(spread.resolveSelection().isEmpty());
+        assertTrue(spread.next(1600, true).isEmpty());
+        assertFalse(spread.turn(1, 1700));
+        assertTrue(spread.next(1800, false).isPresent());
+        spread.stop();
+        AuctionSpread.attach(page(3, 300, "Stone"), spread, 1900);
+        assertTrue(spread.next(3000, true).isEmpty());
+    }
+
+    @Test void unexpectedOrLatePageCannotResumeRemoteSelection() {
+        for (boolean timeout : List.of(false, true)) {
+            var first = page(1, 100, "Gem");
+            var spread = AuctionSpread.attach(first, null, 0);
+            spread.next(800, true);
+            AuctionSpread.attach(page(2, 200, "Ore"), spread, 810);
+            spread.select(spread.display().entries().getFirst(), 820);
+            assertTrue(spread.next(1600, false).isPresent());
+            assertNotNull(spread.loading());
+            var response = timeout ? page(1, 300, "Gem") : page(3, 300, "Stone");
+            var replacement = AuctionSpread.attach(response, spread, timeout ? 7600 : 1700);
+            assertNotSame(spread, replacement);
+            assertNull(replacement.loading());
+            assertTrue(replacement.resolveSelection().isEmpty());
+        }
     }
 
     @Test void stopsRequestsAfterTimeoutOrUnexpectedPage() {

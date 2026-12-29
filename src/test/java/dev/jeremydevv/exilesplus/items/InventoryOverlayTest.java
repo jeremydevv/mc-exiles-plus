@@ -10,6 +10,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
 import org.junit.jupiter.api.Test;
 
 import static com.mojang.blaze3d.platform.InputConstants.*;
@@ -21,6 +22,7 @@ class InventoryOverlayTest {
     private final ItemGridLayout grid = ItemGridLayout.inventory(428, 240, 126, 37, false, false);
     private final List<Selection> selected = new ArrayList<>();
     private final Font font = new Font(null) {
+        @Override public int width(FormattedText text) { return width(text.getString(Integer.MAX_VALUE)); }
         @Override public int width(String text) { return text.length() * 6; }
         @Override public String plainSubstrByWidth(String text, int n, boolean reverse) {
             return text.substring(0, Math.clamp(n / 6, 0, text.length()));
@@ -47,6 +49,36 @@ class InventoryOverlayTest {
 
     InventoryOverlayTest() {
         overlay.layout(grid);
+    }
+
+    @Test void tooltipFitsNarrowScreensAndShowsTheAvailableActions() {
+        var item = new ItemCatalog.Entry("sword", "Long Sword of the Mountain", "Weapon", "Rare",
+                "A long description with several lines of text and more details.", List.of(), List.of(),
+                List.of(new ItemCatalog.Recipe(1, List.of(), "Forge", "")), List.of("40 Strength"), List.of());
+        var lines = InventoryOverlay.tooltip(item, font, 112).stream().map(Component::getString).toList();
+        assertTrue(lines.stream().allMatch(line -> font.width(line) <= 84));
+        assertEquals("Long Sword of", lines.getFirst());
+        assertTrue(lines.contains("40 Strength"));
+        assertEquals(List.of("Left: Recipes", "Right: Info"), lines.subList(lines.size() - 2, lines.size()));
+
+        var ore = new ItemCatalog.Entry("ore", "Ore", "", "", "", List.of(), List.of("Beehive"),
+                List.of(), List.of(), List.of());
+        var oreLines = InventoryOverlay.tooltip(ore, font, 320).stream().map(Component::getString).toList();
+        assertEquals("Ore", oreLines.getFirst());
+        assertTrue(oreLines.get(1).contains("Beehive"));
+        assertEquals("Click for Info", oreLines.getLast());
+    }
+
+    @Test void shardBombTooltipKeepsStatsAndCollectorValueWithinTheLineBudget() {
+        var lines = InventoryOverlay.tooltip(ItemCatalog.find("bomb_shard_bomb"), font, 320)
+                .stream().map(Component::getString).toList();
+        assertTrue(lines.size() <= 9);
+        assertTrue(lines.stream().allMatch(line -> font.width(line) <= 180));
+        assertTrue(lines.contains("Uncommon"));
+        assertTrue(lines.stream().anyMatch(line -> line.contains("A–Z")));
+        assertTrue(lines.stream().anyMatch(line -> line.contains("4 Radius")));
+        assertTrue(lines.stream().anyMatch(line -> line.contains("3x Shard Find Chance")));
+        assertTrue(lines.get(lines.size() - 2).contains("2,500"));
     }
 
     private static MouseButtonEvent click(int x, int y, int button) {

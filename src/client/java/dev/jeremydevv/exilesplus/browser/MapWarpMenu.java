@@ -33,6 +33,7 @@ final class MapWarpMenu {
         if (screen != null && screen.getMenu() == menu) revision = -1;
     }
     private ClientLevel level;
+    private net.minecraft.client.player.LocalPlayer owner;
     private Vec3 origin;
     private AbstractContainerScreen<?> screen;
     private boolean namedMenu, confirmedPage, newVisit;
@@ -78,9 +79,12 @@ final class MapWarpMenu {
         refreshing = false;
         fullGrid = null;
         level = null;
+        owner = null;
         origin = null;
         screen = null;
         items = new ItemStack[0];
+        confirmedPage = false;
+        liveSlots = new Listings();
     }
 
     void tick(Minecraft client, GuideSession session) {
@@ -89,9 +93,10 @@ final class MapWarpMenu {
             if (level != null) clear();
             return;
         }
-        if (level != client.level) {
+        if (level != client.level || owner != player) {
             clear();
             level = client.level;
+            owner = player;
         }
         // Keep the quoted price visible while the map is open, even if the player is settling.
         // A warp click requests a fresh listing and checks the exact amount before spending.
@@ -100,7 +105,9 @@ final class MapWarpMenu {
             origin = null;
             confirmedPage = false;
         }
-        var current = client.gui.screen() instanceof AbstractContainerScreen<?> container ? container : null;
+        var current = client.gui.screen() instanceof AbstractContainerScreen<?> container
+                && container.getMenu() == player.containerMenu && container.getMenu() != player.inventoryMenu
+                ? container : null;
         if (current == null) {
             if (screen != null) items = new ItemStack[0];
             screen = null;
@@ -117,8 +124,11 @@ final class MapWarpMenu {
 
     boolean inspect(Minecraft client, AbstractContainerScreen<?> view) {
         if (client.player == null || client.level == null) return false;
-        if (level == null) level = client.level;
-        if (level != client.level) return false;
+        if (level == null) {
+            level = client.level;
+            owner = client.player;
+        }
+        if (level != client.level || owner != client.player) return false;
         if (client.player.containerMenu != view.getMenu()) return false;
         observe(client, view, false);
         return confirmedPage && screen == view && origin != null;
@@ -148,12 +158,19 @@ final class MapWarpMenu {
         for (var slot : menu.slots) {
             if (!Listings.serverSlot(slot.container, player.getInventory())) continue;
             var stack = slot.getItem();
-            if (items[slot.index] != stack) {
-                items[slot.index] = stack;
+            if (changed(items[slot.index], stack)) {
+                items[slot.index] = stack.copy();
                 changed = true;
             }
         }
         if (!changed && !force) return;
+        // Preserve other visited pages when turning a page, but retire stale prices
+        // when a listing disappears from the same page during an incremental update.
+        int controls = navigation(items);
+        if (changed && !opened && confirmedPage && liveSlots.navigation == controls && controls != 3) {
+            liveSlots.offers.keySet().forEach(offers::remove);
+            complete = false;
+        }
         if (changed) {
             changedAt = System.nanoTime();
             if ("mines".equals(glyphs.background(current.getTitle().getString()))) {
@@ -167,7 +184,9 @@ final class MapWarpMenu {
             confirmedPage = false;
             return;
         }
+        if (newVisit && namedMenu(current.getTitle().getString())) clearOffers();
         var page = new Listings();
+        page.navigation = controls;
         boolean verifiedRankEntry = false;
         liveSlots = page;
         confirmedPage = false;
@@ -215,6 +234,25 @@ final class MapWarpMenu {
         offers.putAll(page.offers);
     }
 
+    // Capture the server stack by value so in-place lore and count changes also
+    // invalidate a quote when the menu state ID has not advanced.
+    static boolean changed(ItemStack prior, ItemStack current) {
+        return prior == null || !ItemStack.matches(prior, current);
+    }
+
+    static int navigation(ItemStack[] items) {
+        int controls = 0;
+        for (var item : items) {
+            if (item == null || item.isEmpty()) continue;
+            String name = item.getHoverName().getString();
+            var lore = item.getOrDefault(DataComponents.LORE, net.minecraft.world.item.component.ItemLore.EMPTY);
+            var lines = lore.lines().stream().map(Component::getString).toList();
+            if (MapWarpPrices.navigation(name, lines, true)) controls |= 1;
+            if (MapWarpPrices.navigation(name, lines, false)) controls |= 2;
+        }
+        return controls;
+    }
+
     static int occupiedRanks(ItemStack[] items) {
         if (items.length < 35) return -1;
         ItemStack border = items[0];
@@ -253,6 +291,7 @@ final class MapWarpMenu {
         private final Map<String, Integer> slots = new HashMap<>();
 
         private boolean incomplete;
+        private int navigation;
 
         boolean complete(boolean first, int previous) {
             if (incomplete || offers.isEmpty() || (first ? previous != -1 : previous < 0)) return false;
@@ -326,7 +365,7 @@ final class MapWarpMenu {
         int result = -1;
         for (var slot : view.getMenu().slots) {
             var stack = slot.getItem();
-            if (items[slot.index] != stack || stack.isEmpty()) continue;
+            if (changed(items[slot.index], stack) || stack.isEmpty()) continue;
             var lore = stack.get(DataComponents.LORE);
             if (!MapWarpPrices.navigation(stack.getHoverName().getString(),
                     lore == null ? java.util.List.of() : lore.lines().stream().map(Component::getString).toList(), next)) continue;

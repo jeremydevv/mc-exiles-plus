@@ -45,6 +45,27 @@ class CollectibleTextTest {
                 new SlotText("???", "nexo:clickable_birb", List.of("10/15")))).kinds());
     }
 
+    @Test void glyphMenusNeedCorroborationAndNamedUnrelatedMenusStayExcluded() {
+        var slots = List.of(new SlotText("Wardenfall", null, List.of("9/30 progress")),
+                new SlotText("Amethyst Forest", null, List.of("4/75 progress")));
+        for (var title : List.of("\uE110\uA751", "\uE110\uA752")) {
+            assertTrue(possibleMenu(title));
+            assertEquals(Map.of(Region.SPAWN, 9, Region.FOREST, 4), menu(title, slots).regions());
+            assertTrue(menu(title, slots.subList(0, 1)).empty());
+        }
+        assertFalse(possibleMenu("Auction House"));
+        assertTrue(menu("Auction House", slots).empty());
+    }
+
+    @Test void ignoresConflictingModelsAndUnrelatedGlyphMenuDecorations() {
+        var birb = new SlotText("Red Frog", "nexo:clickable_birb", List.of("15/15"));
+        assertTrue(menu("Collectibles", List.of(birb)).empty());
+        var spawn = new SlotText("Spawn", null, List.of("30/30"));
+        var decoration = new SlotText("???", "nexo:clickable_birb", List.of());
+        assertTrue(menu("", List.of(spawn, decoration)).empty());
+        assertTrue(menu("", List.of(spawn, birb)).empty());
+    }
+
     @Test void rejectsUnrelatedAmbiguousAndImpossibleRows() {
         assertTrue(menu("Auction", List.of(new SlotText("Spawn", null, List.of("30/30")))).empty());
         for (var line : List.of("30/75", "31/30", "130/30", "-1/30", "0.5/30", "1/30 or 30/30", "3000/30")) {
