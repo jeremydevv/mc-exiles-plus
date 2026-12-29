@@ -46,4 +46,6 @@ The Forge workflow starts isolated clients for both supported Minecraft versions
 
 For a player-facing PR, add one sentence to `releases/changes/<issue>.<kind>.md`. Choose `patch` for a compatible fix, `minor` for a compatible feature or deprecation, and `major` for a breaking public change. We use those same categories during 0.x development. Documentation and CI-only changes can omit a note.
 
+For a reviewed patch-only release that skips version numbers, add the exact stable version on one line in `releases/next-patch` after the change notes land. It must advance the patch within the current major and minor series. The prepared PR consumes the file and the version check reads the target from dev.
+
 After a merge to dev, the **Release version** workflow calculates one stable version using the highest pending change, resets lower components, and prepares both loaders’ release notes on a release branch. Open the native PR from the workflow summary. Review the newest candidate if more changes land before merging. GitHub tests the version and notes on the PR. The owner then promotes dev to main through the usual release review. A version preparation alone does not publish either JAR.

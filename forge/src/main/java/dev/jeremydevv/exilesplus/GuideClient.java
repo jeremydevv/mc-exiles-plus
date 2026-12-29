@@ -1,6 +1,7 @@
 package dev.jeremydevv.exilesplus;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.jeremydevv.exilesplus.browser.MapBrowser;
 import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ReceivedChat;
@@ -35,6 +36,8 @@ public final class GuideClient extends GuideRuntime {
                 InputConstants.KEY_M, KeyMapping.Category.register(id("general")))));
         RegisterClientReloadListenersEvent.BUS.addListener(event -> event.registerReloadListener(
                 (ResourceManagerReloadListener) manager -> PickaxeCatalog.release()));
+        RegisterClientReloadListenersEvent.BUS.addListener(event -> event.registerReloadListener(
+                (ResourceManagerReloadListener) MapBrowser::reloadWarps));
         AddGuiOverlayLayersEvent.BUS.addListener(event -> event.getLayeredDraw().addBelow(
                 ForgeLayeredDraw.PRE_SLEEP_STACK, id("waypoints"), ForgeLayeredDraw.CROSSHAIR,
                 (graphics, delta) -> module.hud(graphics)));
@@ -54,6 +57,7 @@ public final class GuideClient extends GuideRuntime {
         });
         ClientPlayerNetworkEvent.LoggingOut.BUS.addListener(event -> {
             openings.disconnected(Minecraft.getInstance());
+            session.shards().reset();
             BlockedAdChat.clear();
         });
         GameShuttingDownEvent.BUS.addListener(event -> session.close());
@@ -73,6 +77,11 @@ public final class GuideClient extends GuideRuntime {
         PlayerInteractEvent.EntityInteractSpecific.BUS.addListener(event -> {
             session.observer().interact(event.getEntity(), event.getLevel(), event.getTarget().position());
         });
+        ClientChatEvent.BUS.addListener(event -> {
+            String message = event.getMessage().stripLeading();
+            if (message.startsWith("/")) session.manualCommand(message.substring(1));
+            return false;
+        });
         ClientChatReceivedEvent.BUS.addListener(event -> {
             var settings = session.chatPreferences().get();
             if (!onMineBounds() || !settings.filtering()) return false;
@@ -87,6 +96,7 @@ public final class GuideClient extends GuideRuntime {
         openings.message(message, overlay);
         session.observer().message(message, overlay);
         observeMineNotice(message, overlay);
+        if (session.hideBalance(message, overlay)) return true;
         var settings = session.chatPreferences().get();
         return !overlay && onMineBounds() && settings.filtering()
                 && !allowChat(ChatLine.fromGame(message.getString()), message, settings);

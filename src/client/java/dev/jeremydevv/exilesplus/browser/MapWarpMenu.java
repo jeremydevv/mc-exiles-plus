@@ -20,20 +20,63 @@ import net.minecraft.world.phys.Vec3;
 final class MapWarpMenu {
     private static final Identifier RANK_FONT = Identifier.fromNamespaceAndPath("minebounds", "letter_rank");
     private static final Identifier GLYPH_FONT = Identifier.fromNamespaceAndPath("nexo", "glyphs");
-    private final Map<String, OptionalLong> prices = new HashMap<>();
+    private static final Identifier GLYPH_TABLE = Identifier.fromNamespaceAndPath("nexo", "font/glyphs.json");
+    private MapWarpPrices.Glyphs glyphs = MapWarpPrices.Glyphs.EMPTY;
+    private final Map<String, MapWarp.Offer> offers = new HashMap<>();
+    private boolean complete;
+    private net.minecraft.world.inventory.AbstractContainerMenu fullGrid;
+    private java.util.Set<String> blankMines = java.util.Set.of();
+
+    void contents(net.minecraft.world.inventory.AbstractContainerMenu menu, int size) {
+        fullGrid = menu instanceof net.minecraft.world.inventory.ChestMenu && size == 81 && menu.slots.size() == size
+                ? menu : null;
+        if (screen != null && screen.getMenu() == menu) revision = -1;
+    }
     private ClientLevel level;
     private Vec3 origin;
     private AbstractContainerScreen<?> screen;
     private boolean namedMenu, confirmedPage, newVisit;
     private boolean refreshing;
     private int revision = -1;
+    private long changedAt;
     private ItemStack[] items = new ItemStack[0];
 
-    OptionalLong price(String key) { return prices.getOrDefault(key, OptionalLong.empty()); }
+    MapWarp.Offer offer(String key) {
+        var offer = offers.get(key);
+        if (offer != null) return offer;
+        var status = blankMines.contains(key) && settled(System.nanoTime()) ? MapWarp.Status.LOCKED
+                : complete ? MapWarp.Status.NOT_LISTED : MapWarp.Status.UNKNOWN;
+        return new MapWarp.Offer(OptionalLong.empty(), key, status);
+    }
+
+    void completeVisit() { complete = true; }
+
+    void loadGlyphs(net.minecraft.server.packs.resources.ResourceManager resources) {
+        var next = MapWarpPrices.Glyphs.EMPTY;
+        for (var resource : resources.getResourceStack(GLYPH_TABLE)) {
+            try (var reader = resource.openAsReader()) {
+                next = next.overlay(MapWarpPrices.Glyphs.read(reader));
+            } catch (java.io.IOException | RuntimeException ignored) {
+                // Without a readable table only explicit text labels can identify a mine.
+                next = MapWarpPrices.Glyphs.EMPTY;
+            }
+        }
+        if (!next.equals(glyphs)) clear();
+        glyphs = next;
+    }
+
+    boolean namedMenu(String title) { return glyphs.namedMenu(title); }
+
+    private void clearOffers() {
+        offers.clear();
+        blankMines = java.util.Set.of();
+        complete = false;
+    }
 
     void clear() {
-        prices.clear();
+        clearOffers();
         refreshing = false;
+        fullGrid = null;
         level = null;
         origin = null;
         screen = null;
@@ -53,7 +96,7 @@ final class MapWarpMenu {
         // Keep the quoted price visible while the map is open, even if the player is settling.
         // A warp click requests a fresh listing and checks the exact amount before spending.
         if (!(client.gui.screen() instanceof WikiScreen) && origin != null && !origin.equals(player.position())) {
-            prices.clear();
+            clearOffers();
             origin = null;
             confirmedPage = false;
         }
@@ -84,7 +127,7 @@ final class MapWarpMenu {
     private void observe(Minecraft client, AbstractContainerScreen<?> current, boolean force) {
         var player = client.player;
         if (!refreshing && origin != null && !origin.equals(player.position())) {
-            prices.clear();
+            clearOffers();
             origin = null;
             confirmedPage = false;
         }
@@ -93,7 +136,7 @@ final class MapWarpMenu {
             newVisit = !refreshing && (screen == null || !confirmedPage);
             confirmedPage = false;
             screen = current;
-            namedMenu = MapWarpPrices.menu(current.getTitle().getString());
+            namedMenu = glyphs.menu(current.getTitle().getString());
             if (origin == null) origin = player.position();
             revision = -1;
             items = new ItemStack[current.getMenu().slots.size()];
@@ -111,6 +154,14 @@ final class MapWarpMenu {
             }
         }
         if (!changed && !force) return;
+        if (changed) {
+            changedAt = System.nanoTime();
+            if ("mines".equals(glyphs.background(current.getTitle().getString()))) {
+                blankMines = java.util.Set.of();
+                offers.keySet().removeIf(key -> key.length() == 1);
+                complete = false;
+            }
+        }
         revision = menu.getStateId();
         if (!namedMenu && !hasRankIcon()) {
             confirmedPage = false;
@@ -124,50 +175,135 @@ final class MapWarpMenu {
             var stack = items[index];
             if (stack == null || stack.isEmpty()) continue;
             var lore = stack.get(DataComponents.LORE);
-            if (lore == null) continue;
+            if (lore == null) {
+                var name = stack.getHoverName();
+                if (rankLetter(name) != null || MapWarpPrices.key(name.getString(), java.util.List.of(), glyphs) != null)
+                    page.incomplete = true;
+                continue;
+            }
             var name = stack.getHoverName();
             var rank = rankLetter(name);
             var lines = lore.lines().stream().map(MapWarpMenu::currentText).toList();
-            var key = MapWarpPrices.key(name.getString(), lines);
+            var key = MapWarpPrices.key(name.getString(), lines, glyphs);
             if (rank != null) {
-                if (key != null && !rank.equals(key)) continue;
-                key = MapWarpPrices.key(rank + " Mine", lines);
+                if (key != null && !rank.equals(key)) {
+                    page.incomplete = true;
+                    continue;
+                }
+                key = MapWarpPrices.key(rank + " Mine", lines, glyphs);
             }
-            if (key == null) continue;
+            if (key == null) {
+                if (rank != null || MapWarpPrices.listedPrice(lines).isPresent()
+                        || MapWarpPrices.blocked(lines) != MapWarp.Status.UNKNOWN) page.incomplete = true;
+                continue;
+            }
             var price = MapWarpPrices.listedPrice(key, lines);
             if (rank != null && price.isPresent()) verifiedRankEntry = true;
             // Two different listings for the same destination cannot establish an exact price.
-            page.add(index, key, price);
+            page.add(index, key, price, MapWarpPrices.blocked(lines));
         }
         if (!confirmedPage) {
             if (!namedMenu && !verifiedRankEntry) return;
-            if (page.prices.values().stream().noneMatch(OptionalLong::isPresent)) return;
+            if (page.offers.values().stream().noneMatch(offer -> offer.status() != MapWarp.Status.UNKNOWN)) return;
             confirmedPage = true;
-            if (newVisit) prices.clear();
+            if (newVisit) clearOffers();
             newVisit = false;
         }
-        prices.putAll(page.prices);
+        if ("mines".equals(glyphs.background(current.getTitle().getString()))) {
+            blankMines = page.lockedMines(menu == fullGrid && items.length == 81, occupiedRanks(items));
+        }
+        offers.putAll(page.offers);
     }
 
-    java.util.Set<String> pageKeys() { return java.util.Set.copyOf(liveSlots.prices.keySet()); }
+    static int occupiedRanks(ItemStack[] items) {
+        if (items.length < 35) return -1;
+        ItemStack border = items[0];
+        int occupied = 0;
+        for (int i = 0; i < 26; i++) {
+            var stack = items[9 + i];
+            if (stack == null) return -1;
+            if (!stack.isEmpty() && !blankCell(stack, border)) occupied |= 1 << i;
+        }
+        return occupied;
+    }
+
+    private static boolean blankCell(ItemStack stack, ItemStack border) {
+        // The server fills unused cells with the same invisible paper as the menu border.
+        if (border == null || !stack.is(net.minecraft.world.item.Items.PAPER)
+                || stack.getCount() != 1 || border.getCount() != 1
+                || !ItemStack.isSameItemSameComponents(stack, border)
+                || !stack.getHoverName().getString().isBlank()) return false;
+        var lore = stack.get(DataComponents.LORE);
+        var model = stack.get(DataComponents.CUSTOM_MODEL_DATA);
+        return (lore == null || lore.lines().isEmpty()) && model != null
+                && model.floats().equals(java.util.List.of(1011f));
+    }
+
+    boolean settled(long now) {
+        // A chest can receive the first listing and the remaining slots in separate packets.
+        return confirmedPage && now - changedAt >= 150_000_000L;
+    }
+
+    java.util.Set<String> pageKeys() { return java.util.Set.copyOf(liveSlots.offers.keySet()); }
 
     private Listings liveSlots = new Listings();
 
     static final class Listings {
-        private final Map<String, OptionalLong> prices = new HashMap<>();
+        private final Map<String, MapWarp.Offer> offers = new HashMap<>();
         private final Map<String, Integer> slots = new HashMap<>();
+
+        private boolean incomplete;
+
+        boolean complete(boolean first, int previous) {
+            if (incomplete || offers.isEmpty() || (first ? previous != -1 : previous < 0)) return false;
+            return offers.values().stream().noneMatch(offer -> offer.status() == MapWarp.Status.UNKNOWN);
+        }
+
+        // The mine background reserves slots 9–34 for A–Z. Only a complete
+        // server snapshot with every occupied cell accounted for can prove a gap.
+        java.util.Set<String> lockedMines(boolean full, int occupied) {
+            if (!full || incomplete || occupied == 0) return java.util.Set.of();
+            int matched = 0;
+            for (var entry : offers.entrySet()) {
+                String key = entry.getKey();
+                if (key.length() != 1) {
+                    if (!key.equals("spawn") || slots.get(key) != 4) return java.util.Set.of();
+                    continue;
+                }
+                int index = key.charAt(0) - 'a';
+                if (index < 0 || index >= 26 || slots.get(key) != 9 + index
+                        || entry.getValue().status() == MapWarp.Status.UNKNOWN) return java.util.Set.of();
+                matched |= 1 << index;
+            }
+            if (occupied != matched) return java.util.Set.of();
+            var missing = new java.util.HashSet<String>();
+            for (int i = 0; i < 26; i++)
+                if ((matched & (1 << i)) == 0) missing.add(String.valueOf((char) ('a' + i)));
+            return java.util.Set.copyOf(missing);
+        }
 
         static boolean serverSlot(Object container, Object inventory) {
             return container != inventory;
         }
 
         void add(int index, String key, OptionalLong price) {
-            prices.merge(key, price, (a, b) -> OptionalLong.empty());
+            add(index, key, price, MapWarp.Status.UNKNOWN);
+        }
+
+        void add(int index, String key, OptionalLong price, MapWarp.Status blocked) {
+            var offer = price.isPresent() && blocked == MapWarp.Status.UNKNOWN
+                    ? new MapWarp.Offer(price, key) : new MapWarp.Offer(OptionalLong.empty(), key, blocked);
+            offers.merge(key, offer, (a, b) -> new MapWarp.Offer(OptionalLong.empty(), key));
             slots.put(key, index);
         }
 
+        MapWarp.Offer offer(String key) {
+            return offers.getOrDefault(key, new MapWarp.Offer(OptionalLong.empty(), key));
+        }
+
         int exact(String key, long expected) {
-            return expected >= 0 && prices.getOrDefault(key, OptionalLong.empty()).orElse(-1) == expected
+            var offer = offers.get(key);
+            return expected >= 0 && offer != null && offer.direct() && offer.gems().getAsLong() == expected
                     ? slots.get(key) : -1;
         }
     }
@@ -180,6 +316,11 @@ final class MapWarpMenu {
         return confirmedPage ? liveSlots.exact(key, expected) : -1;
     }
 
+    boolean completePage(AbstractContainerScreen<?> view, boolean first) {
+        return confirmedPage && namedMenu(view.getTitle().getString())
+                && liveSlots.complete(first, page(view, false));
+    }
+
     int page(AbstractContainerScreen<?> view, boolean next) {
         if (view != screen || !confirmedPage) return -1;
         int result = -1;
@@ -189,7 +330,7 @@ final class MapWarpMenu {
             var lore = stack.get(DataComponents.LORE);
             if (!MapWarpPrices.navigation(stack.getHoverName().getString(),
                     lore == null ? java.util.List.of() : lore.lines().stream().map(Component::getString).toList(), next)) continue;
-            if (result != -1) return -1;
+            if (result != -1) return -2;
             result = slot.index;
         }
         return result;
@@ -205,11 +346,11 @@ final class MapWarpMenu {
         return false;
     }
 
-    private static String rankLetter(Component name) {
+    private String rankLetter(Component name) {
         return name.visit((style, text) -> {
             if (style.getFont() instanceof FontDescription.Resource font) {
                 if (font.id().equals(GLYPH_FONT) && text.length() == 1)
-                    return Optional.ofNullable(MapWarpPrices.glyphRank(text.charAt(0)));
+                    return Optional.ofNullable(glyphs.rank(text.charAt(0)));
                 if (!font.id().equals(RANK_FONT)) return Optional.empty();
                 String rank = text.strip().toLowerCase(java.util.Locale.ROOT);
                 if (rank.length() == 1 && rank.charAt(0) >= 'a' && rank.charAt(0) <= 'z') return Optional.of(rank);

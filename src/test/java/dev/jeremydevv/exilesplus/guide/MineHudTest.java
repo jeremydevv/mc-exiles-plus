@@ -71,7 +71,7 @@ class MineHudTest {
         assertEquals("700 (x1)", PickaxeHud.price(new Upgrade(700, Status.AVAILABLE, 1, 700, 0), false).total());
         assertEquals("0 (x0)", PickaxeHud.price(new Upgrade(700, Status.UNAVAILABLE, 0, 0, 200), false).total());
         assertEquals("Insufficient", PickaxeHud.price(new Upgrade(700, Status.UNAVAILABLE, 0, 0, -1), false).detail());
-        assertEquals("Affordability unknown", PickaxeHud.price(new Upgrade(700, Status.UNKNOWN, -1, -1, -1), false).detail());
+        assertEquals("Shard balance unavailable", PickaxeHud.price(new Upgrade(700, Status.UNKNOWN, -1, -1, -1), false).detail());
         assertEquals("Price unavailable", PickaxeHud.price(new Upgrade(-1, Status.UNKNOWN, -1, -1, -1), false).detail());
         assertEquals("Max", PickaxeHud.price(new Upgrade(0, Status.MAX, 0, 0, 0), false).next());
     }

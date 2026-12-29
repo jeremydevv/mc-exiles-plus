@@ -11,6 +11,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,8 +57,8 @@ public final class Collectibles {
         }
     }
     private record Save(int version, List<String> found, List<Discovery> discoveries,
-                        Map<Region, Integer> regions, Map<CollectibleKind, Integer> kinds) {
-        static Save legacy(List<String> ids) { return new Save(1, ids, List.of(), Map.of(), Map.of()); }
+                        Map<Region, Integer> regions, Map<CollectibleKind, Integer> kinds, List<String> unverified) {
+        static Save legacy(List<String> ids) { return new Save(1, ids, List.of(), Map.of(), Map.of(), List.of()); }
     }
 
     private final List<Entry> catalog;
@@ -65,6 +66,8 @@ public final class Collectibles {
     private final Executor worker;
     private final Map<String, Entry> byId = new HashMap<>();
     private final Set<String> found = new TreeSet<>();
+    // Old snapshots mixed direct confirmations with marks inferred from complete totals.
+    private final Set<String> unverified = new TreeSet<>();
     private final List<Discovery> discoveries = new ArrayList<>();
     private final Map<Region, Integer> regionCounts = new EnumMap<>(Region.class);
     private final Map<CollectibleKind, Integer> kindCounts = new EnumMap<>(CollectibleKind.class);
@@ -111,7 +114,10 @@ public final class Collectibles {
     public Entry entry(String id) { return byId.get(id); }
     public boolean ready() { return ready && !problem; }
     public boolean problem() { return problem; }
-    public boolean found(String id) { return id != null && found.contains(id); }
+    public boolean found(String id) {
+        var entry = id == null ? null : byId.get(id);
+        return id != null && (found.contains(id) || entry != null && complete(entry.kind()));
+    }
     public long revision() { return revision; }
     public WikiPoi point(String id) {
         var entry = id == null ? null : byId.get(id);
@@ -121,6 +127,7 @@ public final class Collectibles {
 
     private void clear() {
         found.clear();
+        unverified.clear();
         discoveries.clear();
         regionCounts.clear();
         kindCounts.clear();
@@ -158,7 +165,12 @@ public final class Collectibles {
             }
             saved.regions.forEach((r, count) -> regionCounts.put(r, checked(count, r.total)));
             saved.kinds.forEach((k, count) -> kindCounts.put(k, checked(count, k.total)));
-            fillCompleteSets();
+            if (saved.unverified == null) unverified.addAll(found);
+            else {
+                if (!found.containsAll(saved.unverified)) throw new IllegalArgumentException("Invalid legacy marks");
+                unverified.addAll(saved.unverified);
+            }
+            reconcile(Set.copyOf(regionCounts.keySet()), Set.copyOf(kindCounts.keySet()));
             ready = true;
             revision++;
         } catch (RuntimeException invalid) {
@@ -219,7 +231,7 @@ public final class Collectibles {
         revision++;
         UUID owner = player;
         var state = new Save(1, List.copyOf(found), List.copyOf(discoveries),
-                Map.copyOf(regionCounts), Map.copyOf(kindCounts));
+                Map.copyOf(regionCounts), Map.copyOf(kindCounts), List.copyOf(unverified));
         worker.execute(() -> {
             try {
                 LocalFiles.replace(directory.resolve(owner + ".json"), JSON.toJson(state) + "\n");
@@ -257,30 +269,45 @@ public final class Collectibles {
         }
         if (known >= d.kind.total) return null;
         var entry = add(d);
-        if (complete(d.kind)) found.add(entry.id());
         save();
         return entry;
     }
 
     public void toggle(String id) {
         if (!ready() || !byId.containsKey(id)) return;
-        if (!found.remove(id)) found.add(id);
+        unverified.remove(id);
+        if (!found(id)) found.add(id);
         else {
+            found.remove(id);
             var kind = byId.get(id).kind();
-            // A manual correction must also lift any earlier full-set inference.
-            kindCounts.replace(kind, kind.total, kind.total - 1);
-            regionCounts.replace(kind.region, kind.region.total, kind.region.total - 1);
+            // Preserve the other inferred pins until a lower server count contradicts them.
+            if (complete(kind)) {
+                boolean wholeRegion = regionCounts.getOrDefault(kind.region, 0) == kind.region.total;
+                for (var sibling : entries) {
+                    if (sibling.id().equals(id)) continue;
+                    if (sibling.kind != kind && !(wholeRegion && sibling.kind.region == kind.region)) continue;
+                    if (found.add(sibling.id())) unverified.add(sibling.id());
+                }
+                kindCounts.put(kind, kind.total - 1);
+                if (wholeRegion) regionCounts.put(kind.region, kind.region.total - 1);
+            }
         }
         save();
     }
 
     public boolean confirm(String id, boolean newlyCollected) {
-        if (!ready() || !byId.containsKey(id) || !found.add(id)) return false;
+        if (!ready() || !byId.containsKey(id)) return false;
+        boolean already = found(id);
+        if (found.contains(id) && !unverified.remove(id)) return false;
+        found.add(id);
+        if (already) {
+            save();
+            return false;
+        }
         if (newlyCollected) {
             var kind = byId.get(id).kind();
             kindCounts.computeIfPresent(kind, (key, count) -> Math.min(key.total, count + 1));
             regionCounts.computeIfPresent(kind.region, (key, count) -> Math.min(key.total, count + 1));
-            if (complete(kind)) fillCompleteSets();
         }
         save();
         return true;
@@ -291,29 +318,72 @@ public final class Collectibles {
                 || kindCounts.getOrDefault(kind, 0) == kind.total;
     }
 
-    private boolean fillCompleteSets() {
-        int before = found.size();
-        for (var entry : entries) if (complete(entry.kind())) found.add(entry.id());
-        return before != found.size();
+    // A smaller server count disproves a previous full-set inference. Never choose
+    // arbitrary survivors from a legacy group whose individual provenance is unknown.
+    private boolean reconcile(Set<Region> regions, Set<CollectibleKind> kinds) {
+        boolean changed = false;
+        for (var region : regions) {
+            int count = regionCounts.get(region);
+            int subtotal = 0;
+            for (var kind : CollectibleKind.values()) {
+                if (kind.region == region) subtotal += kindCounts.getOrDefault(kind, 0);
+            }
+            if (count == region.total || subtotal > count) {
+                changed |= kindCounts.keySet().removeIf(kind -> kind.region == region && !kinds.contains(kind));
+            }
+            changed |= discardContradictedMarks(region, null, count);
+        }
+        for (var kind : kinds) {
+            var count = kindCounts.get(kind);
+            if (count == null) continue;
+            // The region and type pages report separate totals. Only lower a region
+            // when its complete-set inference or preserved inferred pins were disproved.
+            boolean revoked = discardContradictedMarks(kind.region, kind, count);
+            changed |= revoked;
+            int parent = regionCounts.getOrDefault(kind.region, 0);
+            int maximum = kind.region.total - kind.total + count;
+            if (parent > maximum && (parent == kind.region.total || revoked)) {
+                regionCounts.remove(kind.region);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private boolean discardContradictedMarks(Region region, CollectibleKind kind, int count) {
+        var candidates = new ArrayList<String>();
+        int marked = 0;
+        for (var entry : entries) {
+            if (entry.kind.region != region || kind != null && entry.kind != kind || !found.contains(entry.id())) continue;
+            marked++;
+            if (unverified.contains(entry.id())) candidates.add(entry.id());
+        }
+        if (marked <= count || candidates.isEmpty()) return false;
+        unverified.removeAll(candidates);
+        return found.removeAll(candidates);
     }
 
     /** Only a complete set identifies its members. A partial menu count never picks individual pins. */
     public boolean importCounts(Map<Region, Integer> regions, Map<CollectibleKind, Integer> kinds) {
         if (!ready()) return false;
         boolean changed = false;
+        var updatedRegions = EnumSet.noneOf(Region.class);
+        var updatedKinds = EnumSet.noneOf(CollectibleKind.class);
         for (var item : regions.entrySet()) {
             var region = item.getKey();
             int count = item.getValue();
-            if (region != Region.ALL && count >= 0 && count <= region.total
-                    && !Objects.equals(regionCounts.put(region, count), count)) changed = true;
+            if (region == Region.ALL || count < 0 || count > region.total) continue;
+            updatedRegions.add(region);
+            if (!Objects.equals(regionCounts.put(region, count), count)) changed = true;
         }
         for (var item : kinds.entrySet()) {
             var kind = item.getKey();
             int count = item.getValue();
-            if (count >= 0 && count <= kind.total
-                    && !Objects.equals(kindCounts.put(kind, count), count)) changed = true;
+            if (count < 0 || count > kind.total) continue;
+            updatedKinds.add(kind);
+            if (!Objects.equals(kindCounts.put(kind, count), count)) changed = true;
         }
-        changed |= fillCompleteSets();
+        changed |= reconcile(updatedRegions, updatedKinds);
         if (changed) save();
         return changed;
     }

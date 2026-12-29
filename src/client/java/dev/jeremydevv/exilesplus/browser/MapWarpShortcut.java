@@ -10,16 +10,31 @@ import java.util.concurrent.FutureTask;
 /** A route preview owns its offer. Price and position are checked again before any warp. */
 final class MapWarpShortcut {
     record Candidate(WikiPoi mine, MapWarp.Offer offer) { }
-    record Suggestion(Candidate candidate, int walkingBlocks) { }
+    record Suggestion(WikiPoi goal, MapWarp.Offer target, Candidate candidate, int walkingBlocks) {
+        boolean nearby() { return !goal.equals(candidate.mine); }
+
+        boolean valid(WikiPoi selected, WikiPoi arrival, MapWarp.Offer actual) {
+            return goal.equals(selected) && candidate.mine.equals(arrival)
+                    && candidate.offer.direct() && candidate.offer.equals(actual)
+                    && permits(goal, target, arrival);
+        }
+    }
+
+    private static boolean permits(WikiPoi goal, MapWarp.Offer target, WikiPoi arrival) {
+        if (MapWarp.permits(goal, arrival)) return true;
+        return target != null && target.status() == MapWarp.Status.LOCKED
+                && target.key().equals(MapWarp.key(goal)) && target.key().length() == 1
+                && "mines".equals(arrival.layer()) && MapWarp.key(arrival) != null;
+    }
 
     private final FutureTask<Suggestion> search;
     private long pressed;
-    private boolean consumed;
+    private boolean consumed, confirmingNearby;
 
     MapWarpShortcut(MapGround ground, PoiCatalog catalog, WikiPoi goal, double x, double z) {
         // Prices belong to the client thread. Only the immutable offers and terrain reach the worker.
         var offers = catalog.points().stream().filter(p -> MapWarp.key(p) != null)
-                .map(p -> new Candidate(p, MapWarp.offer(p))).filter(c -> c.offer.direct()).toList();
+                .map(p -> new Candidate(p, MapWarp.offer(p))).toList();
         search = new FutureTask<>(() -> choose(ground, offers, goal, x, z));
         Thread.ofVirtual().name("Exiles+ warp approach").start(search);
     }
@@ -27,7 +42,9 @@ final class MapWarpShortcut {
     static Suggestion choose(MapGround map, List<Candidate> offers, WikiPoi goal, double x, double z) {
         double walk = Math.hypot(x - goal.x(), z - goal.z());
         if (walk < 96) return null;
-        var ordered = offers.stream().filter(c -> c.offer.direct())
+        var target = offers.stream().filter(c -> c.mine.equals(goal)).map(Candidate::offer)
+                .findFirst().orElse(null);
+        var ordered = offers.stream().filter(c -> c.offer.direct() && permits(goal, target, c.mine))
                 .sorted(Comparator.comparingDouble(c -> c.mine.distanceSquared(goal.x(), goal.y(), goal.z())))
                 .toList();
         Suggestion best = null;
@@ -55,7 +72,7 @@ final class MapWarpShortcut {
             if (distance + 64 > walk) continue;
             if (best == null || distance < best.walkingBlocks || distance == best.walkingBlocks
                     && candidate.offer.gems().getAsLong() < best.candidate.offer.gems().getAsLong())
-                best = new Suggestion(candidate, distance);
+                best = new Suggestion(goal, target, candidate, distance);
         }
         return best;
     }
@@ -69,7 +86,16 @@ final class MapWarpShortcut {
         return search.state() == java.util.concurrent.Future.State.SUCCESS ? search.resultNow() : null;
     }
     void cancel() { search.cancel(true); release(); }
-    void press(long now) { if (!consumed && pressed == 0) pressed = now; }
+    boolean confirmingNearby() { return confirmingNearby; }
+    void reviewNearby() { confirmingNearby = true; }
+    void press(long now, boolean nearby) {
+        if (consumed || pressed != 0) return;
+        if (nearby && !confirmingNearby) {
+            reviewNearby();
+            return;
+        }
+        pressed = now;
+    }
     void release() { pressed = 0; }
     boolean holding() { return pressed != 0; }
     boolean confirm(long now) {
