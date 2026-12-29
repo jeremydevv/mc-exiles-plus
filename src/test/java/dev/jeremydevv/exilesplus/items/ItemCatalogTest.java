@@ -98,6 +98,21 @@ class ItemCatalogTest {
         assertTrue(ItemCatalog.find("bomb_stock_bomb").recipes().isEmpty());
     }
 
+    @Test void providesOfflineNpcAndMobOverviews() {
+        String boomer = "/wiki/npcs/boomer";
+        assertEquals("Boomer", ItemCatalog.topicName(boomer));
+        assertEquals("MineBombs · Wardenfall", ItemCatalog.topicSubtitle(boomer));
+        assertTrue(ItemCatalog.topicIntro(boomer).getFirst().text().startsWith("Boomer builds mine bombs."));
+        assertEquals(List.of("Wardenfall · -42, 118, 333"), ItemCatalog.topicFacts(boomer));
+
+        String witch = "/wiki/mobs/witch";
+        assertTrue(ItemCatalog.topicIntro(witch).getFirst().text().startsWith("A witch that throws potions."));
+        assertEquals(List.of("Wetlands", "Level 73", "68 Health", "680 XP", "Aggressive"),
+                ItemCatalog.topicFacts(witch));
+        assertTrue(ItemCatalog.topicIntro("/wiki/mine-bombs").isEmpty());
+        assertTrue(ItemCatalog.topicFacts("/wiki/mine-bombs").isEmpty());
+    }
+
     @Test void linksAcquisitionSourcesAndRestrictsWikiPaths() {
         assertEquals("/wiki/npcs/ruth", ItemCatalog.find("snap_trap").otherSources().getFirst().path());
         assertEquals("/wiki/mobs/kobold_grunt", ItemCatalog.find("adventurer_bow").otherSources().getFirst().path());

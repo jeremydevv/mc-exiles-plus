@@ -140,8 +140,16 @@ public final class ItemCatalog {
         return "prismarine_shard";
     }
 
+    private record TopicDetails(List<Span> intro, List<String> facts) {
+        private TopicDetails {
+            intro = List.copyOf(intro);
+            facts = List.copyOf(facts);
+        }
+    }
+
     private record Snapshot(Map<String, String> letters, Map<String, String> topics,
-                            Map<String, String> topicSubtitles, List<Entry> entries) { }
+                            Map<String, String> topicSubtitles, Map<String, TopicDetails> topicDetails,
+                            List<Entry> entries) { }
 
     private static final Snapshot DATA = load();
     private static final Map<String, Entry> BY_ID = new HashMap<>();
@@ -173,7 +181,8 @@ public final class ItemCatalog {
                     .thenComparing(Entry::id)).toList();
             return new Snapshot(Map.copyOf(data.letters()),
                     data.topics() == null ? Map.of() : Map.copyOf(data.topics()),
-                    data.topicSubtitles() == null ? Map.of() : Map.copyOf(data.topicSubtitles()), entries);
+                    data.topicSubtitles() == null ? Map.of() : Map.copyOf(data.topicSubtitles()),
+                    data.topicDetails() == null ? Map.of() : Map.copyOf(data.topicDetails()), entries);
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Unable to read the Exiles Wiki snapshot", e);
         }
@@ -198,6 +207,16 @@ public final class ItemCatalog {
 
     static List<Treasure> rewardsFrom(String itemId) {
         return REWARDS.getOrDefault(itemId, List.of());
+    }
+
+    public static List<Span> topicIntro(String path) {
+        TopicDetails details = DATA.topicDetails().get(path);
+        return details == null ? List.of() : details.intro();
+    }
+
+    public static List<String> topicFacts(String path) {
+        TopicDetails details = DATA.topicDetails().get(path);
+        return details == null ? List.of() : details.facts();
     }
 
     public static String mineLetter(String fullName) {

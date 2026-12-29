@@ -115,12 +115,37 @@ final class ItemGuideBody {
     }
 
     void topic(ItemGuideTopic topic) {
+        paragraph("Overview", ItemCatalog.topicIntro(topic.path()));
+        var facts = ItemCatalog.topicFacts(topic.path());
+        if (!facts.isEmpty()) {
+            heading("Details");
+            for (String fact : facts) stat(fact);
+        }
         var sources = topic.sources().stream().map(it -> Card.item(it.id(), it.category())).toList();
         var related = topic.related().stream().map(it -> Card.item(it.id(), it.category())).toList();
         cards("Items obtained here", sources);
         cards("Related items", related);
         if (parts.isEmpty()) paragraph("Guide", plain("Open the Wiki article for this topic."));
         height = y;
+    }
+
+    record Target(String path, String label, String mine) {}
+
+    Target hit(double bx, double by) {
+        for (var part : parts) {
+            if (!part.contains(bx, by)) continue;
+            if (!part.path().isEmpty() || !part.mine().isEmpty()) {
+                return new Target(part.path(), part.label(), part.mine());
+            }
+            if (part.paragraph() == null) return null;
+            for (var f : part.paragraph().fragments()) {
+                if (!f.path().isEmpty() && bx >= part.x() + f.x() && bx < part.x() + f.x() + f.width()
+                        && by >= part.y() + f.y() && by < part.y() + f.y() + ItemGuideBody.LINE) {
+                    return new Target(f.path(), f.text().strip(), "");
+                }
+            }
+        }
+        return null;
     }
 
     private static List<Span> plain(String text) {

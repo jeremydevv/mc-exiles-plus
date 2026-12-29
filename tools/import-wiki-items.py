@@ -22,14 +22,18 @@ cache = args.cache or Path(temporary.name)
 origin = "https://minebounds.com"
 
 
-def fetch(path, filename):
+def fetch(path, filename, optional=False):
     target = cache / filename
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         result = subprocess.run(
             ["curl", "--fail", "--silent", "--show-error", "--connect-timeout", "5",
              "--max-time", "20", "--user-agent", "ExilesPlus-WikiSnapshot/1.0", origin + path],
-            check=True, capture_output=True, timeout=25)
+            check=False, capture_output=True, timeout=25)
+        if optional and result.returncode == 22 and result.stderr.rstrip().endswith(b"404"):
+            print(f"Unavailable topic {path}")
+            return ""
+        result.check_returncode()
         body = result.stdout.decode("utf-8")
         if not body.strip():
             raise ValueError(f"Empty wiki response for {path}")
@@ -343,14 +347,59 @@ for entry in entries:
         elif (path.startswith(("/wiki/npcs/", "/wiki/enchants/", "/wiki/pets/", "/wiki/regions/"))
               or path.removeprefix("/wiki/") in bosses) and slug in subtitles:
             topic_subtitles[path] = subtitles[slug]
+
+
+def topic_facts(path, page):
+    facts = []
+    if path.startswith("/wiki/npcs/"):
+        for location in page.get("at") or []:
+            region = location.get("region", "")
+            position = location.get("at") or []
+            if len(position) == 3 and all(type(coord) is int for coord in position):
+                coords = ", ".join(map(str, position))
+                facts.append(f"{region} · {coords}" if region else coords)
+            elif region:
+                facts.append(region)
+    else:
+        facts.extend(page.get("regions") or [])
+        if page.get("level") is not None:
+            facts.append(f'Level {page["level"]}')
+        if page.get("health") is not None:
+            facts.append(f'{page["health"]} Health')
+        if page.get("xp") is not None:
+            facts.append(f'{page["xp"]:,} XP')
+        if page.get("temper"):
+            facts.append(page["temper"])
+    return facts
+
+
+# Only fetch entities directly referenced by the item index. Keep just the
+# overview and selected facts, without following links to additional pages.
+topic_details = {}
+for path in sorted(topics):
+    if not re.fullmatch(r"/wiki/(?:npcs|mobs)/[a-z0-9_-]+", path):
+        continue
+    raw = fetch("/api" + path, path.removeprefix("/wiki/"), optional=True)
+    if not raw:
+        continue
+    page = json.loads(raw)
+    assert page["name"] == topics[path]
+    intro = spans(page.get("text") or "")
+    for part in intro:
+        target = part["path"]
+        if target and not target.startswith("/wiki/items/"):
+            topics.setdefault(target, link_name(target))
+    topic_details[path] = dict(intro=intro, facts=topic_facts(path, page))
 print(len(entries), sum(len(x["recipes"]) for x in entries))
 with args.output.open("w", encoding="utf-8") as out:
-    out.write('{"wiki":"https://minebounds.com/wiki/items","indexDate":"' + index_date + '","sources":["/api/wiki/items/{slug}","/wiki/mines#all-blocks","/wiki/hunting","/wiki/utility-locker","/wiki/crafting"],"letters":')
+    out.write('{"wiki":"https://minebounds.com/wiki/items","indexDate":"' + index_date + '","sources":["/api/wiki/items/{slug}","/api/wiki/npcs/{slug}","/api/wiki/mobs/{slug}","/wiki/mines#all-blocks","/wiki/hunting","/wiki/utility-locker","/wiki/crafting"],"letters":')
     out.write(json.dumps(letters, ensure_ascii=False))
     out.write(',"topics":')
     out.write(json.dumps(topics, ensure_ascii=False, sort_keys=True))
     out.write(',"topicSubtitles":')
     out.write(json.dumps(topic_subtitles, ensure_ascii=False, sort_keys=True))
+    out.write(',"topicDetails":')
+    out.write(json.dumps(topic_details, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
     out.write(',\n"entries":[\n')
     out.write(',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in entries))
     out.write('\n]}\n')

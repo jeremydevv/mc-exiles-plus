@@ -45,6 +45,14 @@ class ItemGuideBodyTest {
         }
     }
 
+    @Test void npcPagesShowTheWikiOverviewAndTheItemsTheySupply() {
+        var body = new ItemGuideBody(font, 300);
+        body.topic(ItemGuideTopic.lookup("/wiki/npcs/boomer", "Boomer"));
+        assertTrue(body.parts.stream().anyMatch(p -> p.paragraph() != null &&
+                p.paragraph().fragments().stream().anyMatch(f -> f.text().contains("Boomer"))));
+        assertTrue(body.parts.stream().anyMatch(p -> p.path().equals("/wiki/items/bomb_shard_bomb")));
+    }
+
     @Test void treasureAndInlineLinksLeadToTheirExactPages() {
         var bomb = ItemCatalog.find("bomb_shard_bomb");
         var wide = new ItemGuideBody(font, 550);
@@ -57,7 +65,17 @@ class ItemGuideBodyTest {
         assertEquals(4, maps.size());
         assertEquals(maps.getFirst().y(), maps.get(1).y());
         assertTrue(maps.getFirst().x() + maps.getFirst().w() < maps.get(1).x());
+        assertNull(wide.hit(maps.getFirst().x() + maps.getFirst().w(), maps.getFirst().y() + 2));
+        for (var paragraph : wide.parts) {
+            if (paragraph.paragraph() == null) continue;
+            for (var f : paragraph.paragraph().fragments()) {
+                var target = wide.hit(paragraph.x() + f.x() + 0.5, paragraph.y() + f.y() + 1);
+                if (f.path().isEmpty()) assertNull(target);
+                else assertEquals(f.path(), target.path());
+            }
+        }
         for (var card : maps) {
+            assertEquals(card.path(), wide.hit(card.x() + 5, card.y() + 5).path());
             assertFalse(card.detail().isEmpty());
             String id = card.path().substring("/wiki/items/".length());
             assertTrue(ItemCatalog.rewardsFrom(id).stream().anyMatch(t -> t.id().equals(bomb.id())));

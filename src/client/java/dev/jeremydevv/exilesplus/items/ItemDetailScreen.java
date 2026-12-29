@@ -119,25 +119,8 @@ public final class ItemDetailScreen extends Screen {
         return true;
     }
 
-    record Target(String path, String label, String mine) {}
-
-    Target hit(double mx, double my) {
-        if (my < bodyTop || my >= bottom) return null;
-        double bx = mx - x - 10, by = my - bodyTop + scroll;
-        for (var part : body.parts) {
-            if (!part.contains(bx, by)) continue;
-            if (!part.path().isEmpty() || !part.mine().isEmpty()) {
-                return new Target(part.path(), part.label(), part.mine());
-            }
-            if (part.paragraph() == null) return null;
-            for (var f : part.paragraph().fragments()) {
-                if (!f.path().isEmpty() && bx >= part.x() + f.x() && bx < part.x() + f.x() + f.width()
-                        && by >= part.y() + f.y() && by < part.y() + f.y() + ItemGuideBody.LINE) {
-                    return new Target(f.path(), f.text().strip(), "");
-                }
-            }
-        }
-        return null;
+    private ItemGuideBody.Target hit(double mx, double my) {
+        return my < bodyTop || my >= bottom ? null : body.hit(mx - x - 10, my - bodyTop + scroll);
     }
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
@@ -209,7 +192,7 @@ public final class ItemDetailScreen extends Screen {
         g.text(font, font.plainSubstrByWidth(hint, w - 16), x + 8, bottom + 3, notice.isEmpty() ? MUTED : CORAL, false);
     }
 
-    private String linkTitle(Target target) {
+    private String linkTitle(ItemGuideBody.Target target) {
         String route = target.path().split("#", 2)[0];
         if (route.startsWith("/wiki/items/")) {
             var entry = ItemCatalog.find(route.substring("/wiki/items/".length()));
@@ -219,7 +202,7 @@ public final class ItemDetailScreen extends Screen {
         return canonical.isBlank() ? target.label().strip() : canonical;
     }
 
-    private void draw(GuiGraphicsExtractor g, ItemGuideBody.Part part, int left, int top, Target hovered) {
+    private void draw(GuiGraphicsExtractor g, ItemGuideBody.Part part, int left, int top, ItemGuideBody.Target hovered) {
         int textX = left;
         int lineY = top + 2, step = 10, color = INK;
         switch (part.kind()) {
