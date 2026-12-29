@@ -16,6 +16,40 @@ class MapWarpMenuTest {
         }
     }
 
+    private int mineGrid() {
+        int occupied = 0;
+        for (char rank : "abcdefghijkmopqr".toCharArray()) {
+            int index = rank - 'a';
+            listing(server, 9 + index, String.valueOf(rank), "1,406", "Left-click to warp");
+            occupied |= 1 << index;
+        }
+        return occupied;
+    }
+
+    @Test void completeGridLocksOnlyBlankRanksAndKeepsQAndR() {
+        int occupied = mineGrid();
+        assertEquals(java.util.Set.of("l", "n", "s", "t", "u", "v", "w", "x", "y", "z"),
+                page.lockedMines(true, occupied));
+        assertEquals(25, page.exact("q", 1406));
+        assertEquals(26, page.exact("r", 1406));
+        assertEquals(-1, page.exact("s", 1406));
+        assertTrue(page.lockedMines(false, occupied).isEmpty());
+        assertTrue(page.lockedMines(true, occupied | 1 << 11).isEmpty());
+        listing(server, 20, "l", "250", "Left-click to warp");
+        assertFalse(page.lockedMines(true, occupied | 1 << 11).contains("l"));
+        assertEquals(20, page.exact("l", 250));
+    }
+
+    @Test void conflictingRanksAndOtherPagesCannotInferLocks() {
+        int occupied = mineGrid();
+        listing(server, 20, "n", "99", "Left-click to warp");
+        assertTrue(page.lockedMines(true, occupied | 1 << 11).isEmpty());
+        var special = new MapWarpMenu.Listings();
+        special.add(12, "echo", java.util.OptionalLong.of(100));
+        assertTrue(special.lockedMines(true, 1 << 3).isEmpty());
+        assertTrue(new MapWarpMenu.Listings().lockedMines(true, 0).isEmpty());
+    }
+
     @Test void onlyExactCurrentServerSlot() {
         listing(inventory, 54, "a", "1,406", "Left-click to warp");
         assertEquals(-1, page.exact("a", 1406));

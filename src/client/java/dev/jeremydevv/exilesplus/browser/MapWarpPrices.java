@@ -99,10 +99,13 @@ public final class MapWarpPrices {
         boolean namedMenu(String title) {
             String label = clean(title);
             if (MENU.matcher(label).matches()) return true;
-            String token = label.replaceAll(SPACING, "");
-            if (token.length() != 1) return false;
-            String key = icons.get(token.charAt(0));
+            String key = background(title);
             return "mines".equals(key) || "special".equals(key);
+        }
+
+        String background(String title) {
+            String token = clean(title).replaceAll(SPACING, "");
+            return token.length() == 1 ? icons.get(token.charAt(0)) : null;
         }
 
         boolean menu(String title) {
