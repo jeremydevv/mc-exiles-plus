@@ -24,6 +24,14 @@ final class MapWarpMenu {
     private MapWarpPrices.Glyphs glyphs = MapWarpPrices.Glyphs.EMPTY;
     private final Map<String, MapWarp.Offer> offers = new HashMap<>();
     private boolean complete;
+    private net.minecraft.world.inventory.AbstractContainerMenu fullGrid;
+    private java.util.Set<String> blankMines = java.util.Set.of();
+
+    void contents(net.minecraft.world.inventory.AbstractContainerMenu menu, int size) {
+        fullGrid = menu instanceof net.minecraft.world.inventory.ChestMenu && size == 81 && menu.slots.size() == size
+                ? menu : null;
+        if (screen != null && screen.getMenu() == menu) revision = -1;
+    }
     private ClientLevel level;
     private Vec3 origin;
     private AbstractContainerScreen<?> screen;
@@ -34,8 +42,11 @@ final class MapWarpMenu {
     private ItemStack[] items = new ItemStack[0];
 
     MapWarp.Offer offer(String key) {
-        return offers.getOrDefault(key, new MapWarp.Offer(OptionalLong.empty(), key,
-                complete ? MapWarp.Status.NOT_LISTED : MapWarp.Status.UNKNOWN));
+        var offer = offers.get(key);
+        if (offer != null) return offer;
+        var status = blankMines.contains(key) && settled(System.nanoTime()) ? MapWarp.Status.LOCKED
+                : complete ? MapWarp.Status.NOT_LISTED : MapWarp.Status.UNKNOWN;
+        return new MapWarp.Offer(OptionalLong.empty(), key, status);
     }
 
     void completeVisit() { complete = true; }
@@ -58,12 +69,14 @@ final class MapWarpMenu {
 
     private void clearOffers() {
         offers.clear();
+        blankMines = java.util.Set.of();
         complete = false;
     }
 
     void clear() {
         clearOffers();
         refreshing = false;
+        fullGrid = null;
         level = null;
         origin = null;
         screen = null;
@@ -141,7 +154,14 @@ final class MapWarpMenu {
             }
         }
         if (!changed && !force) return;
-        if (changed) changedAt = System.nanoTime();
+        if (changed) {
+            changedAt = System.nanoTime();
+            if ("mines".equals(glyphs.background(current.getTitle().getString()))) {
+                blankMines = java.util.Set.of();
+                offers.keySet().removeIf(key -> key.length() == 1);
+                complete = false;
+            }
+        }
         revision = menu.getStateId();
         if (!namedMenu && !hasRankIcon()) {
             confirmedPage = false;
@@ -189,6 +209,14 @@ final class MapWarpMenu {
             if (newVisit) clearOffers();
             newVisit = false;
         }
+        if ("mines".equals(glyphs.background(current.getTitle().getString()))) {
+            int occupied = 0;
+            for (int i = 0; i < 26 && items.length > 34; i++) {
+                var stack = items[9 + i];
+                if (stack != null && !stack.isEmpty()) occupied |= 1 << i;
+            }
+            blankMines = page.lockedMines(menu == fullGrid && items.length == 81, occupied);
+        }
         offers.putAll(page.offers);
     }
 
@@ -210,6 +238,29 @@ final class MapWarpMenu {
         boolean complete(boolean first, int previous) {
             if (incomplete || offers.isEmpty() || (first ? previous != -1 : previous < 0)) return false;
             return offers.values().stream().noneMatch(offer -> offer.status() == MapWarp.Status.UNKNOWN);
+        }
+
+        // The mine background reserves slots 9–34 for A–Z. Only a complete
+        // server snapshot with every occupied cell accounted for can prove a gap.
+        java.util.Set<String> lockedMines(boolean full, int occupied) {
+            if (!full || incomplete || occupied == 0) return java.util.Set.of();
+            int matched = 0;
+            for (var entry : offers.entrySet()) {
+                String key = entry.getKey();
+                if (key.length() != 1) {
+                    if (!key.equals("spawn") || slots.get(key) != 4) return java.util.Set.of();
+                    continue;
+                }
+                int index = key.charAt(0) - 'a';
+                if (index < 0 || index >= 26 || slots.get(key) != 9 + index
+                        || entry.getValue().status() == MapWarp.Status.UNKNOWN) return java.util.Set.of();
+                matched |= 1 << index;
+            }
+            if (occupied != matched) return java.util.Set.of();
+            var missing = new java.util.HashSet<String>();
+            for (int i = 0; i < 26; i++)
+                if ((matched & (1 << i)) == 0) missing.add(String.valueOf((char) ('a' + i)));
+            return java.util.Set.copyOf(missing);
         }
 
         static boolean serverSlot(Object container, Object inventory) {

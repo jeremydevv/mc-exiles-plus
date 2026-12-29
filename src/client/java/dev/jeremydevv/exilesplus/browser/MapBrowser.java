@@ -20,6 +20,13 @@ public final class MapBrowser {
         if (listener != null) listener.accept(event);
     }
 
+    public static void warpContents(net.minecraft.client.multiplayer.ClientPacketListener connection,
+                                    int containerId, int size) {
+        var player = Minecraft.getInstance().player;
+        if (player != null && player.connection == connection && player.containerMenu.containerId == containerId)
+            MapWarp.menu.contents(player.containerMenu, size);
+    }
+
     public static void reloadWarps(net.minecraft.server.packs.resources.ResourceManager resources) {
         MapWarp.menu.loadGlyphs(resources);
     }
