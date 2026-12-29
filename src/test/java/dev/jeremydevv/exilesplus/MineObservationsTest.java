@@ -7,6 +7,19 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MineObservationsTest {
+    @Test void scheduleCanReturnToAnEarlierValueAfterTheSlotClears() {
+        var reader = new MineObservations();
+        var timers = new MineTimers();
+        var page = java.util.Map.of(3, java.util.List.of("Millennium Mine", "Opens in 5m"));
+        reader.observeSchedule(timers, page, 1_000);
+        assertEquals(301_000L, timers.millenniumOpening().longValue());
+        reader.observeSchedule(timers, page, 302_000);
+        assertEquals(301_000L, timers.millenniumOpening().longValue());
+        reader.observeSchedule(timers, java.util.Map.of(), 303_000);
+        reader.observeSchedule(timers, page, 304_000);
+        assertEquals(604_000L, timers.millenniumOpening().longValue());
+    }
+
     @Test void unchangedCountdownCannotKeepExtendingItsOwnDeadline() {
         var reader = new MineObservations();
         var timers = new MineTimers();

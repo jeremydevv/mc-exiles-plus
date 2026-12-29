@@ -24,8 +24,7 @@ final class AuctionSpread {
     private int page, total, target, expected;
     private long requestTime, readyTime, nextCacheCheck;
     private boolean automate = true, expired;
-    private int selectionPage, selectionSlot;
-    private AuctionCanvas.Entry selected;
+    private AuctionDeepSearch.Result selected;
     private String notice = "";
 
     private AuctionSpread(AuctionPageCache cache) { this.cache = cache; }
@@ -35,14 +34,14 @@ final class AuctionSpread {
     }
 
     static AuctionSpread attach(AuctionCanvas board, AuctionSpread prior, long now, AuctionPageCache cache) {
-        if (board == null || !AuctionView.eligible(board) || board.tabs().stream().noneMatch(
-                e -> e.active() && AuctionText.display(e.title()).equalsIgnoreCase("Browse"))) return null;
+        if (board == null || !AuctionDeepSearch.browse(board)) return null;
         var match = PAGE.matcher(AuctionText.display(board.page()));
         if (!match.matches()) return null;
         int page = Integer.parseInt(match.group(1)), total = Integer.parseInt(match.group(2));
         if (page < 1 || total < page) return null;
         String context = AuctionPageCache.context(board);
-        boolean continuing = prior != null && prior.expected == page && prior.cache == cache
+        boolean continuing = prior != null && prior.expected == page && now - prior.requestTime < TIMEOUT
+                && prior.cache == cache
                 && prior.context.equals(context) && prior.total == total;
         var spread = continuing ? prior : new AuctionSpread(cache);
         spread.context = context;
@@ -51,16 +50,18 @@ final class AuctionSpread {
         spread.total = total;
         var snapshot = new ArrayList<AuctionDeepSearch.Result>();
         for (int slot = 0; slot < board.entries().size(); slot++) {
-            var entry = board.entries().get(slot);
-            if (entry.click() != null && entry.hover() instanceof HoverEvent.ShowItem)
-                snapshot.add(identity(page, slot, entry));
+            var listing = AuctionDeepSearch.listing(board, page, slot);
+            if (listing != null) snapshot.add(listing);
         }
         cache.put(context, page, total, snapshot, now);
         spread.show(first(page), cache.pages(context, total, now));
         spread.expected = 0;
         spread.readyTime = Math.max(now + 350, spread.requestTime + COOLDOWN);
         if (spread.target == page || spread.target > total) spread.target = 0;
-        if (spread.selected != null && spread.selectionPage != page) spread.target = spread.selectionPage;
+        if (spread.selected != null && spread.selected.page() != page) {
+            spread.target = spread.selected.page();
+            spread.notice = "Page " + page + " → " + spread.target;
+        }
         return spread;
     }
 
@@ -108,6 +109,10 @@ final class AuctionSpread {
         return (a == b ? Integer.toString(a) : a + "–" + b) + " / " + total;
     }
 
+    AuctionDeepSearch.Loading loading() {
+        return selected == null ? null : new AuctionDeepSearch.Loading(selected, page, expected);
+    }
+
     String notice() { return notice; }
     boolean expired() { return expired; }
     boolean waiting() { return expected != 0; }
@@ -134,40 +139,41 @@ final class AuctionSpread {
         var preview = previews.get(entry);
         if (preview != null) {
             var saved = cache.pages(context, total, now).get(preview.page());
-            if (saved == null || !saved.contains(preview)) return;
-            selectionPage = preview.page();
-            selectionSlot = preview.slot();
-        } else {
-            if (!rows.containsKey(page) || entry.click() == null) return;
-            selectionPage = page;
-            selectionSlot = -1;
-            for (int i = 0; i < current.entries().size(); i++) {
-                if (current.entries().get(i) == entry) selectionSlot = i;
+            if (saved == null || !saved.contains(preview)) {
+                notice = "Preview expired. Refresh listings.";
+                return;
             }
-            if (selectionSlot < 0) return;
+            selected = preview;
+        } else {
+            if (!rows.containsKey(page)) return;
+            for (int i = 0; i < current.entries().size(); i++) {
+                if (current.entries().get(i) == entry) {
+                    selected = AuctionDeepSearch.listing(current, page, i);
+                    break;
+                }
+            }
+            if (selected == null) return;
         }
-        selected = entry;
-        target = page == selectionPage ? 0 : selectionPage;
+        automate = false;
+        target = page == selected.page() ? 0 : selected.page();
+        notice = target == 0 ? "" : "Page " + page + " → " + target;
+    }
+
+    void stop() {
+        selected = null;
+        target = 0;
+        automate = false;
+        notice = "";
     }
 
     Optional<ClickEvent> resolveSelection() {
-        if (selected == null || expected != 0 || selectionPage != page) return Optional.empty();
+        if (selected == null || expected != 0 || selected.page() != page) return Optional.empty();
         var wanted = selected;
-        selected = null;
-        target = 0;
-        if (selectionSlot < current.entries().size()) {
-            var fresh = current.entries().get(selectionSlot);
-            if (fresh.click() != null && fresh.hover() instanceof HoverEvent.ShowItem
-                    && identity(page, selectionSlot, wanted).matches(identity(page, selectionSlot, fresh)))
-                return Optional.of(fresh.click());
-        }
+        stop();
+        var action = AuctionDeepSearch.review(current, page, wanted);
+        if (action.isPresent() && cache.claim(action.get())) return Optional.of(action.get());
         notice = "Listing changed. Select it again.";
         return Optional.empty();
-    }
-
-    private static AuctionDeepSearch.Result identity(int page, int slot, AuctionCanvas.Entry e) {
-        return new AuctionDeepSearch.Result(page, slot, AuctionText.display(e.title()), AuctionText.display(e.detail()),
-                AuctionText.display(e.price()), e.hover() instanceof HoverEvent.ShowItem item ? item.item() : null);
     }
 
     Optional<ClickEvent.Custom> next(long now, boolean allowPrefetch) {
@@ -190,12 +196,13 @@ final class AuctionSpread {
         }
         if (next == 0 || next == page) return Optional.empty();
         var link = AuctionNavigation.link(current, page, next);
-        if (link.isEmpty()) {
-            automate = false;
-            target = 0;
-            selected = null;
+        if (link.isEmpty() || !cache.claim(link.get().action())) {
+            boolean manual = target != 0;
+            stop();
+            if (manual) notice = "Page link unavailable.";
             return Optional.empty();
         }
+        if (target == 0) automate = false;
         expected = link.get().page();
         requestTime = now;
         return Optional.of(link.get().action());

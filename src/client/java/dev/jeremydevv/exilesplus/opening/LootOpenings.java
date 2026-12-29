@@ -63,14 +63,15 @@ public final class LootOpenings extends Overlay {
     }
 
     public void message(Component message, boolean actionBar) {
-        if (!actionBar && observer.pending()) observer.message(message);
+        if (!actionBar && observer.following(Minecraft.getInstance())) observer.message(message);
     }
 
     public static OpeningObserver observing(ClientPacketListener connection) {
         var current = instance;
         if (current == null || !current.observer.pending()) return null;
         var client = Minecraft.getInstance();
-        return connection == client.getConnection() && connection.getLevel() == client.level ? current.observer : null;
+        return connection == client.getConnection() && connection.getLevel() == client.level
+                && current.observer.following(client) ? current.observer : null;
     }
 
     /** Packet handlers call this before the next frame can extract the newly opened container. */

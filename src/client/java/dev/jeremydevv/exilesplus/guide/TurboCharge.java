@@ -18,7 +18,6 @@ public final class TurboCharge {
 
     private static final long HUD_GAP_MS = 1_000;
 
-    private Component source;
     private long missingSince = -1;
     private long miningSignalUntil = -1;
     private int threshold;
@@ -47,22 +46,17 @@ public final class TurboCharge {
         if (!style.showsTurbo()) miningSignalUntil = -1;
         else if (newMiningPress || miningBlock) miningSignalUntil = nowMs + HUD_GAP_MS;
         if (!style.showsTurbo() || (started < 0 && nowMs >= miningSignalUntil)) {
-            reset();
+            clearWarning();
             return;
         }
-        // Re-evaluate a cached bar when the threshold changes, after the gameplay gate.
+        // Restart the warning animation when the threshold changes.
         if (threshold != style.turboThreshold()) {
             threshold = style.turboThreshold();
-            reset();
+            clearWarning();
         }
         for (Component message : messages) {
-            if (message == source) {
-                missingSince = -1;
-                return;
-            }
             Optional<String> signal = chargePercent(message);
             if (signal.isEmpty()) continue;
-            source = message;
             missingSince = -1;
             double percent = Double.parseDouble(signal.get());
             if (percent < threshold || percent > 100) {
@@ -78,7 +72,7 @@ public final class TurboCharge {
             if (missingSince < 0) missingSince = nowMs;
             if (nowMs - missingSince < HUD_GAP_MS) return;
         }
-        reset();
+        clearWarning();
     }
 
     private static Optional<String> chargePercent(Component message) {
@@ -125,11 +119,6 @@ public final class TurboCharge {
     void leaveGameplay(long miningPress) {
         lastMiningPress = miningPress;
         miningSignalUntil = -1;
-        reset();
-    }
-
-    private void reset() {
-        source = null;
         clearWarning();
     }
 

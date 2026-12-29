@@ -73,6 +73,23 @@ class MapWarpMenuTest {
         assertEquals(-1, MapWarpMenu.occupiedRanks(items));
     }
 
+    @Test void detectsInPlaceRepricingAndPageControlChanges() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var item = new net.minecraft.world.item.ItemStack(net.minecraft.core.Holder.direct(
+                net.minecraft.world.item.Items.PAPER, net.minecraft.core.component.DataComponentMap.EMPTY));
+        var name = net.minecraft.core.component.DataComponents.CUSTOM_NAME;
+        item.set(name, net.minecraft.network.chat.Component.literal("Next Page"));
+        var previous = item.copy();
+        assertFalse(MapWarpMenu.changed(previous, item));
+        assertEquals(1, MapWarpMenu.navigation(new net.minecraft.world.item.ItemStack[]{previous}));
+        item.set(name, net.minecraft.network.chat.Component.literal("Previous Page"));
+        assertTrue(MapWarpMenu.changed(previous, item));
+        assertEquals(2, MapWarpMenu.navigation(new net.minecraft.world.item.ItemStack[]{item}));
+        item.setCount(0);
+        assertTrue(MapWarpMenu.changed(previous, item));
+    }
+
     @Test void onlyExactCurrentServerSlot() {
         listing(inventory, 54, "a", "1,406", "Left-click to warp");
         assertEquals(-1, page.exact("a", 1406));

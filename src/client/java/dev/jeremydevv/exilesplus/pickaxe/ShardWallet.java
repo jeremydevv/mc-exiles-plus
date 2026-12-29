@@ -18,6 +18,7 @@ final class ShardWallet {
                     + "\\n• ꑝ" + ShardBalance.NUMBER);
 
     private Amount response;
+    private Amount gems;
     private long received;
     private long requested;
     private boolean pending;
@@ -32,11 +33,16 @@ final class ShardWallet {
         return received - observedAt < 0;
     }
 
+    long receivedAt() { return received; }
+    Amount shards() { return response; }
+    Amount gems() { return gems; }
+
     Amount recent(long now) {
         if (response == null) return null;
         long age = now - received;
         if (age >= RETENTION) {
             response = null;
+            gems = null;
             return null;
         }
         return age < FRESHNESS ? response
@@ -89,9 +95,10 @@ final class ShardWallet {
     boolean receive(String text, String playerName, java.util.function.Predicate<String> possibleSelf, long now) {
         if (text.length() > 256) return false;
         var match = RESPONSE.matcher(text.strip());
-        if (!match.matches() || ShardBalance.amount(match.group(2)) == null) return false;
+        if (!match.matches()) return false;
+        Amount gemValue = ShardBalance.amount(match.group(2));
         Amount value = ShardBalance.amount(match.group(3));
-        if (value == null) return false;
+        if (gemValue == null || value == null) return false;
         // MineBounds can use an alias. Only a timely, exclusive self-query can bind it.
         String account = match.group(1);
         boolean timely = pending && now - requested >= 0 && now - requested < TIMEOUT;
@@ -104,6 +111,7 @@ final class ShardWallet {
             }
         }
         response = value;
+        gems = gemValue;
         received = now;
         pending = false;
         manualSelf = false;

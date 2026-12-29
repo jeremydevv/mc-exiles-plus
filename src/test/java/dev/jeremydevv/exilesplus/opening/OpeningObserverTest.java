@@ -319,6 +319,51 @@ class OpeningObserverTest {
     }
 
     @Test
+    void unchangedRewardSlotsDoNotRestartTheQuietPeriodOrFinishAPartialMap() {
+        use("Weathered Treasure Map");
+        observer.opened(Component.literal("\uA77C"), 4, 27);
+        observer.slot(4, 54, ItemStack.EMPTY);
+        var packet = new ArrayList<>(java.util.Collections.nCopies(63, ItemStack.EMPTY));
+        packet.set(10, item("Pet Kibble", 8));
+        packet.set(12, item("Lesser Pet Candy", 1));
+        observer.contents(4, packet);
+        observer.slot(4, 3, ItemStack.EMPTY);
+        advance(2);
+        assertTrue(results.isEmpty());
+
+        packet.set(13, item("Pet Kibble", 12));
+        for (int tick = 0; tick < 6; tick++) {
+            observer.contents(4, packet);
+            observer.slot(4, 12, packet.get(12).copy());
+            observer.advance();
+        }
+        assertEquals(1, results.size());
+        assertEquals(3, results.getFirst().rewards().size());
+    }
+
+    @Test
+    void newMenuOrWorldDiscardsRewardsFromThePreviousInteraction() {
+        use("Weathered Treasure Map");
+        observer.opened(Component.literal("\uA77C"), 4, 27);
+        observer.slot(4, 54, ItemStack.EMPTY);
+        observer.slot(4, 10, item("Pet Kibble", 8));
+        observer.slot(4, 12, item("Lesser Pet Candy", 1));
+        observer.opened(Component.literal("Chest"), 4, 27);
+        observer.slot(4, 10, ItemStack.EMPTY);
+        advance(10);
+        assertFalse(observer.pending());
+        assertTrue(results.isEmpty());
+
+        use("Card Pack");
+        observer.inventorySlot(0, ItemStack.EMPTY);
+        observer.message(Component.literal("Card Pack: Rewards: 4 Alex Card"));
+        var newPack = item("Card Pack", 1);
+        observer.begin(new Object(), 0, newPack, slot -> slot == 0 ? newPack : ItemStack.EMPTY);
+        advance(61);
+        assertTrue(results.isEmpty());
+    }
+
+    @Test
     void ignoresIncompleteContractAndStaleBagRemoval() {
         var contract = item("Jeweller's Mining Contract", 1);
         contract.set(DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(List.of(

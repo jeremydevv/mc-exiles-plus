@@ -223,6 +223,7 @@ public final class GuideSession implements AutoCloseable {
             hudPlayer = gameplay == null ? null : client.player;
             counters.clear();
             clearPickaxe();
+            shards.reset();
             mineObservations.reset();
             mineTimers.clear();
             if (gameplay != null && millennium.opening() != null) {
@@ -269,16 +270,15 @@ public final class GuideSession implements AutoCloseable {
         if (mineLayout.pickaxeVisible()) {
             if (--pickaxePoll <= 0) {
                 pickaxe = pickaxeReader.read(client).orElse(null);
-                if (pickaxe == null) shards.clearReadings();
-                else {
-                    shards.poll(client);
-                    requestBalance(client);
-                }
                 pickaxePoll = 5;
             }
         } else if (pickaxePoll != 0) {
             clearPickaxe();
         }
+        boolean listDown = client.options.keyPlayerList.isDown() && client.gui.screen() == null
+                && client.gui.overlay() == null && client.isWindowActive();
+        if (walletActive(client) && client.player.isAlive() && !client.player.isSpectator()
+                && shards.tick(client, listDown, pickaxe != null)) requestBalance(client);
         counters.tick(client.player.getInventory());
         mineObservations.tick(client, mineTimers, active());
         millennium.update(mineTimers.millenniumOpening());
@@ -291,8 +291,6 @@ public final class GuideSession implements AutoCloseable {
     }
 
     private void requestBalance(Minecraft client) {
-        if (!walletActive(client) || !client.player.isAlive() || client.player.isSpectator()
-                || !shards.request(System.nanoTime())) return;
         sendingBalance = true;
         try {
             client.player.connection.sendCommand("bal");
@@ -332,7 +330,6 @@ public final class GuideSession implements AutoCloseable {
 
     private void clearPickaxe() {
         pickaxeReader.reset();
-        shards.clearReadings();
         pickaxe = null;
         pickaxePoll = 0;
     }

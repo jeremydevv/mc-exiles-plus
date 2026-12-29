@@ -178,8 +178,9 @@ final class CollectibleObserver {
         // A pending Sync never authorizes an unrelated named screen. Custom glyph
         // titles still require corroborating region/type slots in CollectibleText.
         var counts = CollectibleText.menu(title, slots);
-        if (counts.empty() || counts.equals(lastMenu)) return;
+        if (counts.equals(lastMenu)) return;
         lastMenu = counts;
+        if (counts.empty()) return;
         boolean changed = book.importCounts(counts.regions(), counts.kinds());
         if (syncDeadline != 0) readProgress = true;
         else if (changed) client.gui.hud.setOverlayMessage(Component.literal(syncSummary()), false);

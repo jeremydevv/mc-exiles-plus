@@ -5,6 +5,7 @@ import dev.jeremydevv.exilesplus.chat.BlockedAdChat;
 import dev.jeremydevv.exilesplus.chat.ChatLine;
 import dev.jeremydevv.exilesplus.chat.ChatSettings;
 import dev.jeremydevv.exilesplus.guide.MinimapKey;
+import dev.jeremydevv.exilesplus.pickaxe.ShardBalance;
 import dev.jeremydevv.exilesplus.update.ModUpdates;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -47,6 +48,12 @@ public abstract class GuideRuntime {
         if (session != null && client.getConnection() == connection && connection.getLevel() == client.level) {
             session.observeDamage(client, packet);
         }
+    }
+
+    public static ShardBalance.Reading gemBalance() {
+        var client = Minecraft.getInstance();
+        if (session == null || !session.hudActive(client) || !onMineBounds()) return null;
+        return session.shards().gems();
     }
 
     public static boolean dismissTurbo(Minecraft client) {

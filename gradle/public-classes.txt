@@ -9,6 +9,7 @@ GuideModule
 GuideRuntime
 GuideSession
 MineObservations
+SidebarRows
 auction/AuctionBoard
 auction/AuctionBody
 auction/AuctionBrowse
@@ -142,6 +143,7 @@ mixin/OpeningHudMixin
 mixin/OpeningInventoryMixin
 mixin/OpeningKeysMixin
 mixin/OpeningPacketsMixin
+mixin/PlayerTabOverlayAccess
 mixin/TextDisplayAccess
 mixin/TurboMouseMixin
 mixin/TutorialToastMixin

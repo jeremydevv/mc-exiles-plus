@@ -208,6 +208,16 @@ class TurboChargeTest {
                 .withStyle(style -> style.withFont(font)));
     }
 
+    @Test void followsAnUpdatedBossBarWithTheSameComponentIdentity() {
+        miningBlock = true;
+        var full = bar(90).append("100%");
+        poll(List.of(full), 0);
+        assertEquals("100%", charge.percentage());
+        full.getSiblings().set(1, Component.literal("10%"));
+        poll(List.of(full), 100);
+        assertEquals("", charge.percentage());
+    }
+
     @Test
     void holdsWarningAndRearmsAfterDrain() {
         miningBlock = true;

@@ -71,6 +71,9 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
     private String savedQuery;
     private boolean savedFocus;
     private int headerHeight, footerHeight;
+    private AuctionDeepSearch.Loading modal;
+    private boolean fromDeep, restoreFocus;
+    private String navigationNotice = "";
 
     public AuctionScreen(Screen previous, Dialog source, DialogConnectionAccess connection) {
         super(previous, frame(source), connection);
@@ -92,9 +95,25 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         AuctionScreen old = predecessor instanceof AuctionScreen other ? other : null;
         // Transport adapters are created per packet. The listener identifies the game connection.
         AuctionSpread prior = old != null && old.server == server ? old.spread : null;
+        if (old != null && old.server == server && board != null && AuctionDeepSearch.browse(board)) {
+            if (old.modal != null) {
+                fromDeep = old.fromDeep;
+                if (fromDeep) deep.inherit(old.deep);
+                restoreFocus = old.restoreFocus;
+                if (old.actionTime == 0) modal = old.modal;
+                else navigationNotice = "Review unavailable · select again";
+            } else if (!old.navigationNotice.isBlank()) {
+                if (old.fromDeep) deep.inherit(old.deep);
+                navigationNotice = old.navigationNotice;
+                restoreFocus = old.restoreFocus;
+            }
+        }
         spread = AuctionSpread.attach(board, prior, now(), AuctionPageCache.forConnection(server));
-        if (spread != null && prior != null)
+        if (spread != null && prior != null) {
             suggestions.inheritDismissal(old.suggestions);
+            if (spread != prior && (prior.waiting() || AuctionDeepSearch.pending(old)
+                    || old.modal != null || !navigationNotice.isEmpty())) spread.stop();
+        }
         if (spread != null && spread == prior) {
             lastWheel = old.lastWheel;
             old.search.ifPresent(field -> {
@@ -236,22 +255,34 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
 
     @Override public void tick() {
         super.tick();
-        if (actionTime != 0) return;
+        if (actionTime != 0) {
+            if (modal != null && now() - actionTime >= 6000) finishNavigation("No response · reopen /ah");
+            return;
+        }
         AuctionBrowse.tick(this);
         boolean sorting = AuctionBrowse.busy(this);
         if (!sorting && !AuctionSearch.busy(this)) deep.tick();
+        if (actionTime != 0) return;
         boolean deepBusy = deep.open() || AuctionDeepSearch.busy(this) || AuctionDeepSearch.pending(this);
         if (spread != null && !sorting && !deepBusy) {
             if (!AuctionSearch.busy(this) && spread.refresh(now())) refreshView();
-            spread.resolveSelection().ifPresent(click -> runAction(Optional.of(click)));
+            spread.resolveSelection().ifPresent(this::openReview);
             if (actionTime == 0 && (!AuctionSearch.busy(this) || spread.waiting())) {
                 var field = search.orElse(null);
                 spread.next(now(), field == null || !field.isFocused())
                         .ifPresent(click -> transport.sendCustomAction(click.id(), click.payload()));
             }
         }
+        if (modal != null && actionTime == 0) {
+            var loading = currentLoading();
+            if (loading != null) modal = loading;
+            else {
+                String reason = fromDeep ? AuctionDeepSearch.status(this) : spread == null ? "" : spread.notice();
+                finishNavigation(reason.isBlank() ? "Page changed · select again" : reason);
+            }
+        }
         if (!AuctionSearch.expired(this)) {
-            search.ifPresent(field -> field.setEditable(!sorting && (spread == null || !spread.busy())));
+            search.ifPresent(field -> field.setEditable(!sorting && !deepBusy && (spread == null || !spread.busy())));
         }
         if (!sorting && !deepBusy && (spread == null || !spread.busy())) AuctionSearch.tick(this);
         if (deepToggle != null) {
@@ -286,13 +317,22 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
                 && !AuctionDeepSearch.pending(this) && !AuctionDeepSearch.busy(this)
                 && (!spread.busy() || spread.waiting())) {
             spread.select(entry, now());
+            beginNavigation(spread.loading(), false);
             if (spread.busy()) search.ifPresent(field -> field.setEditable(false));
-            spread.resolveSelection().ifPresent(click -> runAction(Optional.of(click)));
+            spread.resolveSelection().ifPresent(this::openReview);
+        }
+    }
+
+    void openReview(ClickEvent action) {
+        runAction(Optional.of(action));
+        if (modal != null && actionTime != 0) {
+            modal = new AuctionDeepSearch.Loading(modal.listing(), modal.listing().page(), 0);
         }
     }
 
     @Override public void runAction(Optional<ClickEvent> event) {
         if (actionTime != 0 || AuctionBrowse.busy(this) || spread != null && spread.busy() || AuctionSearch.busy(this) || AuctionDeepSearch.pending(this) || AuctionDeepSearch.busy(this)) return;
+        navigationNotice = "";
         AuctionDeepSearch.cancel(this);
         AuctionSearch.cancel(this);
         AuctionBrowse.manual(this, event);
@@ -443,6 +483,8 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if (modal != null) return true;
+        if (vertical != 0) navigationNotice = "";
         if (board == null || AuctionBrowse.busy(this) || deep.open() || AuctionSearch.busy(this) || AuctionDeepSearch.busy(this)
                 || AuctionDeepSearch.pending(this)) return super.mouseScrolled(x, y, horizontal, vertical);
         for (var child : children()) {
@@ -479,9 +521,16 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         initialized = true;
         if (footerRow != null) footerRow.setY(height - footerHeight + 4);
         AuctionSearch.restoreFocus(this);
+        if (modal == null && restoreFocus && !navigationNotice.isBlank() && focusedSearch() != null) {
+            focusField(focusedSearch());
+        }
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor graphics) {
+        if (modal != null) {
+            drawNavigation(graphics);
+            return;
+        }
         var field = focusedSearch();
         suggestions.maxLength(deep.open() ? 64 : filterQuery != null ? filterLimit : 32);
         if (field != null && (deep.open() || field == filterQuery) && (field.getY() < headerHeight || field.getBottom() > height - footerHeight)) {
@@ -496,12 +545,76 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         suggestions.render(graphics, field);
     }
 
+    void beginNavigation(AuctionDeepSearch.Loading loading, boolean deepSearch) {
+        navigationNotice = "";
+        if (loading == null || (loading.page() == loading.listing().page() && loading.expected() == 0)) return;
+        fromDeep = deepSearch;
+        modal = loading;
+    }
+
+    private AuctionDeepSearch.Loading currentLoading() {
+        var scan = AuctionDeepSearch.state(this);
+        if (fromDeep) return scan == null ? null : scan.loading();
+        return spread == null ? null : spread.loading();
+    }
+
+    private void finishNavigation(String notice) {
+        modal = null;
+        navigationNotice = notice;
+        var scan = AuctionDeepSearch.state(this);
+        if (fromDeep && scan != null && !scan.expired) {
+            scan.panel = true;
+            scan.status = notice;
+        }
+        refreshView();
+        if (spread != null) spread.stop();
+    }
+
+    private void cancelNavigation() {
+        if (actionTime != 0) return;
+        if (fromDeep) AuctionDeepSearch.stop(this);
+        finishNavigation("Navigation cancelled");
+    }
+
+    private boolean cancelAt(double x, double y) {
+        return Math.abs(x - width / 2) <= 42 && y >= height / 2 + 12 && y < height / 2 + 32;
+    }
+
+    private void drawNavigation(GuiGraphicsExtractor g) {
+        int cx = width / 2, cy = height / 2;
+        int half = Math.clamp((width - 12) / 2, 48, 124);
+        int left = cx - half, right = cx + half;
+        g.fill(0, 0, width, height, 0x99101516);
+        g.fill(left, cy - 42, right, cy + 42, 0xff171b1c);
+        g.outline(left, cy - 42, 2 * half, 84, MenuArt.EDGE);
+        String title = font.plainSubstrByWidth(modal.listing().title(), 2 * half - 24);
+        g.text(font, title, cx - font.width(title) / 2, cy - 28, MenuArt.WHITE, false);
+        String status = font.plainSubstrByWidth(modal.progress(), 2 * half - 24);
+        g.text(font, status, cx - font.width(status) / 2, cy - 10, MenuArt.GOLD, false);
+        if (actionTime == 0) {
+            boolean hover = cancelAt(g.mouseX(), g.mouseY());
+            g.fill(cx - 42, cy + 12, cx + 42, cy + 32, hover ? MenuArt.HOT : MenuArt.ROW);
+            g.outline(cx - 42, cy + 12, 84, 20, hover ? MenuArt.GOLD : MenuArt.EDGE);
+            String cancel = "Cancel";
+            g.text(font, cancel, cx - font.width(cancel) / 2, cy + 18, MenuArt.WHITE, false);
+        }
+    }
+
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        if (AuctionDeepSearch.consumeKey(modal, event, this::cancelNavigation)) return true;
+        restoreFocus = focusedSearch() != null && focusedSearch().isFocused();
+        navigationNotice = "";
         return suggestions.keyPressed(focusedSearch(), event) || super.keyPressed(event);
     }
 
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+        if (modal != null) {
+            if (event.isLeftMouse() && cancelAt(event.x(), event.y())) cancelNavigation();
+            return true;
+        }
         EditBox field = focusedSearch();
+        restoreFocus = field != null && field.isFocused();
+        navigationNotice = "";
         if (suggestions.mouseClicked(field, event)) return true;
         if (field != null && field.active) {
             boolean inside = field.isMouseOver(event.x(), event.y());
@@ -526,6 +639,22 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         return super.mouseClicked(event, doubleClick);
     }
 
+    @Override public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+        return modal != null || super.mouseReleased(event);
+    }
+
+    @Override public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dx, double dy) {
+        return modal != null || super.mouseDragged(event, dx, dy);
+    }
+
+    @Override public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
+        return modal != null || super.charTyped(event);
+    }
+
+    @Override public boolean keyReleased(net.minecraft.client.input.KeyEvent event) {
+        return modal != null || super.keyReleased(event);
+    }
+
     @Override public void extractBackground(GuiGraphicsExtractor g) {
         if (minecraft.level == null) extractPanorama(g);
         g.fill(0, 0, width, height, 0x24101516);
@@ -537,7 +666,9 @@ public final class AuctionScreen extends DialogScreen<NoticeDialog> {
         String heading = getTitle().getString();
         if (AuctionSearch.expired(this) || AuctionDeepSearch.expired(this) || spread != null && spread.expired()
                 || actionTime != 0 && now() - actionTime > 6000) heading = "Reopen /ah";
+        else if (!navigationNotice.isEmpty()) heading = navigationNotice;
         else if (spread != null && !spread.notice().isEmpty()) heading = spread.notice();
+        else if (!deep.open() && AuctionDeepSearch.busy(this)) heading = AuctionDeepSearch.status(this);
 
         MenuArt.sectionHeader(font, g, left, top + 14, heading, right - 58);
         if (footerRow != null) g.fill(left, height - footerHeight, right, height - footerHeight + 1, MenuArt.EDGE);

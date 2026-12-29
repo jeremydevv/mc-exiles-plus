@@ -57,6 +57,15 @@ class CollectibleTextTest {
         assertTrue(menu("Auction House", slots).empty());
     }
 
+    @Test void ignoresConflictingModelsAndUnrelatedGlyphMenuDecorations() {
+        var birb = new SlotText("Red Frog", "nexo:clickable_birb", List.of("15/15"));
+        assertTrue(menu("Collectibles", List.of(birb)).empty());
+        var spawn = new SlotText("Spawn", null, List.of("30/30"));
+        var decoration = new SlotText("???", "nexo:clickable_birb", List.of());
+        assertTrue(menu("", List.of(spawn, decoration)).empty());
+        assertTrue(menu("", List.of(spawn, birb)).empty());
+    }
+
     @Test void rejectsUnrelatedAmbiguousAndImpossibleRows() {
         assertTrue(menu("Auction", List.of(new SlotText("Spawn", null, List.of("30/30")))).empty());
         for (var line : List.of("30/75", "31/30", "130/30", "-1/30", "0.5/30", "1/30 or 30/30", "3000/30")) {

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.ClickEvent;
 
 /** Complete browse pages for one connection and server filter, including empty pages. */
 final class AuctionPageCache {
@@ -49,9 +50,18 @@ final class AuctionPageCache {
         return key.toString();
     }
 
+    private final java.util.LinkedHashSet<ClickEvent.Custom> used = new java.util.LinkedHashSet<>();
     private final LinkedHashMap<Integer, Snapshot> snapshots = new LinkedHashMap<>();
     private String context;
     private int total;
+
+    // A callback belongs to a single server dialog, even if a replacement view
+    // is constructed while the previous request is in flight.
+    boolean claim(ClickEvent.Custom action) {
+        if (!used.add(action)) return false;
+        if (used.size() > MAX_PAGES * 4) used.removeFirst();
+        return true;
+    }
 
     void clear() {
         snapshots.clear();

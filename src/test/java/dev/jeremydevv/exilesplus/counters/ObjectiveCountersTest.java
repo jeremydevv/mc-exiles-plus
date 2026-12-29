@@ -36,6 +36,20 @@ class ObjectiveCountersTest {
         tickUntilObserved(counters, inventory);
         assertTrue(counters.lines(CounterKind.MAP).isEmpty());
     }
+    @Test void followsCountChangesOnTheSameStack() {
+        var inventory = new Inventory(null, new EntityEquipment());
+        var counters = new ObjectiveCounters();
+        var map = item("weathered_treasure_map", "10/100");
+        inventory.setItem(0, map);
+        counters.tick(inventory);
+        map.setCount(0);
+        tickUntilObserved(counters, inventory);
+        assertTrue(counters.lines(CounterKind.MAP).isEmpty());
+        map.setCount(1);
+        tickUntilObserved(counters, inventory);
+        assertEquals(List.of("Weathered  10/100 · 10%"), counters.lines(CounterKind.MAP));
+    }
+
     @BeforeAll static void loadRegistries() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();

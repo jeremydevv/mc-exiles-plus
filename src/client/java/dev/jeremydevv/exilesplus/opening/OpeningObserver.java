@@ -13,6 +13,7 @@ import java.util.function.IntFunction;
 import java.util.Arrays;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.core.component.DataComponents;
@@ -32,6 +33,7 @@ public final class OpeningObserver {
     private final Consumer<Result> record;
     private final List<String> payouts = new ArrayList<>();
     private Object level;
+    private LocalPlayer player;
     private String source;
     private int inventorySlot;
     private ItemStack original;
@@ -78,6 +80,7 @@ public final class OpeningObserver {
         dirty = false;
         direct = List.of();
         level = null;
+        player = null;
         menu = -1;
         redeemMenu = false;
         slots = null;
@@ -89,10 +92,12 @@ public final class OpeningObserver {
 
     public void use(Minecraft client, InteractionHand hand) {
         if (!GuideClient.onMineBounds() || client.player == null || client.level == null) return;
+        if (pending() && !following(client)) reset();
         var stack = client.player.getItemInHand(hand);
         int index = hand == InteractionHand.OFF_HAND ? 40 : client.player.getInventory().getSelectedSlot();
         var inventory = client.player.getInventory();
         begin(client.level, index, stack, inventory::getItem);
+        if (pending()) player = client.player;
     }
 
     void begin(Object world, int index, ItemStack stack, IntFunction<ItemStack> inventory) {
@@ -108,7 +113,8 @@ public final class OpeningObserver {
             if (index != 40) lastMainHandUse = ticks;
             return;
         }
-        finish();
+        if (level == world) finish();
+        else reset();
         lastMainHandUse = index == 40 ? -1 : ticks;
         level = world;
         source = name;
@@ -125,9 +131,14 @@ public final class OpeningObserver {
         deadline = ticks + 60;
     }
 
+    boolean following(Minecraft client) {
+        return pending() && player != null && player == client.player && level == client.level
+                && client.getConnection() == player.connection && GuideClient.onMineBounds();
+    }
+
     public void tick(Minecraft client) {
         if (source == null) return;
-        if (client.player == null || level != client.level || !GuideClient.onMineBounds()) {
+        if (!following(client)) {
             reset();
             return;
         }
@@ -159,8 +170,9 @@ public final class OpeningObserver {
 
     public void opened(Component title, int containerId, int menuSlots) {
         if (source == null) return;
-        if (menu >= 0) {
-            closed(menu);
+        if (slots != null) {
+            // A second screen belongs to a new interaction, even if its container ID is reused.
+            reset();
             return;
         }
         String text = plain(title.getString());
@@ -201,8 +213,13 @@ public final class OpeningObserver {
         int offset = items.size() - 36;
         if (inventorySlot < 36) inventorySlot(inventorySlot, items.get(offset + (inventorySlot + 27) % 36));
         // The trailing 36 slots belong to the player, not the reward chest.
-        slots = items.subList(0, offset).toArray(ItemStack[]::new);
-        stableSince = ticks;
+        for (int slot = 0; slot < offset; slot++) {
+            var stack = items.get(slot);
+            if (!ItemStack.matches(slots[slot], stack)) {
+                slots[slot] = stack.copy();
+                stableSince = ticks;
+            }
+        }
     }
 
     public void slot(int containerId, int index, ItemStack stack) {
@@ -212,16 +229,16 @@ public final class OpeningObserver {
             else if (index == 45) inventorySlot(40, stack);
             return;
         }
-        if (menu != containerId) return;
+        if (menu < 0 || menu != containerId) return;
         if (inventorySlot < 36 && index == slots.length + (inventorySlot + 27) % 36) {
             inventorySlot(inventorySlot, stack);
         }
-        if (index >= 0 && index < slots.length) {
-            if (consumed && stack.isEmpty() && ready()) {
+        if (index >= 0 && index < slots.length && !ItemStack.matches(slots[index], stack)) {
+            if (consumed && stack.isEmpty() && matchesStack(source, slots[index]) && ready()) {
                 finish();
                 return;
             }
-            slots[index] = stack;
+            slots[index] = stack.copy();
             stableSince = ticks;
         }
     }
