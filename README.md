@@ -63,7 +63,7 @@ Select a listing to review the item, price and remaining balance before choosing
 
 ### Collectibles
 
-This build bundles zero collectible locations. A fresh profile starts with an empty collectible map. Recognized claims and older marked locations populate your local map. **Sync** imports counts from the server. Tap **M** and open the **Collectibles** tile. If your profile has unchecked pins, choose a **Biome** or **Type**, then **Start journey**. Follow the gem waypoint and right-click the highlighted item. Each confirmed find points you to the nearest remaining pin in your selection. **Skip this pin** leaves it unchecked for another trip. **Stop** ends the journey.
+Tap **M** and open **Collectibles** to see 276 mapped locations across six regions. Choose a **Biome** or **Type**, then **Start journey** to visit unchecked pins. Follow the gem waypoint and right-click the highlighted item. Each confirmed find points you to the nearest remaining pin in your selection. **Skip this pin** leaves it unchecked for another trip. **Stop** ends the journey.
 
 Use **Status** to review found or missing pins. **Sort** orders the list by distance, biome, name or number. The current target stays at the top of matching results. **Reset filters** keeps your progress.
 
