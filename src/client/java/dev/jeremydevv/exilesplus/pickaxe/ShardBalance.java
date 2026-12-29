@@ -56,6 +56,7 @@ public final class ShardBalance {
     private Amount live;
     private Amount lastMenu;
     private long observedAt;
+    private boolean lastWasHud;
 
     public String display() { return amount == null ? null : amount.display(); }
     public boolean exact() { return amount != null && amount.low() == amount.high(); }
@@ -73,8 +74,13 @@ public final class ShardBalance {
     }
 
     public boolean request(long now) {
-        if (live == null) useLastMenu(now);
-        return amount == null && wallet.request(now);
+        if (live != null) return false;
+        useLastMenu(now);
+        return (lastMenu == null || lastWasHud) && wallet.request(now);
+    }
+
+    public boolean refreshing(long now) {
+        return wallet.refreshing(now);
     }
 
     public void manualRequest(String command, long now) {
@@ -127,9 +133,7 @@ public final class ShardBalance {
             }
         }
         if (found != null) {
-            lastMenu = null;
-            live = found;
-            update(found);
+            observeHud(found, System.nanoTime());
             return;
         }
         if (client.gui.screen() instanceof AbstractContainerScreen<?> screen
@@ -140,10 +144,16 @@ public final class ShardBalance {
         }
     }
 
+    void observeHud(Amount found, long now) {
+        observeMenu(found, now);
+        if (found != null) lastWasHud = true;
+    }
+
     void observeMenu(Amount found, long now) {
         live = found;
         if (found != null) {
             lastMenu = found;
+            lastWasHud = false;
             observedAt = now;
             update(found);
         } else {

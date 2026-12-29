@@ -1,11 +1,14 @@
 package dev.jeremydevv.exilesplus;
 
+import dev.jeremydevv.exilesplus.mixin.BossHealthOverlayAccess;
 import dev.jeremydevv.exilesplus.mixin.TextDisplayAccess;
 import dev.jeremydevv.exilesplus.mines.MineTimers;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -17,6 +20,8 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -33,6 +38,7 @@ final class MineObservations {
     private List<List<String>> lastBoard = List.of();
     private List<String> lastSign = List.of();
     private List<String> lastOffer = List.of();
+    private Set<String> hudRows = Set.of();
     private int cooldown;
 
     void reset() {
@@ -41,20 +47,35 @@ final class MineObservations {
         lastBoard = List.of();
         lastSign = List.of();
         lastOffer = List.of();
+        hudRows = Set.of();
         cooldown = 0;
     }
 
-    void tick(Minecraft client, MineTimers timers) {
+    void tick(Minecraft client, MineTimers timers, boolean publicMap) {
         if (cooldown-- > 0) return;
         cooldown = 9;
         long now = System.currentTimeMillis();
-        var menu = client.gui.screen() instanceof AbstractContainerScreen<?> container ? container : null;
+        var rows = new LinkedHashSet<String>();
+        var overlay = (BossHealthOverlayAccess) client.gui.hud.getBossOverlay();
+        for (var bar : overlay.exilesPlus$events().values()) addRow(rows, bar.getName());
+        var scoreboard = client.level.getScoreboard();
+        var sidebar = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR);
+        if (sidebar != null) {
+            for (var row : scoreboard.listPlayerScores(sidebar)) {
+                if (!row.isHidden()) addRow(rows, PlayerTeam.formatNameForTeam(scoreboard.getPlayerTeam(row.owner()), row.ownerName()));
+            }
+        }
+        observeRows(timers, rows, now);
+        var menu = client.gui.screen() instanceof AbstractContainerScreen<?> container
+                && container.getMenu() == client.player.containerMenu
+                && container.getMenu() != client.player.inventoryMenu ? container : null;
         if (menu != lastMenu) {
             menuText.clear();
             lastMenu = menu;
         }
         if (menu != null) readSchedule(client, menu, timers, now);
 
+        if (!publicMap) return;
         if (client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
                 && client.level.getBlockEntity(hit.getBlockPos()) instanceof SignBlockEntity sign) {
             var lines = signLines(client, sign);
@@ -74,6 +95,18 @@ final class MineObservations {
             if (!lastBoard.contains(lines) && timers.observeMillenniumBoard(lines, now)) break;
         }
         lastBoard = board;
+    }
+
+    private static void addRow(Set<String> rows, Component text) {
+        String value = text.getString(257);
+        if (!value.isBlank() && value.length() <= 256) rows.add(value);
+    }
+
+    void observeRows(MineTimers timers, Set<String> rows, long now) {
+        for (String row : rows) {
+            if (!hudRows.contains(row)) timers.observeSign(row.lines().toList(), now);
+        }
+        hudRows = rows;
     }
 
     // The official map locates the Gemologist at 71.4, 6, 700.6. Only read a sign

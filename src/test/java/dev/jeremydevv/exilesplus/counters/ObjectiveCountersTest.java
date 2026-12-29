@@ -18,6 +18,24 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ObjectiveCountersTest {
+    @Test void incompleteLoreGetsOnePollOnlyForTheSameStack() {
+        var inventory = new Inventory(null, new EntityEquipment());
+        var counters = new ObjectiveCounters();
+        var map = item("weathered_treasure_map", "10/100");
+        inventory.setItem(0, map);
+        counters.tick(inventory);
+        map.remove(DataComponents.LORE);
+        tickUntilObserved(counters, inventory);
+        assertEquals(List.of("Weathered  10/100 · 10%"), counters.lines(CounterKind.MAP));
+        tickUntilObserved(counters, inventory);
+        assertTrue(counters.lines(CounterKind.MAP).isEmpty());
+        map.set(DataComponents.LORE, new ItemLore(List.of(Component.literal("20/100"))));
+        tickUntilObserved(counters, inventory);
+        assertEquals(List.of("Weathered  20/100 · 20%"), counters.lines(CounterKind.MAP));
+        inventory.setItem(0, item("weathered_treasure_map", ""));
+        tickUntilObserved(counters, inventory);
+        assertTrue(counters.lines(CounterKind.MAP).isEmpty());
+    }
     @BeforeAll static void loadRegistries() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();

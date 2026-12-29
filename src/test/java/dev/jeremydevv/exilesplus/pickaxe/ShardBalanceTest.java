@@ -3,6 +3,7 @@ package dev.jeremydevv.exilesplus.pickaxe;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -25,11 +26,95 @@ class ShardBalanceTest {
         assertTrue(receive(balances("Example", "4,300"), 2));
         assertEquals("4,300", balance.display());
         assertEquals(2, balance.upgrade(blast).count());
-        balance.observeMenu(null, ShardWallet.FRESHNESS + 1);
-        assertFalse(balance.request(ShardWallet.FRESHNESS + 1));
-        balance.observeMenu(null, ShardWallet.FRESHNESS + 2);
+        assertFalse(balance.request(ShardWallet.REFRESH + 1));
+        assertTrue(balance.request(ShardWallet.REFRESH + 2));
+        assertEquals("4,300", balance.display());
+        assertFalse(balance.request(ShardWallet.FRESHNESS + 2));
+        assertEquals("Last: 4,300", balance.display());
+        assertEquals(2, balance.upgrade(blast).count());
+        assertFalse(balance.request(ShardWallet.REFRESH + ShardWallet.BACKOFF + 1));
+        assertTrue(balance.request(ShardWallet.REFRESH + ShardWallet.BACKOFF + 2));
+        assertEquals("Last: 4,300", balance.display());
+        assertFalse(balance.request(ShardWallet.RETENTION + 2));
+        assertNull(balance.display());
         assertEquals(-1, balance.upgrade(blast).count());
-        assertTrue(balance.request(ShardWallet.FRESHNESS + 2));
+    }
+
+    @Test void refreshRequotesWithoutAnUnknownInterval() {
+        assertTrue(balance.request(0));
+        assertTrue(receive(balances("Example", "4,300"), 1));
+        assertTrue(balance.request(ShardWallet.REFRESH + 1));
+        assertEquals(2, balance.upgrade(blast).count());
+        assertTrue(receive(balances("Example", "0"), ShardWallet.REFRESH + 2));
+        assertEquals("0", balance.display());
+        assertEquals(0, balance.upgrade(blast).count());
+        assertFalse(balance.request(ShardWallet.FRESHNESS + 1));
+    }
+
+    @Test void unrelatedCommandsCannotStarveBackgroundRefresh() {
+        for (String command : List.of("warps", "collectibles", "ah", "spawn")) {
+            balance.manualRequest(command, 0);
+        }
+        assertTrue(balance.request(1));
+        balance.manualRequest("warps", 2);
+        assertFalse(receive(balances("Example", "5K"), 3));
+        assertEquals("5K", balance.display());
+        balance.manualRequest("collectibles", ShardWallet.REFRESH + 2);
+        assertTrue(balance.request(ShardWallet.REFRESH + 3));
+    }
+
+    @Test void ambiguousOverlapDisarmsHidingAndAliasLearningWithoutExtendingBackoff() {
+        assertTrue(balance.request(0));
+        assertTrue(balance.refreshing(1));
+        balance.manualRequest("unknownAlias", 2);
+        assertFalse(balance.refreshing(3));
+        assertFalse(balance.receive(balances("Alias", "99K"), "Example", name -> true, 4));
+        assertNull(balance.display());
+        balance.manualRequest("warps", ShardWallet.BACKOFF - 1);
+        assertTrue(balance.request(ShardWallet.BACKOFF));
+        assertTrue(balance.refreshing(ShardWallet.BACKOFF + 1));
+        assertFalse(balance.refreshing(ShardWallet.BACKOFF + ShardWallet.TIMEOUT));
+        balance.manualRequest("balance", ShardWallet.BACKOFF + ShardWallet.TIMEOUT);
+        assertTrue(balance.refreshing(ShardWallet.BACKOFF + ShardWallet.TIMEOUT + 1));
+    }
+
+    @Test void briefHudGapKeepsLastReadingAndAllowsBackgroundRefresh() {
+        balance.observeHud(ShardBalance.parse(Component.literal("Shards: 4,300")), 1);
+        assertFalse(balance.request(2));
+        balance.observeHud(null, 3);
+        assertEquals("Last: 4,300", balance.display());
+        assertTrue(balance.request(4));
+        assertTrue(balance.refreshing(5));
+        assertTrue(receive(balances("Example", "0"), 6));
+        assertEquals("0", balance.display());
+        assertFalse(balance.refreshing(7));
+    }
+
+    @Test void targetedQueriesStayVisibleAndNeverBindTheirAccount() {
+        assertTrue(balance.request(0));
+        balance.manualRequest("bal Other", 1);
+        assertFalse(balance.receive(balances("Other", "99K"), "Example", name -> true, 2));
+        assertNull(balance.display());
+        assertFalse(receive(balances("Example", "5K"), 3));
+        assertEquals("5K", balance.display());
+        balance.manualRequest("balance Other", 4);
+        balance.manualRequest("bal", 5);
+        assertFalse(balance.receive(balances("Other", "99K"), "Example", name -> true, 6));
+        assertEquals("5K", balance.display());
+    }
+
+    @Test void delayedTargetedReplyCannotBindAnAliasDuringTheNextSelfQuery() {
+        balance.manualRequest("bal Other", 0);
+        long delayed = ShardWallet.TIMEOUT + 1;
+        assertFalse(balance.request(delayed));
+        balance.manualRequest("bal", delayed);
+        assertFalse(balance.receive(balances("DifferentAlias", "99K"), "Example", name -> true, delayed + 1));
+        assertNull(balance.display());
+        balance.manualRequest("warps", ShardWallet.BACKOFF - 2);
+        assertFalse(balance.request(ShardWallet.BACKOFF - 1));
+        assertTrue(balance.request(ShardWallet.BACKOFF));
+        assertTrue(balance.receive(balances("OwnAlias", "5K"), "Example", name -> true, ShardWallet.BACKOFF + 1));
+        assertEquals("5K", balance.display());
     }
 
     @Test void switchingPickaxesRetainsFreshAccountReplyAndPendingCooldown() {
@@ -87,6 +172,8 @@ class ShardBalanceTest {
         assertTrue(balance.receive(reply, "Example", name -> true, 3));
         assertEquals("25K", balance.display());
         assertFalse(balance.receive(balances("Other", "99K"), "Example", name -> true, 4));
+        balance.manualRequest("bal", 5);
+        assertFalse(balance.receive(balances("Other", "99K"), "Example", name -> true, 6));
         assertEquals("25K", balance.display());
     }
 

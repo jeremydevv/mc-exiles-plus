@@ -30,6 +30,8 @@ final class CollectibleObserver {
     private final Set<String> seen = new HashSet<>();
     private final Set<String> visible = new HashSet<>();
     private CollectibleText.Counts lastMenu;
+    private AbstractContainerScreen<?> lastScreen;
+    private int lastRevision;
     private int ticks;
     private int syncDeadline;
     private boolean readProgress;
@@ -51,6 +53,7 @@ final class CollectibleObserver {
         seen.clear();
         visible.clear();
         lastMenu = null;
+        lastScreen = null;
         lastClaim = null;
         syncDeadline = 0;
         readProgress = false;
@@ -59,6 +62,7 @@ final class CollectibleObserver {
 
     void requestSync() {
         lastMenu = null;
+        lastScreen = null;
         syncDeadline = ticks + 200;
         readProgress = false;
     }
@@ -83,21 +87,33 @@ final class CollectibleObserver {
     String tick(Minecraft client) {
         if (!book.ready()) return null;
         if (ticks++ % 5 == 0) scan(client);
-        if (client.gui.screen() instanceof AbstractContainerScreen<?> menu
-                && menu.getMenu() != client.player.inventoryMenu) {
-            if (syncDeadline != 0) syncDeadline = ticks + 5;
-            if (ticks % 5 == 1) readMenu(client, menu);
-        } else {
-            lastMenu = null;
-            if (syncDeadline != 0 && ticks >= syncDeadline) {
-                syncDeadline = 0;
-                var title = readProgress ? syncSummary() : "No collectible totals read · Try opening a region in /collectibles";
-                client.gui.hud.setOverlayMessage(Component.literal(title), false);
+        boolean container = client.gui.screen() instanceof AbstractContainerScreen<?> screen
+                && screen.getMenu() == client.player.containerMenu && screen.getMenu() != client.player.inventoryMenu;
+        if (container) {
+            var menu = (AbstractContainerScreen<?>) client.gui.screen();
+            int revision = menu.getMenu().getStateId();
+            if (lastScreen != menu || lastRevision != revision || ticks % 5 == 1) {
+                if (lastScreen != menu) lastMenu = null;
+                lastScreen = menu;
+                lastRevision = revision;
+                readMenu(client, menu);
             }
+        } else {
+            lastScreen = null;
+            lastMenu = null;
+        }
+        if (syncFinished(ticks, syncDeadline, readProgress, container)) {
+            syncDeadline = 0;
+            var title = readProgress ? syncSummary() : "No collectible totals read · Try opening a region in /collectibles";
+            client.gui.hud.setOverlayMessage(Component.literal(title), false);
         }
         String name = lastClaim;
         lastClaim = null;
         return name;
+    }
+
+    static boolean syncFinished(int ticks, int deadline, boolean readProgress, boolean container) {
+        return deadline != 0 && (ticks >= deadline || readProgress && !container);
     }
 
     private static String model(ItemStack stack) {
@@ -149,7 +165,7 @@ final class CollectibleObserver {
 
     private void readMenu(Minecraft client, AbstractContainerScreen<?> screen) {
         var title = screen.getTitle().getString();
-        if (syncDeadline == 0 && !CollectibleText.possibleMenu(title)) return;
+        if (!CollectibleText.possibleMenu(title)) return;
         var slots = new ArrayList<CollectibleText.SlotText>();
         for (var slot : screen.getMenu().slots) {
             if (slot.container == client.player.getInventory() || slot.getItem().isEmpty()) continue;
@@ -159,8 +175,9 @@ final class CollectibleObserver {
             slots.add(new CollectibleText.SlotText(stack.getHoverName().getString(), model(stack),
                     lore.stream().limit(24).map(Component::getString).toList()));
         }
-        // A user-requested menu can have an entirely custom resource-pack title.
-        var counts = CollectibleText.menu(syncDeadline != 0 && !CollectibleText.possibleMenu(title) ? "" : title, slots);
+        // A pending Sync never authorizes an unrelated named screen. Custom glyph
+        // titles still require corroborating region/type slots in CollectibleText.
+        var counts = CollectibleText.menu(title, slots);
         if (counts.empty() || counts.equals(lastMenu)) return;
         lastMenu = counts;
         boolean changed = book.importCounts(counts.regions(), counts.kinds());
