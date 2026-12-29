@@ -15,12 +15,15 @@ final class ObjectiveProgress {
     private static final String START = "(?<![\\d.,+%/−-])";
     private static final String END = "(?![.,]\\d|[\\d/]|\\s*%)";
     private static final Pattern RATIO = Pattern.compile(START + NUMBER + "\\s*(?:[/⁄]|(?:out )?of)\\s*" + NUMBER + END);
+    private static final Pattern PACK_COUNTS = Pattern.compile(
+            "^\\s*" + NUMBER + "[\\uE100-\\uE119]+" + NUMBER + "\\s*$");
     private static final Pattern QUANTITY = Pattern.compile(START + NUMBER + END);
     private static final Pattern COMPLETE = Pattern.compile("[^a-z]*(?:right[- ]click (?:it )?to claim(?: your rewards?)?|ready to claim|completed)[!. ]*");
     private static final Pattern REWARD_HEADING = Pattern.compile("^[^a-z]*(?:possible rewards|rewards|common|uncommon|rare|ultra rare)\\b.*");
     private static final Pattern REQUIRED = Pattern.compile("\\b(?:mine|(?:required|target|total) blocks?[: ]+|blocks? (?:required|needed)[: ]+)\\s*" + NUMBER + END);
     private static final Pattern COUNT = Pattern.compile("\\b(?:blocks? mined|mined(?: blocks?)?|blocks? broken|progress)\\s*[: ]+\\s*" + NUMBER + END);
-    private static final Pattern REMAINING = Pattern.compile(START + NUMBER + "\\s+blocks? (?:left|remaining)\\b");
+    private static final Pattern REMAINING = Pattern.compile(START + NUMBER + "\\s+blocks? (?:left|remaining)\\b"
+            + "|\\b(?:blocks? (?:left|remaining)|remaining blocks?)[: ]+\\s*" + NUMBER + END);
     private static final Pattern BLOCK_GOAL = Pattern.compile(START + NUMBER + "\\s+blocks?\\b");
     private static final Pattern PERCENT = Pattern.compile("(?<![\\d.,+−-])(100(?:\\.0+)?|[0-9]{1,2}(?:\\.[0-9]{1,2})?)\\s*%");
     private static final Pattern REWARD = Pattern.compile("\\b(?:rewards?|chance|odds|drops?|boost|bonus|pays?|gems|shards?|xp|rarity|uncommon|rare|legendary)\\b");
@@ -102,13 +105,25 @@ final class ObjectiveProgress {
             }
         }
 
-        for (String line : lines) {
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
             if (COMPLETE.matcher(line).matches()) complete = true;
             if (REWARD_HEADING.matcher(line).matches()) break;
             // Ignore unrelated lore even on a known item. An objective may itself be for a rare block.
             var ratio = RATIO.matcher(line);
             boolean objective = objectiveLine(line, material);
             if (REWARD.matcher(line).find() && !objective) continue;
+            // A missing percentage header still leaves the two-column pack row.
+            // Require the actual separating glyphs, never arbitrary whitespace.
+            var columns = PACK_COUNTS.matcher(lore.get(i));
+            if (columns.matches()) {
+                int current = number(columns.group(1)), total = number(columns.group(2));
+                if (total > 0 && current <= total) {
+                    mined = current;
+                    target = total;
+                }
+                continue;
+            }
             if (ratio.find()) {
                 int numerator = number(ratio.group(1)), denominator = number(ratio.group(2));
                 String prefix = line.substring(0, ratio.start());
@@ -122,7 +137,7 @@ final class ObjectiveProgress {
             var count = COUNT.matcher(line);
             var goal = REQUIRED.matcher(line);
             var blocks = BLOCK_GOAL.matcher(line);
-            if (left.find()) remaining = number(left.group(1));
+            if (left.find()) remaining = number(left.group(1) == null ? left.group(2) : left.group(1));
             else if (count.find()) mined = number(count.group(1));
             else if (goal.find()) target = number(goal.group(1));
             else if (blocks.find() && !line.contains("-") && !line.contains(" to ")) target = number(blocks.group(1));
@@ -137,6 +152,7 @@ final class ObjectiveProgress {
         if (complete) return label + "  Ready to claim";
         if (percent != null) return label + "  " + percent + "%" + (target > 0 ? " of " + grouped(target) : "");
         if (mined >= 0) return label + "  " + grouped(mined) + " mined";
+        if (remaining >= 0) return label + "  " + grouped(remaining) + " blocks left";
         if (target > 0 && item.kind == CounterKind.MAP) return label + "  Goal " + grouped(target) + " blocks";
         return null;
     }

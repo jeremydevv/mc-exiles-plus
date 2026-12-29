@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import dev.jeremydevv.exilesplus.poi.CollectibleKind.Region;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -20,6 +21,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import org.slf4j.LoggerFactory;
 
@@ -27,6 +29,8 @@ import org.slf4j.LoggerFactory;
 public final class Collectibles {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final int MAX_FILE = 256_000;
+    // player() runs once per client tick. Retry only failed I/O, never a rejected snapshot.
+    private static final int READ_RETRY_TICKS = 100;
     private static final List<Entry> BUNDLED = loadCatalog();
 
     private record Coordinate(String id, String name, String region, int x, int y, int z) {
@@ -80,6 +84,7 @@ public final class Collectibles {
     private final Map<Region, Integer> totals = new EnumMap<>(Region.class);
     private final Map<CollectibleKind, Integer> typeTotals = new EnumMap<>(CollectibleKind.class);
     private CompletableFuture<Save> loading;
+    private int retryRead;
 
     public Collectibles(Path directory) { this(directory, Runnable::run); }
 
@@ -145,7 +150,10 @@ public final class Collectibles {
         if (!Objects.equals(player, id)) {
             player = id;
             clear();
-            loading = id == null ? null : CompletableFuture.supplyAsync(() -> read(directory.resolve(id + ".json")), worker);
+            retryRead = 0;
+            loading = id == null ? null : load(id, false);
+        } else if (retryRead > 0 && --retryRead == 0) {
+            loading = load(id, true);
         }
         if (loading == null || !loading.isDone()) return;
         try {
@@ -172,10 +180,14 @@ public final class Collectibles {
             }
             reconcile(Set.copyOf(regionCounts.keySet()), Set.copyOf(kindCounts.keySet()));
             ready = true;
+            problem = false;
             revision++;
         } catch (RuntimeException invalid) {
             clear();
             problem = true;
+            if (invalid instanceof CompletionException failure && failure.getCause() instanceof UncheckedIOException) {
+                retryRead = READ_RETRY_TICKS;
+            }
             LoggerFactory.getLogger("exiles_plus").warn("Cannot read collectible progress. Preserving original file.");
         } finally {
             loading = null;
@@ -208,7 +220,11 @@ public final class Collectibles {
         return count;
     }
 
-    private static Save read(Path file) {
+    private CompletableFuture<Save> load(UUID id, boolean retry) {
+        return CompletableFuture.supplyAsync(() -> read(directory.resolve(id + ".json"), retry), worker);
+    }
+
+    private static Save read(Path file, boolean retry) {
         try {
             var data = JsonParser.parseString(LocalFiles.read(file, MAX_FILE));
             if (data.isJsonArray()) {
@@ -221,9 +237,12 @@ public final class Collectibles {
             }
             return JSON.fromJson(data, Save.class);
         } catch (NoSuchFileException missing) {
+            // An absent new profile is valid. A failed read followed by a missing file
+            // is ambiguous, so keep waiting instead of creating a replacement.
+            if (retry) throw new UncheckedIOException(missing);
             return Save.legacy(List.of());
         } catch (IOException error) {
-            throw new java.io.UncheckedIOException(error);
+            throw new UncheckedIOException(error);
         }
     }
 

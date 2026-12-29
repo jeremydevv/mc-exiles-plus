@@ -253,8 +253,8 @@ public final class GuideSession implements AutoCloseable {
             String claim = observer.tick(client);
             if (journey.active() || claim != null) advance(client, false, claim);
             if (selected != null && collectibles.found(selected)) stop();
-            repository.updateIfDue();
         }
+        repository.updateIfDue();
         var catalog = repository.view().catalog();
         if (catalog != mineScheduleCatalog) {
             mineScheduleCatalog = catalog;
@@ -280,7 +280,7 @@ public final class GuideSession implements AutoCloseable {
             clearPickaxe();
         }
         counters.tick(client.player.getInventory());
-        if (active()) mineObservations.tick(client, mineTimers);
+        mineObservations.tick(client, mineTimers, active());
         millennium.update(mineTimers.millenniumOpening());
         if (selected != null && destination() == null) stop();
     }
@@ -302,7 +302,7 @@ public final class GuideSession implements AutoCloseable {
     }
 
     void manualCommand(String command) {
-        // Any command may be a server alias. Prefer showing a reply when ownership is ambiguous.
+        // The wallet owns filtering only for its own background query.
         if (!sendingBalance && walletActive(Minecraft.getInstance())) shards.manualRequest(command, System.nanoTime());
     }
 

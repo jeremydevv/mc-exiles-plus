@@ -20,6 +20,7 @@ public final class TurboCharge {
 
     private Component source;
     private long missingSince = -1;
+    private long miningSignalUntil = -1;
     private int threshold;
     private String percentage = "";
     private float intensity;
@@ -43,7 +44,9 @@ public final class TurboCharge {
         }
         // A boss bar can be replayed on login, after menus, or after a temporary HUD gap.
         // Only gameplay can open the warning. Once open, keep it available to dismiss.
-        if (!style.showsTurbo() || (started < 0 && !newMiningPress && !miningBlock)) {
+        if (!style.showsTurbo()) miningSignalUntil = -1;
+        else if (newMiningPress || miningBlock) miningSignalUntil = nowMs + HUD_GAP_MS;
+        if (!style.showsTurbo() || (started < 0 && nowMs >= miningSignalUntil)) {
             reset();
             return;
         }
@@ -121,6 +124,7 @@ public final class TurboCharge {
 
     void leaveGameplay(long miningPress) {
         lastMiningPress = miningPress;
+        miningSignalUntil = -1;
         reset();
     }
 
